@@ -13,7 +13,8 @@ The committee asked for three things. The plan is `docs/plans/committee-review-3
 2. **System B: YOLO26 + self-hosted LLMs, the same rules.** It reuses the LexiSignVQA checkpoints and class map. It will run 3 times on the private test (owner exception, 2026-12-01).
    - Merged: the local LLM client (#70), the YOLO adapter (#71) and the empty-scene fix (#72).
    - Branch `system-b/pipeline`: the profile `system_b` wires them into `Pipeline`. YOLO perception, the local sign reader for speed numbers and unnamed prohibitory signs, and a local parser, writer, scope check and answer fallback. It makes no Claude call; tested with a fake detector and a fake server.
-   - **Not done:** a run on a real GPU (Qwen3.5-9B + a vision model, the YOLO weights), the System B private runner with its own sentinels, and the comparison table.
+   - Branch `system-b/private-runner`: `eval/e2e_private_system_b.py` and the freeze profile `system_b` in `eval/freeze.py`. They mirror System A's guards and add checks, before the sentinel, that the weights load and the local server serves each role's model. The judge (Claude Opus) is the only API spend, at most about $0.48 a run.
+   - **Not done:** the GPU session (smoke test, `freeze.py write --profile system_b`, commit, then runs 1 to 3) and the comparison table.
 3. **The comparison:** System A (its 3 frozen runs) against System B. The table and thesis section come after System B.
 
 ## Where things stand (2026-11-25)

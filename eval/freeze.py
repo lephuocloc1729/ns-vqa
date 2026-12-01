@@ -164,6 +164,42 @@ for _p in LATER_SWITCHES:
     LATER_SWITCHES[_p] = (*LATER_SWITCHES[_p], "perception_backend", "vision_model", "writer_model",
                           "answer_fallback_model")
 
+# System B (owner, 2026-12-01; docs/plans/committee-review-3.md parts 2-4): the committee's comparison
+# system, run 3 times on the private test by eval/e2e_private_system_b.py. Equal to app/api/profiles.py's
+# system_b (tests/test_e2e_private_system_b.py). Its record also pins the YOLO weights (manifest sha256),
+# the sign-reader and scope prompts, and the local model ids (resolved from VQA_LOCAL_*): the record is
+# written on the GPU machine, with the local server's environment set.
+FROZEN_SYSTEM_B = ROOT / "eval" / "frozen_system_b.json"
+PROFILES["system_b"] = {**PROFILES["phase52"], "scope_check": True, "no_signs_direct": True,
+                        "perception_backend": "yolo", "vision_model": "local", "parser_model": "local",
+                        "parser_effort": None, "writer_model": "local", "answer_fallback_model": "local",
+                        "guide_reading": False, "scene_fallback": False}
+RECORDS["system_b"] = FROZEN_SYSTEM_B
+EXCLUDED_SWITCHES["system_b"] = ("answer_fallback",)
+LATER_SWITCHES["system_b"] = ()
+WHAT["system_b"] = ("System B (committee Review 3): YOLO26 perception and self-hosted models with the phase53 "
+                    "rules; the frozen configuration for its 3 private runs")
+CODE_HASHED_FROM.add("system_b")
+V6_SWITCH_FROM.add("system_b")
+SWITCHES48_FROM.add("system_b")
+SYSTEM_B_PROFILES = {"system_b"}
+
+
+def system_b_identity(c) -> dict[str, Any]:
+    """What else fixes System B's answers: the YOLO weights, the reader and scope prompts, and
+    which local model serves each role."""
+    from vqa.llm.local_client import is_local, resolve_model
+    from vqa.perception import scope, yolo, yolo_reader
+
+    m = yolo.load_manifest()
+    roles = {"parser": (c.parser_model, "parser"), "writer": (c.writer_model, "writer"),
+             "vision": (c.vision_model, "vision"), "answer_fallback": (c.answer_fallback_model, "vision")}
+    return {"yolo": {"manifest": str(yolo.MANIFEST_PATH.relative_to(ROOT)), "sha256": m["sha256"],
+                     "classes": len(m["classes"])},
+            "reader_prompt": yolo_reader.prompt_id(), "scope_prompt": scope.prompt_id(),
+            "local_models": {k: resolve_model(mod, role) if is_local(mod) else mod
+                             for k, (mod, role) in roles.items()}}
+
 def code_hash(root: Path = ROOT) -> dict[str, Any]:
     files = sorted([*(root / "vqa").rglob("*.py"), *(root / "kb").rglob("*.pl"), *(root / "kb").rglob("*.yaml")])
     files = [f for f in files if "__pycache__" not in f.parts]
@@ -231,6 +267,8 @@ def live(perception_model: str | None = None, profile: str = "phase4") -> dict[s
     if profile in SWITCHES48_FROM:
         from vqa.reasoning.engine import switches_from_kb
         out["engine_switches"] = dict(sorted(switches_from_kb().items()))
+    if profile in SYSTEM_B_PROFILES:
+        out["system_b"] = system_b_identity(c)
     return out
 
 
