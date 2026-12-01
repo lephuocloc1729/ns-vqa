@@ -1,0 +1,11 @@
+{
+  "what": "System B v2 private run 1, first attempt: stopped by the owner (Ctrl-C) right after it started; no question answered or judged, no aggregate. Voided by the owner on 2026-12-01; run 1 starts again with a new run id.",
+  "run": 1,
+  "run_id": "system-b2-b185bd4a4463",
+  "started": "2026-12-01T15:39:41+00:00",
+  "git_commit": "2c11245ba5e511fc8ef150a0074c0f2bee5dd20e",
+  "status": "aborted",
+  "frozen_record_sha256": "cef947dccaff98d73d96257e7101fae76e97dc1fc1afad734680bdc4b9a833f0",
+  "replay_dir": "private_run/system-b2-b185bd4a4463",
+  "voided_by": "owner, 2026-12-01: \"Claude judge, void the aborted run\""
+}

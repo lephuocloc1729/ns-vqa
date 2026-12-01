@@ -97,6 +97,30 @@ r = p.parse('Xe ô tô có được rẽ trái không?'); print(r.status, r.atte
 
 **Caches:** the model id, with its `local:` prefix, is part of every cache key (the scene cache keys on model id, effort and prompt version), so local and Claude outputs never mix. A different quantisation needs a different `--alias`, so its outputs get their own key too.
 
+## 4b. System B v2: one Qwen3.5-27B server for every role
+
+System B v2 (profile `system_b2`, `docs/status.md`) runs every role on one multimodal Qwen3.5-27B, in place of the two servers above. Its freeze record `eval/frozen_system_b2.json` pins `local:qwen3.5-27b-q4_k_m` for the parser, writer, vision and answer-fallback roles.
+
+```bash
+hf download unsloth/Qwen3.5-27B-GGUF Qwen3.5-27B-Q4_K_M.gguf mmproj-F16.gguf --local-dir /workspace/models/qwen3.5-27b-q4
+```
+```bash
+/workspace/llama.cpp/build/bin/llama-server \
+  --model /workspace/models/qwen3.5-27b-q4/Qwen3.5-27B-Q4_K_M.gguf \
+  --mmproj /workspace/models/qwen3.5-27b-q4/mmproj-F16.gguf --alias qwen3.5-27b-q4_k_m \
+  --host 127.0.0.1 --port 18082 --n-gpu-layers 99 --flash-attn on --jinja --reasoning off \
+  --parallel 3 --ctx-size 98304
+```
+
+The two files' sha256 are in `docs/status.md`. On an RTX 5090 it uses about 24 GB. Forward port 18082 and point every role at it:
+
+```bash
+for R in PARSER WRITER VISION ANSWER_FALLBACK; do
+  export VQA_LOCAL_${R}_BASE_URL=http://127.0.0.1:18082/v1 VQA_LOCAL_${R}_MODEL=qwen3.5-27b-q4_k_m
+done
+export VQA_LOCAL_TIMEOUT=300
+```
+
 ## 5. After
 
 1. Copy back anything the run wrote on the GPU (normally nothing: outputs land on the Mac).

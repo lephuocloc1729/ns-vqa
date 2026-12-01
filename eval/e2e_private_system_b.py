@@ -35,6 +35,11 @@ the spend guard (`--max-spend`). System B itself makes none.
     .venv/bin/python eval/e2e_private_system_b.py run --run 1 --confirm-frozen --max-spend 1
     .venv/bin/python eval/e2e_private_system_b.py run --run 2 --confirm-frozen --max-spend 1
     .venv/bin/python eval/e2e_private_system_b.py run --run 3 --confirm-frozen --max-spend 1
+    .venv/bin/python eval/e2e_private_system_b.py run --system system_b2 --run 1 --confirm-frozen --max-spend 1
+
+System B v2 (`--system system_b2`, owner 2026-12-01) has the same guards with its own names:
+`eval/frozen_system_b2.json`, `eval/private_system_b2_ran*.json`, run ids `system-b2-…`,
+`owner_grading_system_b2.csv` and `private_system_b2_aggregate_<id>.json`.
 """
 
 from __future__ import annotations
@@ -69,6 +74,19 @@ ANSWER_FALLBACK = False
 # The judge on Natural QA answers is the only spend: about $0.0056 an answer (RATES_47).
 JUDGE_PER_ANSWER = ep.RATES_47["judge_per_answer"]
 
+# System B v2 (owner, 2026-12-01: "Yes, 3 v2 runs"): its own freeze record, sentinels, run ids,
+# aggregates and owner sheet, so neither system's records ever meet the other's.
+VARIANTS: dict[str, dict[str, Any]] = {
+    "system_b": {"profile": PROFILE, "system": SYSTEM, "sentinel": SENTINEL, "prefix": AGGREGATE_PREFIX,
+                 "run_prefix": RUN_PREFIX, "sheet": OWNER_SHEET, "frozen": freeze.FROZEN_SYSTEM_B,
+                 "label": "System B"},
+    "system_b2": {"profile": "system_b2", "system": "system_b2_rules_only",
+                  "sentinel": ROOT / "eval" / "private_system_b2_ran.json",
+                  "prefix": "private_system_b2_aggregate_", "run_prefix": "system-b2-",
+                  "sheet": "owner_grading_system_b2.csv", "frozen": freeze.FROZEN_SYSTEM_B2,
+                  "label": "System B v2"},
+}
+
 
 def sentinel_for(run: int, base: Path = SENTINEL) -> Path:
     return ep.sentinel_for(run, base)
@@ -100,26 +118,30 @@ def check_backends(pipe) -> dict[str, Any]:
     return {"detector": getattr(det, "model_id", None), "local": served}
 
 
-def guards(*, run: int, out_dir: Path = OUT, sentinel: Path = SENTINEL, frozen: Path = freeze.FROZEN_SYSTEM_B,
-           replay_root: Path = REPLAY, git=freeze.git_state, ignored=ep.git_ignores) -> dict:
+def guards(*, run: int, out_dir: Path = OUT, sentinel: Path | None = None, frozen: Path | None = None,
+           replay_root: Path = REPLAY, git=freeze.git_state, ignored=ep.git_ignores,
+           system: str = "system_b") -> dict:
+    v = VARIANTS[system]
+    sentinel = sentinel or v["sentinel"]
+    frozen = frozen or v["frozen"]
     if run not in RUNS:
         raise SystemExit(f"--run must be one of {list(RUNS)}; got {run}")
     g = git()
     if not g["clean"]:
         raise SystemExit("the git working tree is not clean: commit or remove these first:\n  "
                          + "\n  ".join(g["dirty"]))
-    if (prof := freeze.profile_of(freeze.load(frozen))) != PROFILE:
-        raise SystemExit(f"System B runs with the {PROFILE} freeze only; {Path(frozen).name} is {prof}")
+    if (prof := freeze.profile_of(freeze.load(frozen))) != v["profile"]:
+        raise SystemExit(f"{v['label']} runs with the {v['profile']} freeze only; {Path(frozen).name} is {prof}")
     if d := freeze.check(frozen):
         raise SystemExit("the live configuration differs from the freeze record:\n  " + "\n  ".join(d))
     mine = sentinel_for(run, sentinel)
     if mine.exists():
-        raise SystemExit(f"System B private run {run} has already run ({mine.name}); each run runs once")
+        raise SystemExit(f"{v['label']} private run {run} has already run ({mine.name}); each run runs once")
     allowed = ep._earlier_runs(run, Path(sentinel), Path(frozen))
-    present = ({p.name for p in Path(out_dir).glob(f"{AGGREGATE_PREFIX}*.json")}
+    present = ({p.name for p in Path(out_dir).glob(f"{v['prefix']}*.json")}
                if Path(out_dir).exists() else set())
     if extra := sorted(present - allowed):
-        raise SystemExit(f"a System B aggregate file already exists in {out_dir} that no earlier run wrote "
+        raise SystemExit(f"a {v['label']} aggregate file already exists in {out_dir} that no earlier run wrote "
                          f"({', '.join(extra)}); run {run} runs once")
     if not ignored(Path(replay_root) / "probe"):
         raise SystemExit(f"git does not ignore {replay_root}: the replay records must stay local")
@@ -128,15 +150,21 @@ def guards(*, run: int, out_dir: Path = OUT, sentinel: Path = SENTINEL, frozen: 
 
 def run_private(max_spend: float, *, run: int, confirm_frozen: bool = False, sdk=None,
                 questions: list[dict] | None = None, out_dir: Path = OUT,
-                image_path: Callable[[str], Path] | None = None, sentinel: Path = SENTINEL,
-                frozen: Path = freeze.FROZEN_SYSTEM_B, replay_root: Path = REPLAY, git=freeze.git_state,
-                ignored=ep.git_ignores, expected: dict | None = ep.EXPECTED, detector: Any = None) -> Path:
-    """`detector` replaces the YOLO detector (tests only)."""
+                image_path: Callable[[str], Path] | None = None, sentinel: Path | None = None,
+                frozen: Path | None = None, replay_root: Path = REPLAY, git=freeze.git_state,
+                ignored=ep.git_ignores, expected: dict | None = ep.EXPECTED, detector: Any = None,
+                system: str = "system_b") -> Path:
+    """`detector` replaces the YOLO detector (tests only). `system` is system_b or system_b2."""
+    if system not in VARIANTS:
+        raise SystemExit(f"--system must be one of {sorted(VARIANTS)}; got {system}")
+    v = VARIANTS[system]
+    sentinel = sentinel or v["sentinel"]
+    frozen = frozen or v["frozen"]
     if not confirm_frozen:
-        raise SystemExit("System B's private runs use its frozen configuration: pass --confirm-frozen")
+        raise SystemExit(f"{v['label']}'s private runs use its frozen configuration: pass --confirm-frozen")
     g = guards(run=run, out_dir=out_dir, sentinel=sentinel, frozen=frozen, replay_root=replay_root, git=git,
-               ignored=ignored)
-    config = freeze.live(profile=PROFILE)
+               ignored=ignored, system=system)
+    config = freeze.live(profile=v["profile"])
     image_path = image_path or ep.image_file
     qs = questions if questions is not None else ep.load_questions()
     counts = ep.preflight(qs, image_path, expected=expected)
@@ -146,12 +174,12 @@ def run_private(max_spend: float, *, run: int, confirm_frozen: bool = False, sdk
     from vqa.llm.spend import SpendGuard
     from vqa.pipeline import Pipeline
 
-    run_id = RUN_PREFIX + uuid.uuid4().hex[:12]
+    run_id = v["run_prefix"] + uuid.uuid4().hex[:12]
     replay = Path(replay_root) / run_id
     if replay.exists():
         raise SystemExit(f"the replay folder {replay} already exists")
     guard = SpendGuard(max_spend)
-    pipe = Pipeline(freeze.pipeline_config(PROFILE, cache_dir=replay / "scenes", cache_only=False,
+    pipe = Pipeline(freeze.pipeline_config(v["profile"], cache_dir=replay / "scenes", cache_only=False,
                                            answer_fallback=ANSWER_FALLBACK), sdk=sdk, guard=guard)
     if detector is not None:
         pipe._detector = detector
@@ -159,7 +187,7 @@ def run_private(max_spend: float, *, run: int, confirm_frozen: bool = False, sdk
 
     started = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
     sentinel = sentinel_for(run, sentinel)
-    mark = {"what": (f"System B private run {run} of 3 (owner, 2026-12-01: the committee comparison); "
+    mark = {"what": (f"{v['label']} private run {run} of 3 (owner, 2026-12-01: the committee comparison); "
                      f"its existence blocks a second run {run}"),
             "run": run, "run_id": run_id, "started": started, "git_commit": g["commit"], "status": "started",
             "frozen_record_sha256": hashlib.sha256(Path(frozen).read_bytes()).hexdigest(),
@@ -169,7 +197,7 @@ def run_private(max_spend: float, *, run: int, confirm_frozen: bool = False, sdk
     (replay / "scenes").mkdir(parents=True)
     judge = Judge(llm=LLMClient(model="claude-opus-5-5", guard=guard, sdk=sdk))
     records: list[dict] = []
-    sheet_f, sheet = ep.open_owner_sheet(replay / OWNER_SHEET)
+    sheet_f, sheet = ep.open_owner_sheet(replay / v["sheet"])
     with sheet_f, open(replay / "records.jsonl", "w", encoding="utf-8") as f:
         for n, q in enumerate(qs, 1):
             a = pipe.answer(image_path(q["image_id"]), q["question"])
@@ -192,13 +220,13 @@ def run_private(max_spend: float, *, run: int, confirm_frozen: bool = False, sdk
                 rec["trigger"] = "scope_check"
             grade = ee.grade(q, a.text, judge)
             rec.update(grade)
-            sheet.writerow(ep.owner_sheet_row(q, SYSTEM, a.text, rec["answered_by"], rec["trigger"], grade))
+            sheet.writerow(ep.owner_sheet_row(q, v["system"], a.text, rec["answered_by"], rec["trigger"], grade))
             sheet_f.flush()
             records.append({k: rec.get(k) for k in ep._KEEP})
             del a, t, rec
             print(f"[{n}/{len(qs)}]  judge spend ${guard.spent:.4f}")        # a counter only
-    report = {"what": "System B on the private test, aggregate only (committee Review 3, owner 2026-12-01)",
-              "system": SYSTEM, "run": run, "run_id": run_id, "answer_fallback": ANSWER_FALLBACK, **counts,
+    report = {"what": f"{v['label']} on the private test, aggregate only (committee Review 3, owner 2026-12-01)",
+              "system": v["system"], "run": run, "run_id": run_id, "answer_fallback": ANSWER_FALLBACK, **counts,
               "started": started, "finished": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
               "git_commit": g["commit"], "frozen_config": config, "backends": backends,
               "prompt_ids": {k: v["id"] for k, v in config["prompts"].items()},
@@ -207,7 +235,7 @@ def run_private(max_spend: float, *, run: int, confirm_frozen: bool = False, sdk
               "spent_usd": round(guard.spent, 4), **ep.aggregate(records)}
     records.clear()
     Path(out_dir).mkdir(parents=True, exist_ok=True)
-    out = Path(out_dir) / f"{AGGREGATE_PREFIX}{run_id}.json"
+    out = Path(out_dir) / f"{v['prefix']}{run_id}.json"
     out.write_text(json.dumps(report, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
     mark.update(status="finished", finished=report["finished"], report=out.name, spent_usd=report["spent_usd"])
     Path(sentinel).write_text(json.dumps(mark, indent=2) + "\n", encoding="utf-8")
@@ -234,11 +262,13 @@ def main() -> None:
     r.add_argument("--run", type=int, required=True, choices=RUNS)
     r.add_argument("--confirm-frozen", action="store_true")
     r.add_argument("--max-spend", type=float, required=True)
+    r.add_argument("--system", choices=sorted(VARIANTS), default="system_b",
+                   help="system_b (YOLO first) or system_b2 (VLM first, YOLO backup)")
     a = ap.parse_args()
     if a.cmd == "estimate":
         print(json.dumps(estimate(), indent=2))
     else:
-        run_private(a.max_spend, run=a.run, confirm_frozen=a.confirm_frozen)
+        run_private(a.max_spend, run=a.run, confirm_frozen=a.confirm_frozen, system=a.system)
 
 
 if __name__ == "__main__":

@@ -144,7 +144,8 @@ class LocalLLMClient:
     timeout: float = DEFAULT_TIMEOUT
     schemas: dict[str, dict[str, Any]] = field(default_factory=dict)   # purpose -> JSON schema
     temperature: float = 0.0
-    retries: int = 2                                # refused connection, HTTP 502/503
+    retries: int = 4                                # refused / dropped connection, HTTP 502/503 (an SSH
+                                                    # tunnel can drop several in a row: 2+4+8+16 s)
     backoff: float = 2.0                            # seconds, doubled per retry
     check_model: bool = True                        # the server must list the id (once)
     run_id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])

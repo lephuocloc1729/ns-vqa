@@ -73,6 +73,7 @@ class KeyedServer:
         self.httpd.shutdown()
 
 
+CLASSROOM_REPLY = {"road_scene": False, "place": "lớp học"}
 PARSER, WRITER, SCOPE, READER = ("# Task\n\nYou turn one Vietnamese question", "You write the final answer",
                                  "# Is this a road photo?", "# Read one traffic sign")
 
@@ -200,3 +201,188 @@ def test_the_code_request_lists_the_catalog_prohibitory_signs():
     text = r.request_text("code", None)
     assert "- P.104:" in text and "W.227" not in text
     assert r.read(None, (0, 0, 1, 1), "value", "P.127") is None and r.calls == 0
+
+
+# ---------------------------------------------------------------- v2: the VLM when YOLO finds nothing
+SCENE = "# Task\n\nYou read the road signs in one photo"
+VLM_SCENE = {"signs": [{"code": "P.103a", "shape": "circle", "border": "red", "background": "white", "rank": 1,
+                        "side": "right", "confidence": "high", "plates": []}],
+             "road": {"type": "urban"}, "vehicles": []}
+
+
+def test_system_b2_is_system_b_with_vlm_first_and_boards():
+    assert PROFILES["system_b2"] == {**PROFILES["system_b"], "vlm_first": True, "guide_reading": True}
+    assert pl.PipelineConfig().vlm_first is False and "vlm_first" not in PROFILES["system_b"]
+    assert pl.PipelineConfig().vlm_when_empty is False and pl.PipelineConfig().vlm_when_undecided is False
+
+
+def test_no_detection_the_vlm_reads_the_photo(tmp_path, monkeypatch, photo):
+    server = KeyedServer({PARSER: PROG, WRITER: WRITER_NO, SCENE: VLM_SCENE})
+    try:
+        p = system_b(tmp_path, monkeypatch, server, [], vlm_when_empty=True)
+        a = p.answer(photo, Q)
+        a2 = p.answer(photo, Q)                         # the VLM scene is cached
+    finally:
+        server.close()
+    assert sorted(server.requests) == sorted([PARSER, SCENE, WRITER, PARSER, WRITER])
+    assert (a.answered_by, a.verdict) == ("rules", "no") and "QCVN 41:2024/BGTVT B.3" in a.citations
+    vlm = a.trace["perception"]["vlm"]
+    assert vlm["ok"] and vlm["signs"] == 1 and vlm["model"] == f"local:{MODEL_ID}" and not vlm["cache_hit"]
+    assert a2.trace["perception"]["vlm"]["cache_hit"] and a.cost_usd == 0.0
+
+
+def test_a_detection_never_calls_the_vlm(tmp_path, monkeypatch, photo):
+    server = KeyedServer({PARSER: PROG, WRITER: WRITER_NO})
+    try:
+        a = system_b(tmp_path, monkeypatch, server, [Detection("No_cars", 0.93, (100, 50, 160, 110))],
+                     vlm_when_empty=True).answer(photo, Q)
+    finally:
+        server.close()
+    assert "vlm" not in a.trace["perception"] and a.verdict == "no"
+
+
+def test_an_empty_vlm_scene_still_gets_the_scope_check(tmp_path, monkeypatch, photo):
+    server = KeyedServer({PARSER: PROG, SCENE: {"signs": [], "road": {"type": "unknown"}, "vehicles": []},
+                          SCOPE: {"road_scene": False, "place": "lớp học"}})
+    try:
+        a = system_b(tmp_path, monkeypatch, server, [], vlm_when_empty=True).answer(photo, Q)
+    finally:
+        server.close()
+    assert sorted(server.requests) == sorted([PARSER, SCENE, SCOPE])
+    assert (a.answered_by, a.text) == ("scope_check", scope.not_road_text("lớp học"))
+
+
+def test_a_failed_vlm_call_keeps_the_empty_yolo_scene(tmp_path, monkeypatch, photo):
+    server = KeyedServer({PARSER: PROG, SCENE: "not a scene", SCOPE: {"road_scene": True, "place": "đường"}})
+    try:
+        a = system_b(tmp_path, monkeypatch, server, [], vlm_when_empty=True).answer(photo, Q)
+    finally:
+        server.close()
+    assert a.trace["perception"]["vlm"]["ok"] is False
+    assert (a.answered_by, a.verdict, a.text) == ("rules", "unknown", pl.NO_SIGNS_TEXT)
+
+
+GUIDE = "# Task\n\nYou transcribe the guide and information boards"
+BOARD_SCENE = {"signs": [{"code": "I.414a", "shape": "rectangle", "border": "white", "background": "blue",
+                          "rank": 1, "side": "right", "confidence": "high", "plates": []}],
+               "road": {"type": "urban"}, "vehicles": []}
+BOARDS = {"boards": [{"entries": [{"text": "Hà Nội", "direction": "straight", "distance": "5 km"}]}]}
+
+
+def test_a_guide_board_in_the_vlm_scene_is_read_by_the_local_model(tmp_path, monkeypatch, photo):
+    server = KeyedServer({PARSER: {"out_of_scope": False, "missing_slots": [],
+                                   "program": {"intent": "meaning", "sign": {"only": True}}},
+                          WRITER: {"verdict": "value", "answer": "Chỉ hướng đường.", "cited_signs": ["s1"],
+                                   "cited_rules": []},
+                          SCENE: BOARD_SCENE, GUIDE: BOARDS})
+    try:
+        a = system_b(tmp_path, monkeypatch, server, [], vlm_when_empty=True, guide_reading=True).answer(photo, Q)
+    finally:
+        server.close()
+    assert GUIDE in server.requests
+    g = a.trace["perception"]["guide"]
+    assert g["ok"] and g["boards"] == 1 and g["model"] == f"local:{MODEL_ID}" and a.cost_usd == 0.0
+
+
+# ---------------------------------------------------------------- fix 2: a second look when the rules can't answer
+UNREAD = [Detection("speed_limit", 0.9, (300, 60, 350, 110))]          # the reader can't read it: unknown
+NO_READ = {"value": None, "code": None, "confidence": "low"}
+
+
+def test_yolo_signs_that_leave_the_question_open_get_a_second_look(tmp_path, monkeypatch, photo):
+    server = KeyedServer({PARSER: PROG, READER: NO_READ, SCENE: VLM_SCENE, WRITER: WRITER_NO})
+    try:
+        a = system_b(tmp_path, monkeypatch, server, UNREAD, vlm_when_empty=True,
+                     vlm_when_undecided=True).answer(photo, Q)
+    finally:
+        server.close()
+    assert sorted(server.requests) == sorted([PARSER, READER, SCENE, WRITER])
+    assert (a.answered_by, a.verdict) == ("rules", "no") and "QCVN 41:2024/BGTVT B.3" in a.citations
+    assert a.trace["second_look"]["used"] and a.trace["engine"]["scene"] == "second_look"
+    assert "vlm" not in a.trace["perception"]                          # YOLO's own look found a sign
+
+
+def test_a_second_look_that_still_cannot_decide_keeps_the_first_answer(tmp_path, monkeypatch, photo):
+    unread = {"signs": [{"code": "UNKNOWN", "shape": "circle", "border": "red", "background": "white", "rank": 1,
+                         "side": "right", "confidence": "low", "plates": []}], "road": {"type": "urban"},
+              "vehicles": []}
+    server = KeyedServer({PARSER: PROG, READER: NO_READ, SCENE: unread})
+    try:
+        a = system_b(tmp_path, monkeypatch, server, UNREAD, vlm_when_empty=True,
+                     vlm_when_undecided=True).answer(photo, Q)
+    finally:
+        server.close()
+    assert a.answered_by == "not_decided" and a.trace["second_look"]["used"] is False
+    assert a.trace["fallback"]["trigger"] == "unreadable_sign"
+
+
+def test_without_the_switch_there_is_no_second_look(tmp_path, monkeypatch, photo):
+    server = KeyedServer({PARSER: PROG, READER: NO_READ})
+    try:
+        a = system_b(tmp_path, monkeypatch, server, UNREAD, vlm_when_empty=True).answer(photo, Q)
+    finally:
+        server.close()
+    assert SCENE not in server.requests and "second_look" not in a.trace and a.answered_by == "not_decided"
+
+
+
+# ---------------------------------------------------------------- VLM first, YOLO backup (system_b2)
+class NoDetector:
+    model_id = "yolo26m_vtsdb100@test"
+
+    def detect(self, image):
+        raise AssertionError("YOLO ran although the vision model found a sign")
+
+
+def b2(tmp_path, monkeypatch, server, detector):
+    p = system_b(tmp_path, monkeypatch, server, [], **{k: v for k, v in PROFILES["system_b2"].items()
+                                                       if k not in PROFILES["system_b"] or k == "guide_reading"})
+    p._detector = detector
+    return p
+
+
+def test_vlm_first_a_sign_read_by_the_vision_model_never_runs_yolo(tmp_path, monkeypatch, photo):
+    server = KeyedServer({PARSER: PROG, SCENE: VLM_SCENE, WRITER: WRITER_NO})
+    try:
+        a = b2(tmp_path, monkeypatch, server, NoDetector()).answer(photo, Q)
+    finally:
+        server.close()
+    assert sorted(server.requests) == sorted([PARSER, SCENE, WRITER])
+    per = a.trace["perception"]
+    assert per["backend"] == "vlm_first" and per["vlm"]["signs"] == 1 and "yolo_backup" not in per
+    assert (a.answered_by, a.verdict) == ("rules", "no") and "second_look" not in a.trace
+
+
+def test_vlm_first_an_empty_read_falls_back_to_yolo(tmp_path, monkeypatch, photo):
+    server = KeyedServer({PARSER: PROG, SCENE: {"signs": [], "road": {"type": "urban"}, "vehicles": []},
+                          WRITER: WRITER_NO})
+    try:
+        a = b2(tmp_path, monkeypatch, server,
+               FakeDetector([Detection("No_cars", 0.93, (100, 50, 160, 110))])).answer(photo, Q)
+    finally:
+        server.close()
+    per = a.trace["perception"]
+    assert per["yolo_backup"] and [d["label"] for d in per["detections"]] == ["No_cars"]
+    assert (a.answered_by, a.verdict) == ("rules", "no")
+
+
+def test_vlm_first_a_failed_read_falls_back_to_yolo(tmp_path, monkeypatch, photo):
+    server = KeyedServer({PARSER: PROG, SCENE: "not a scene", WRITER: WRITER_NO})
+    try:
+        a = b2(tmp_path, monkeypatch, server,
+               FakeDetector([Detection("No_cars", 0.93, (100, 50, 160, 110))])).answer(photo, Q)
+    finally:
+        server.close()
+    assert a.trace["perception"]["vlm"]["ok"] is False and a.trace["perception"]["yolo_backup"]
+    assert a.verdict == "no"
+
+
+def test_vlm_first_both_empty_gets_the_scope_check(tmp_path, monkeypatch, photo):
+    server = KeyedServer({PARSER: PROG, SCENE: {"signs": [], "road": {"type": "unknown"}, "vehicles": []},
+                          SCOPE: CLASSROOM_REPLY})
+    try:
+        a = b2(tmp_path, monkeypatch, server, FakeDetector([])).answer(photo, Q)
+    finally:
+        server.close()
+    assert sorted(server.requests) == sorted([PARSER, SCENE, SCOPE])
+    assert (a.answered_by, a.text) == ("scope_check", scope.not_road_text("lớp học"))
