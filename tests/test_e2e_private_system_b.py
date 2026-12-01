@@ -67,7 +67,7 @@ def _run(env, run=1, **kw):
 def test_the_freeze_profile_is_the_api_profile():
     from vqa.pipeline import PipelineConfig
     assert fz.pipeline_config("system_b") == PipelineConfig(**PROFILES["system_b"])
-    assert fz.LATER_SWITCHES["system_b"] == () and fz.EXCLUDED_SWITCHES["system_b"] == ("answer_fallback",)
+    assert fz.LATER_SWITCHES["system_b"] == ("vlm_when_empty", "vlm_when_undecided", "vlm_first") and fz.EXCLUDED_SWITCHES["system_b"] == ("answer_fallback",)
 
 
 def test_the_record_pins_the_weights_prompts_and_local_models(env, monkeypatch):

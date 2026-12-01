@@ -184,6 +184,11 @@ V6_SWITCH_FROM.add("system_b")
 SWITCHES48_FROM.add("system_b")
 SYSTEM_B_PROFILES = {"system_b"}
 
+# System B v2 (owner, 2026-12-01): the local vision model reads the photo when YOLO detects nothing.
+# Off by default, so every record above, system_b's included, keeps its behaviour.
+for _p in LATER_SWITCHES:
+    LATER_SWITCHES[_p] = (*LATER_SWITCHES[_p], "vlm_when_empty", "vlm_when_undecided", "vlm_first")
+
 
 def system_b_identity(c) -> dict[str, Any]:
     """What else fixes System B's answers: the YOLO weights, the reader and scope prompts, and

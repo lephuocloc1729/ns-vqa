@@ -42,6 +42,13 @@ PROFILES["phase53"] = {**PROFILES["phase52"], "scope_check": True, "no_signs_dir
 PROFILES["system_b"] = {**PROFILES["phase53"], "perception_backend": "yolo", "vision_model": "local",
                         "parser_model": "local", "parser_effort": None, "writer_model": "local",
                         "answer_fallback_model": "local", "guide_reading": False, "scene_fallback": False}
+# system_b2 (owner, 2026-12-01; docs/status.md): system_b with "VLM first, YOLO backup". The local
+# vision model reads every photo with the scene prompt and reads its guide boards; YOLO (with the sign
+# reader) runs only when that read fails or finds no sign, board or signal. With Qwen3.5-27B for every
+# call this scored 62.6% on train_dev against YOLO first's 58.0% (blind ChatGPT grades); YOLO's own
+# scenes mislabelled signs and missed boards on VLSP's close-up photos. The earlier steps
+# (vlm_when_empty, vlm_when_undecided) stay as switches for the comparison.
+PROFILES["system_b2"] = {**PROFILES["system_b"], "vlm_first": True, "guide_reading": True}
 
 
 def pipeline_config(settings: Settings) -> PipelineConfig:

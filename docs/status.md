@@ -19,7 +19,36 @@ The committee asked for three things. The plan is `docs/plans/committee-review-3
      - Vision (reader, scope check): `Qwen3VL-8B-Instruct-Q4_K_M.gguf`, sha256 `67d1659bfe71b89d50b45a4ad1a9e5b997e5bb16ce5da66a6a6167abd569e9e2`, with `mmproj-Qwen3VL-8B-Instruct-F16.gguf`, sha256 `ca524100ebf825c9a870db1c580d03879e0da0ab2541697e2458e64891cf9d38` (`Qwen/Qwen3-VL-8B-Instruct-GGUF`), alias `qwen3-vl-8b-q4_k_m`, port 18081, `--parallel 2 --ctx-size 32768`.
      - Smoke test (12 train_dev questions and a non-road portrait, no Claude call): llama.cpp accepts the parser's wire schema, about 1-5 s per question. The reader reads speed numbers; the portrait gets the scope reply.
      - Freeze record `eval/frozen_system_b.json` written with that setup.
-   - **Not done:** runs 1 to 3 (the owner starts them, since the judge needs the API key) and the comparison table.
+   - **Private run 1 (2026-12-01, `system-b-d0aec945dcf5`, sentinel committed):** rules only, 146 questions. Decided 64 (44%), 59.4% right on decided, 28.4% overall (undecided counted wrong); judge spend $0.35. System A on the same terms (its 3 frozen runs): 67% decided, 82.2% right on decided, 55% overall.
+   - **Runs 2 and 3 are paused (owner, 2026-12-01: "improve first").** No other private run until the owner decides how System B v1's single run and a v2 are reported.
+   - **Diagnosis on train_dev (no API spend):** B decides 32 of 87, A 74. Of the 40 questions A decides and B doesn't (4 more were dropped connections), YOLO found no sign at all on 23; these are mostly small close-up photos (200-800 px) unlike its street-scene training data. A larger `imgsz` doesn't help; shrinking the photo onto a canvas finds more but mislabels many. Qwen3-VL with the scene v5 prompt reads about 13 of the 21 photos YOLO misses the same way System A does. The scope check also called 2 city-street photos "thành phố", not a road.
+   - **System B v2, profile `system_b2` (owner, 2026-12-01; uncommitted work up to "stop and commit"):** built step by step on train_dev, each step behind a switch that is off by default:
+     - `vlm_when_empty` (owner: "YOLO, then VLM if empty"): when YOLO detects nothing, the local vision model reads the photo with the scene v5 prompt; a failed call keeps YOLO's empty scene.
+     - `guide_reading` with the local vision model (System A's guide prompt), when the scene has a guide board.
+     - `vlm_when_undecided` ("fix 2", owner: build it): when YOLO found signs but the rules leave the question open, the vision model reads the photo and the rules run again; kept only if they then decide.
+     - `vlm_first` (owner: "VLM first, YOLO backup"): the vision model reads every photo; YOLO with the sign reader runs only when that read fails or finds no sign, board or signal. **`system_b2` = `system_b` + `vlm_first` + `guide_reading`.**
+     - The local client retries dropped connections 4 times (was 2): the SSH tunnel dropped several in a row.
+   - **train_dev results, graded blind by ChatGPT** (owner's choice, no API spend; each round's answers shuffled, same rubric as `eval/prompts/judge/v1`; undecided counts as wrong):
+
+     | Setup | Decided | Right on decided | Overall |
+     |---|---|---|---|
+     | System A (v18 dev run) | 74/87 | 81.1% | 69.0% |
+     | System B v1 (YOLO, Qwen3.5-9B, Qwen3-VL-8B reader) | 32/87 | 62.5% | 23.0% |
+     | + `vlm_when_empty` (Qwen3-VL-8B) | 49/87 | 65.3% | 36.8% |
+     | + guide boards | 55/87 | 64.5% | 40.8% |
+     | + `vlm_when_undecided` | 59/87 | 62.7% | 42.5% |
+     | the same, Qwen3.5-27B as parser and writer | 58/87 | 66.4% | 44.3% |
+     | the same, Qwen3.5-27B for every call, vision included | 71/87 | 71.1% | 58.0% |
+     | test: the 27B reads every photo, YOLO's detections ignored | 70/87 | 77.9% | 62.6% |
+     | **`system_b2`: VLM first, YOLO backup, 27B for every call** | 71/87 | 78.2% | **63.8%** |
+
+     - A's 81.1% is close to its Claude-judged private 82.2%, so this judge grades about as strictly. These figures compare the setups with each other on train_dev; they aren't private-test figures.
+     - Repeated local runs differ by a few answers, so differences of about 2 points are noise. Three answers of the `vlm_when_undecided` row were graded by matching ChatGPT's earlier grades of the same answers.
+     - Against YOLO first, VLM first is better on 8 questions (YOLO labels a sign wrongly or misses the board that matters: train_81, 138, 205, 221, 259, 279, 402, 415) and worse on 3 (train_352, 432, 462). In `system_b2`, YOLO's backup ran on 1 of 87 questions (train_462, answered correctly).
+     - **Where it still loses to A (13 questions):** 4 parser intent slips (a sign question parsed as a guide question: train_53, 159, 386; train_258 split into parts that can't run), about 5 misreads (train_221, 222, 290, 520), and 4 multi-part, choice or wording cases. No single fix is worth more than about 2 points; further tuning on these 87 questions would overfit (owner, 2026-12-01: stop here).
+   - **The 27B setup:** `unsloth/Qwen3.5-27B-GGUF`, `Qwen3.5-27B-Q4_K_M.gguf` sha256 `84b5f7f112156d63836a01a69dc3f11a6ba63b10a23b8ca7a7efaf52d5a2d806`, `mmproj-F16.gguf` sha256 `458bc46d8f275866fde5d88c9c554d9d462a6e8e3a028090d9850e17ab6a1217`. One llama-server, alias `qwen3.5-27b-q4_k_m`, port 18082, `--parallel 3 --ctx-size 98304 --reasoning off`, 23.8 GB on the RTX 5090; every `VQA_LOCAL_<ROLE>_*` points at it. On the 21 train_dev photos YOLO misses, it reads the same sign as System A on 18 (Qwen3-VL-8B: about 13). The 87 questions take about 9 minutes.
+   - **Not done:** a freeze profile and record for `system_b2`, the one-server setup in `docs/runbooks/local-llm.md`, and the owner's decision on private runs for v2 (a new exception).
+     - Code changes alter `engine_code`, so System B v1's runs 2 and 3, if resumed, run from `795cb9b`.
 3. **The comparison:** System A (its 3 frozen runs) against System B. The table and thesis section come after System B.
 
 ## Where things stand (2026-11-25)

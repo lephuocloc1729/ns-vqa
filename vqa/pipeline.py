@@ -114,6 +114,15 @@ class PipelineConfig:
     vision_model: str = "local"                 # yolo backend: the sign reader and the scope check
     writer_model: str = "claude-haiku-5-5"
     answer_fallback_model: str = "claude-sonnet-5-5"
+    # System B v2 (owner, 2026-12-01): when YOLO detects nothing, the local vision model reads the
+    # photo with the scene prompt (`scene_version`), as System A's perception does
+    vlm_when_empty: bool = False
+    # fix 2 (owner, 2026-12-01): also when YOLO found signs but the rules leave the question open; the
+    # rules then run on the vision model's scene, which is kept only if it decides the question
+    vlm_when_undecided: bool = False
+    # VLM first (owner, 2026-12-01): the local vision model reads every photo; YOLO runs only when that
+    # read fails or finds no sign, board or signal. Replaces the two switches above when on.
+    vlm_first: bool = False
 
 
 @dataclass
@@ -216,13 +225,100 @@ class Pipeline:
                 "detections": [{"sign_id": r.sign_id, "label": r.label, "score": round(r.score, 3),
                                 "status": r.status, "read": r.read, "to_read": r.to_read} for r in ys.records],
                 "reader": {"model": self._vision_model, "calls": reader.calls, "issues": reader.issues}}
+        if self.config.vlm_when_empty and not ys.records:
+            res, info["vlm"] = self._perceive_vlm(image_path, res)
+            info["scene_id"] = res.scene.scene_id if res.scene else info["scene_id"]
+        self._read_boards_local(image_path, res, info)
+        return res, info
+
+    def _read_boards_local(self, image_path: Path, res: PerceptionResult, info: dict[str, Any]) -> None:
+        """System B: when the scene has a guide board, the local vision model reads the boards with
+        System A's guide prompt (YOLO has no board class, so the scene came from the vision model)."""
+        if not (self.config.guide_reading and res.scene is not None
+                and needs_boards(res.scene, self.engine.catalog)):
+            return
+        model = getattr(self._vision_client, "model", self._vision_model)
+        g = read_boards(prepare_file(image_path), model=model, client=self._vision_client, cache=self.cache,
+                        use_cache=True)
+        if g.ok:
+            res.scene = apply_boards(res.scene, g.boards)
+        info["guide"] = {"prompt_id": guide_prompt_id(), "called": g.called, "cache_hit": g.cache_hit,
+                         "ok": g.ok, "boards": len(g.boards), "model": model, "issues": g.issues}
+
+    # the fallback triggers a second look can change: the scene left the question open
+    SECOND_LOOK_TRIGGERS = ("unknown", "program_cannot_run", "unreadable_sign")
+
+    def _second_look(self, image_path: Path, res: PerceptionResult, pr, question: str,
+                     trace: dict[str, Any]) -> tuple[Any, Any] | None:
+        """System B v2, fix 2 (owner, 2026-12-01): YOLO found signs but the rules can't answer, so
+        the local vision model reads the whole photo (and its boards) and the rules run again on
+        that scene. Its answer is kept only when the rules then decide; otherwise None."""
+        res2, info = self._perceive_vlm(image_path, res)
+        trace["second_look"] = info
+        if res2 is res or res2.scene is None:
+            return None
+        self._read_boards_local(image_path, res2, info)
+        try:
+            ans = prune_unasked(self.engine.answer(res2.scene, pr.query), question)
+        except EngineError as e:
+            info["engine_error"] = str(e)
+            return None
+        why = trigger(scene_ok=True, parse_status=pr.status, answer=ans, engine_error=False)
+        info.update(verdict=ans.verdict.value, trigger=why, used=why is None)
+        return (res2.scene, ans) if why is None else None
+
+    def _perceive_vlm_first(self, image_path: Path) -> tuple[PerceptionResult, dict[str, Any]]:
+        """System B, VLM first (owner, 2026-12-01): the local vision model reads the photo with the
+        scene prompt, then its boards. YOLO (with the sign reader) is the backup, run only when that
+        read failed or found no sign, board or signal."""
+        c = self.config
+        model = getattr(self._vision_client, "model", self._vision_model)
+        vlm: dict[str, Any] = {"called": True, "model": model}
+        res = None
+        try:
+            res = perceive(image_path, model=model, version=c.scene_version, client=self._vision_client,
+                           cache=self.cache, use_cache=True, rerun=c.scene_rerun, fallback=None)
+            vlm.update(ok=res.ok, error=res.error, cache_hit=res.cache_hit, prompt_id=res.prompt_id,
+                       signs=len(res.scene.signs) if res.scene else 0)
+        except Exception as e:                    # a failed call: YOLO's turn
+            vlm.update(ok=False, error=f"{type(e).__name__}: {e}")
+        if res is not None and res.ok and res.scene is not None:
+            info: dict[str, Any] = {"ok": True, "error": None, "cache_hit": res.cache_hit,
+                                    "image_sha256": res.image_sha256, "prompt_id": res.prompt_id,
+                                    "scene_id": res.scene.scene_id, "cost_usd": 0.0, "backend": "vlm_first",
+                                    "vlm": vlm, "detections": [], "reader": {"model": self._vision_model,
+                                                                             "calls": 0, "issues": []}}
+            self._read_boards_local(image_path, res, info)
+            if Engine.has_traffic_control(res.scene):
+                return res, info
+        yres, yinfo = self._perceive_yolo(image_path)          # the backup
+        yinfo.update(backend="vlm_first", vlm=vlm, yolo_backup=True)
+        if not yres.scene.signs and res is not None and res.ok and res.scene is not None:
+            return res, {**yinfo, "scene_id": res.scene.scene_id}   # both empty: the vision model's scene
+        return yres, yinfo
+
+    def _perceive_vlm(self, image_path: Path, yolo_res: PerceptionResult) -> tuple[PerceptionResult, dict[str, Any]]:
+        """System B v2: YOLO found nothing, so the local vision model reads the whole photo with
+        the scene prompt. Its scene replaces YOLO's empty one only when the call succeeded; the
+        scene cache keys it on the resolved local model id. No scene fallback (tiles, crops)."""
+        c = self.config
+        model = getattr(self._vision_client, "model", self._vision_model)
+        try:
+            res = perceive(image_path, model=model, version=c.scene_version, client=self._vision_client,
+                           cache=self.cache, use_cache=True, rerun=c.scene_rerun, fallback=None)
+        except Exception as e:                    # a failed call keeps YOLO's empty scene
+            return yolo_res, {"called": True, "ok": False, "error": f"{type(e).__name__}: {e}"}
+        info = {"called": True, "ok": res.ok, "error": res.error, "cache_hit": res.cache_hit, "model": model,
+                "prompt_id": res.prompt_id, "signs": len(res.scene.signs) if res.scene else 0}
+        if not res.ok or res.scene is None:
+            return yolo_res, info
         return res, info
 
     def _perceive(self, image_path: Path, *, rerun: bool | None = None) -> tuple[Any, dict[str, Any]]:
         """Perception for one image. `rerun` overrides `config.scene_rerun` (the paired holdout check)."""
         c = self.config
         if self.yolo:
-            return self._perceive_yolo(image_path)
+            return self._perceive_vlm_first(image_path) if c.vlm_first else self._perceive_yolo(image_path)
         client = self._perception_client
         info: dict[str, Any] = {}
         if c.cache_only:
@@ -314,6 +410,14 @@ class Pipeline:
                                   seconds=time.monotonic() - t0)
         why = trigger(scene_ok=scene is not None, parse_status=parse_status, answer=engine_answer,
                       engine_error=engine_error is not None)
+        if (self.yolo and self.config.vlm_when_undecided and why in self.SECOND_LOOK_TRIGGERS
+                and pr.query is not None and trace["perception"].get("detections")
+                and "vlm" not in trace["perception"]):
+            looked = self._second_look(image_path, res, pr, question, trace)
+            if looked is not None:
+                scene, engine_answer = looked
+                why = None
+                trace["engine"] = {"verdict": engine_answer.verdict.value, "error": None, "scene": "second_look"}
         trace["fallback"] = {"trigger": why}
 
         if why is not None and not self.config.answer_fallback:
