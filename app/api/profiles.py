@@ -31,6 +31,10 @@ PROFILES: dict[str, dict[str, Any]] = {
         "scene_rerun": False,
     },
 }
+# phase53 (owner, 2026-12-01; docs/plans/committee-review-3.md part 1): phase52 plus the scope
+# check for photos with no sign, board or signal, and the direct "no signs" answer (no fallback).
+# Perception, parser and writer are phase52's, so a photo with signs is answered as before.
+PROFILES["phase53"] = {**PROFILES["phase52"], "scope_check": True, "no_signs_direct": True}
 
 
 def pipeline_config(settings: Settings) -> PipelineConfig:

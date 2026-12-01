@@ -77,7 +77,7 @@ def latest_feedback(t: Turn) -> dict[str, Any]:
 
 
 def route_of(t: Turn) -> str:
-    """rules | rag | rag_cache | fallback (Claude) | not_decided | error | running."""
+    """rules | rag | rag_cache | fallback (Claude) | not_decided | scope_check | error | running."""
     if t.status != "done":
         return t.status
     if t.answered_by == "fallback":
@@ -199,7 +199,7 @@ def admin_router(settings: Settings, store: Store, live_now: Callable[[], live_m
         up = sum(f["thumb"] == "up" for f in fbs)
         down = sum(f["thumb"] == "down" for f in fbs)
         per_day: dict[str, dict[str, Any]] = defaultdict(lambda: {"questions": 0, "rules": 0, "rag": 0, "rag_cache": 0,
-                                                                  "fallback": 0, "not_decided": 0, "error": 0,
+                                                                  "fallback": 0, "not_decided": 0, "scope_check": 0, "error": 0,
                                                                   "cost_usd": 0.0})
         for t in turns:
             d = per_day[_aware(t.created_at).astimezone(VN).date().isoformat()]

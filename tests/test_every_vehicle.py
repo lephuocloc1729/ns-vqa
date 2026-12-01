@@ -56,7 +56,8 @@ def test_unknown_and_no_signs(engine):
     sc = scene(sign("s1", "P.104", plates=[times(("06:00", "09:00"))]))
     assert permitted(engine, sc, "enter").verdict == Verdict.unknown       # time not given
     assert permitted(engine, sc, "enter", when=at(12)).verdict == Verdict.yes
-    assert permitted(engine, scene(), "enter").verdict == Verdict.yes
+    # no sign at all: nothing to answer from (committee Review 3, docs/plans/committee-review-3.md)
+    assert permitted(engine, scene(), "enter").verdict == Verdict.unknown
 
 
 def test_vehicle_still_means_unknown_kind(engine):

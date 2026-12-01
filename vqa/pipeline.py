@@ -67,6 +67,7 @@ from vqa.perception.fallback import FallbackConfig, config_for as fallback_confi
 from vqa.perception.guide import apply as apply_boards, needs_boards, prompt_id as guide_prompt_id, read_boards
 from vqa.perception.image import prepare_file
 from vqa.perception.scene import perceive
+from vqa.perception import scope as scope_check
 from vqa.reasoning.engine import Engine, EngineError
 from vqa.schemas import Answer, Verdict
 
@@ -75,6 +76,10 @@ _NO_ANSWER = {"perception_failed": "the scene could not be read",
               "out_of_scope": "the question is outside what the rules model",
               "parse_failed": "the question could not be parsed",
               "program_cannot_run": "the question could not be checked on this scene"}
+
+
+NO_SIGNS_TEXT = ("Không thấy biển báo giao thông nào trong ảnh, nên không thể kết luận theo biển báo. "
+                 "Hãy gửi ảnh có biển báo rõ hơn.")
 
 
 class CacheMissError(RuntimeError):
@@ -99,13 +104,16 @@ class PipelineConfig:
     reading_policy: str = "all"                 # phase 4.6 D1: "higher_confidence" = policy A (Engine)
     scene_rerun: bool = True                    # the low-confidence re-run (docs/plans/rerun-removal.md)
     max_spend: float | None = None              # None: the spend guard's default
+    # committee Review 3 (owner, 2026-12-01; docs/plans/committee-review-3.md part 1), profile phase53
+    scope_check: bool = False                   # a photo with no sign / board / signal: is it a road at all?
+    no_signs_direct: bool = False               # "no signs in the photo" ships as is: no fallback, no writer
 
 
 @dataclass
 class PipelineAnswer:
     text: str
     verdict: str | None
-    answered_by: str                            # rules | fallback | not_decided (fallback off)
+    answered_by: str                            # rules | fallback | not_decided (fallback off) | scope_check
     basis: list[str] = field(default_factory=list)
     citations: list[str] = field(default_factory=list)
     proof: dict[str, Any] | None = None         # the engine's answer, when it ran
@@ -224,6 +232,21 @@ class Pipeline:
             if pr.query is not None:
                 program = pr.query.model_dump(mode="json", by_alias=True, exclude_none=True)
                 trace["parser"]["program"] = program
+            if self.config.scope_check and not Engine.has_traffic_control(scene):
+                sc = scope_check.check(res.image if res.image is not None else prepare_file(image_path),
+                                       model=self.config.perception_model,
+                                       client=_RefuseCalls(self.config.perception_model)
+                                       if self.config.cache_only else self._perception_client,
+                                       cache=self.cache, use_cache=True)
+                cost += sc.cost_usd
+                trace["scope"] = {"prompt_id": scope_check.prompt_id(), "road_scene": sc.road_scene,
+                                  "place": sc.place, "called": sc.called, "cache_hit": sc.cache_hit,
+                                  "ok": sc.ok, "cost_usd": sc.cost_usd, "issues": sc.issues}
+                if not sc.road_scene:
+                    return PipelineAnswer(text=scope_check.not_road_text(sc.place), verdict=None,
+                                          answered_by="scope_check", basis=["not_road_image"], citations=[],
+                                          proof=None, trace=trace, cost_usd=cost,
+                                          seconds=time.monotonic() - t0)
             if pr.status == "ok":
                 try:
                     engine_answer = prune_unasked(self.engine.answer(scene, pr.query), question)  # 4.8c B2
@@ -232,6 +255,14 @@ class Pipeline:
                 trace["engine"] = {"verdict": engine_answer.verdict.value if engine_answer else None,
                                    "error": engine_error}
 
+        if (self.config.no_signs_direct and engine_answer is not None
+                and "no_signs_in_image" in engine_answer.basis):
+            # owner decision A (2026-12-01): no fallback and no writer for a photo without signs
+            trace["fallback"] = {"trigger": None, "status": "skipped: no_signs_in_image"}
+            return PipelineAnswer(text=NO_SIGNS_TEXT, verdict=engine_answer.verdict.value, answered_by="rules",
+                                  basis=["rules", *engine_answer.basis], citations=[],
+                                  proof=engine_answer.model_dump(mode="json"), trace=trace, cost_usd=cost,
+                                  seconds=time.monotonic() - t0)
         why = trigger(scene_ok=scene is not None, parse_status=parse_status, answer=engine_answer,
                       engine_error=engine_error is not None)
         trace["fallback"] = {"trigger": why}

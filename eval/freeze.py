@@ -152,6 +152,12 @@ CODE_HASHED_FROM.add("phase52")
 V6_SWITCH_FROM.add("phase52")
 SWITCHES48_FROM.add("phase52")
 
+# Committee Review 3 (owner, 2026-12-01; docs/plans/committee-review-3.md part 1): the scope check
+# and the direct "no signs" answer came after every record. Their defaults (off) are the records'
+# behaviour, so they are left out of the comparison, like `scene_rerun`.
+for _p in LATER_SWITCHES:
+    LATER_SWITCHES[_p] = (*LATER_SWITCHES[_p], "scope_check", "no_signs_direct")
+
 def code_hash(root: Path = ROOT) -> dict[str, Any]:
     files = sorted([*(root / "vqa").rglob("*.py"), *(root / "kb").rglob("*.pl"), *(root / "kb").rglob("*.yaml")])
     files = [f for f in files if "__pycache__" not in f.parts]

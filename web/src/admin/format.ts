@@ -8,6 +8,7 @@ export const ROUTE: Record<string, string> = {
   rag_cache: "RAG (bộ nhớ đệm)",
   fallback: "Dự phòng Claude",
   not_decided: "Chưa quyết định",
+  scope_check: "Không phải ảnh giao thông",
   error: "Lỗi",
   running: "Đang trả lời",
 };
@@ -19,11 +20,12 @@ export const ROUTE_COLOR: Record<string, string> = {
   rag_cache: "var(--rag-border)",
   fallback: "var(--medium)",
   not_decided: "var(--muted)",
+  scope_check: "var(--border)",
   error: "var(--bad)",
   running: "var(--border)",
 };
 
-export const ROUTE_ORDER = ["rules", "rag", "rag_cache", "fallback", "not_decided", "error"];
+export const ROUTE_ORDER = ["rules", "rag", "rag_cache", "fallback", "not_decided", "scope_check", "error"];
 
 /** YYYY-MM-DD of a moment, in Vietnam time (UTC+7), whatever the browser's zone. */
 export function vnDay(d: Date): string {

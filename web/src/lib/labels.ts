@@ -14,6 +14,7 @@ export const ANSWERED_BY: Record<string, string> = {
   rules: "Hệ luật",
   fallback: "Dự phòng",
   not_decided: "Chưa quyết định",
+  scope_check: "Không phải ảnh giao thông",
 };
 
 export const CONFIDENCE: Record<string, string> = { high: "cao", medium: "trung bình", low: "thấp" };

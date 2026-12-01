@@ -4,7 +4,7 @@
 |---|---|---|
 | VQA_DATABASE_URL | sqlite:///var/app.db | SQLAlchemy URL; postgresql+psycopg://... in Docker |
 | VQA_UPLOAD_DIR | var/uploads | where uploaded images are kept, named by sha256 |
-| VQA_PROFILE | phase52 | the frozen pipeline profile the API runs |
+| VQA_PROFILE | phase53 | the pipeline profile the API runs (phase52: the benchmarked one; phase53: phase52 plus the scope check) |
 | VQA_ANSWER_FALLBACK | off | off: undecided questions get the rules' "not decided" answer; claude: the Sonnet answer fallback; rag: the RAG service (V2) |
 | VQA_RAG_URL | http://127.0.0.1:8100 | the RAG service, for VQA_ANSWER_FALLBACK=rag |
 | VQA_RAG_TIMEOUT_S | 180 | seconds before a RAG answer counts as failed (the engine's answer then ships) |
@@ -43,7 +43,7 @@ FALLBACK_MODES = ("off", "claude", "rag")
 class Settings:
     database_url: str = f"sqlite:///{ROOT / 'var' / 'app.db'}"
     upload_dir: Path = ROOT / "var" / "uploads"
-    profile: str = "phase52"
+    profile: str = "phase53"
     answer_fallback: str = "off"
     rag_url: str = "http://127.0.0.1:8100"
     rag_timeout_s: float = 180.0
