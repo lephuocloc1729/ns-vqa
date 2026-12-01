@@ -35,6 +35,13 @@ PROFILES: dict[str, dict[str, Any]] = {
 # check for photos with no sign, board or signal, and the direct "no signs" answer (no fallback).
 # Perception, parser and writer are phase52's, so a photo with signs is answered as before.
 PROFILES["phase53"] = {**PROFILES["phase52"], "scope_check": True, "no_signs_direct": True}
+# system_b (owner, 2026-12-01; docs/plans/committee-review-3.md parts 2-4): the committee's comparison
+# system. Same rules, parser prompt, writer prompt and switches as phase53; YOLO26 perception with a
+# local vision model reading numbers, and self-hosted models for every other call (VQA_LOCAL_*).
+# No Claude call is made. There's no guide-board reading (YOLO reads no boards) and no scene fallback.
+PROFILES["system_b"] = {**PROFILES["phase53"], "perception_backend": "yolo", "vision_model": "local",
+                        "parser_model": "local", "parser_effort": None, "writer_model": "local",
+                        "answer_fallback_model": "local", "guide_reading": False, "scene_fallback": False}
 
 
 def pipeline_config(settings: Settings) -> PipelineConfig:

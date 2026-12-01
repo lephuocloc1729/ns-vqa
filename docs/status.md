@@ -10,7 +10,10 @@ The committee asked for three things. The plan is `docs/plans/committee-review-3
      - **Scope check, new profile `phase53`:** a photo that isn't a road gets one fixed reply for every question; a road with no signs gets the fixed "no signs" text, with no fallback and no writer.
      - **The API and the demo server move to `phase53`.** `phase52` and the benchmark are unchanged.
    - **Not yet done:** a live check of the scope prompt on real photos (needs the owner's go-ahead on cost) and the owner's own set of non-road photos.
-2. **System B: YOLO26 + self-hosted LLMs, the same rules.** It reuses the LexiSignVQA checkpoints and class map. It will run 3 times on the private test (owner exception, 2026-12-01). The adapter and the local client are proposed as separate sessions.
+2. **System B: YOLO26 + self-hosted LLMs, the same rules.** It reuses the LexiSignVQA checkpoints and class map. It will run 3 times on the private test (owner exception, 2026-12-01).
+   - Merged: the local LLM client (#70), the YOLO adapter (#71) and the empty-scene fix (#72).
+   - Branch `system-b/pipeline`: the profile `system_b` wires them into `Pipeline`. YOLO perception, the local sign reader for speed numbers and unnamed prohibitory signs, and a local parser, writer, scope check and answer fallback. It makes no Claude call; tested with a fake detector and a fake server.
+   - **Not done:** a run on a real GPU (Qwen3.5-9B + a vision model, the YOLO weights), the System B private runner with its own sentinels, and the comparison table.
 3. **The comparison:** System A (its 3 frozen runs) against System B. The table and thesis section come after System B.
 
 ## Where things stand (2026-11-25)
