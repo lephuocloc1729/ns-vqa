@@ -35,6 +35,7 @@ from vqa.answer.stream import FieldStream
 from vqa.answer.template import template_reply
 from vqa.kb import Catalog
 from vqa.llm.client import LLMBadJSON, LLMClient, LLMError
+from vqa.llm.local_client import LocalLLMClient, client_for
 from vqa.llm.spend import SpendGuard, SpendLimitExceeded
 from vqa.perception.wire import retry_messages
 from vqa.schemas import Answer, SceneGraph
@@ -55,11 +56,13 @@ class WriteResult:
 
 
 class AnswerWriter:
-    def __init__(self, *, llm: LLMClient | None = None, version: str = answer_prompt.DEFAULT_VERSION,
-                 guard: SpendGuard | None = None, catalog: Catalog | None = None) -> None:
+    def __init__(self, *, llm: LLMClient | LocalLLMClient | None = None,
+                 version: str = answer_prompt.DEFAULT_VERSION, guard: SpendGuard | None = None,
+                 catalog: Catalog | None = None, model: str | None = None) -> None:
         cfg = answer_prompt.config(version)
         self.version = version
-        self.llm = llm or LLMClient(model=cfg["model"], guard=guard or SpendGuard())
+        # `model` overrides the prompt's model (e.g. "local:<id>" for System B)
+        self.llm = llm or client_for(model or cfg["model"], role="writer", guard=guard or SpendGuard())
         self.effort = cfg.get("effort")
         self.max_tokens = int(cfg.get("max_tokens", 600))
         self.catalog = catalog
