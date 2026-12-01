@@ -59,6 +59,7 @@ from vqa.answer.fallback import AnswerFallback, trigger
 from vqa.answer.template import template_answer
 from vqa.answer.writer import AnswerWriter
 from vqa.llm.client import LLMClient, LLMRefusal
+from vqa.llm.local_client import LocalLLMClient, client_for
 from vqa.llm.spend import SpendGuard
 from vqa.parsing.claude_parser import ClaudeParser
 from vqa.perception import prompt as scene_prompt
@@ -66,7 +67,7 @@ from vqa.perception.cache import SceneCache
 from vqa.perception.fallback import FallbackConfig, config_for as fallback_config_for
 from vqa.perception.guide import apply as apply_boards, needs_boards, prompt_id as guide_prompt_id, read_boards
 from vqa.perception.image import prepare_file
-from vqa.perception.scene import perceive
+from vqa.perception.scene import PerceptionResult, perceive
 from vqa.perception import scope as scope_check
 from vqa.reasoning.engine import Engine, EngineError
 from vqa.schemas import Answer, Verdict
@@ -107,6 +108,12 @@ class PipelineConfig:
     # committee Review 3 (owner, 2026-12-01; docs/plans/committee-review-3.md part 1), profile phase53
     scope_check: bool = False                   # a photo with no sign / board / signal: is it a road at all?
     no_signs_direct: bool = False               # "no signs in the photo" ships as is: no fallback, no writer
+    # System B (docs/plans/committee-review-3.md, parts 2-3): YOLO26 perception and self-hosted models.
+    # A model named "local" / "local:<id>" goes to the OpenAI-compatible server (vqa/llm/local_client.py).
+    perception_backend: str = "claude"          # "yolo": YoloDetector + the local sign reader
+    vision_model: str = "local"                 # yolo backend: the sign reader and the scope check
+    writer_model: str = "claude-haiku-5-5"
+    answer_fallback_model: str = "claude-sonnet-5-5"
 
 
 @dataclass
@@ -147,16 +154,27 @@ class Pipeline:
         self.engine = engine or Engine(reading_policy=c.reading_policy)
         self.cache = SceneCache(c.cache_dir)
 
-        def client(model: str) -> LLMClient:
-            return LLMClient(model=model, guard=self.guard, sdk=sdk)
+        if c.perception_backend not in ("claude", "yolo"):
+            raise ValueError(f"perception_backend must be claude or yolo, not {c.perception_backend!r}")
 
-        self._perception_client = None if c.cache_only else client(c.perception_model)
-        self.parser = ClaudeParser(llm=client(c.parser_model), effort=c.parser_effort,
+        def client(model: str, role: str | None = None) -> LLMClient | LocalLLMClient:
+            return client_for(model, role=role, guard=self.guard, sdk=sdk)
+
+        self.yolo = c.perception_backend == "yolo"
+        self._perception_client = None if c.cache_only or self.yolo else client(c.perception_model)
+        # the model and client of the vision calls besides the scene: the scope check (and, with
+        # YOLO, the sign reader)
+        self._vision_model = c.vision_model if self.yolo else c.perception_model
+        self._vision_client = client(c.vision_model, role="vision") if self.yolo else self._perception_client
+        self._detector: Any = None
+        self._detector_lock = threading.Lock()
+        self.parser = ClaudeParser(llm=client(c.parser_model, role="parser"), effort=c.parser_effort,
                                    prompt_version=c.parser_version, context_year=c.context_year,
                                    engine=self.engine)
-        self.writer = AnswerWriter(llm=client("claude-haiku-5-5"), version=c.writer_version,
+        self.writer = AnswerWriter(llm=client(c.writer_model, role="writer"), version=c.writer_version,
                                    catalog=self.engine.catalog)
-        self.fallback = AnswerFallback(llm=client("claude-sonnet-5-5"), version=c.answer_fallback_version)
+        self.fallback = AnswerFallback(llm=client(c.answer_fallback_model, role="vision"),
+                                       version=c.answer_fallback_version)
 
     # ------------------------------------------------------------------ perception
     def fallback_config(self) -> FallbackConfig | None:
@@ -172,9 +190,39 @@ class Pipeline:
                                                                           c.scene_version), pid) is None:
             raise CacheMissError(f"no pass-1 record for {image_path.name} in {self.cache.root}")
 
+    def detector(self) -> Any:
+        """System B's YOLO detector, loaded once (the weights are checked against the manifest)."""
+        with self._detector_lock:
+            if self._detector is None:
+                from vqa.perception.yolo import YoloDetector
+                self._detector = YoloDetector()
+            return self._detector
+
+    def _perceive_yolo(self, image_path: Path) -> tuple[PerceptionResult, dict[str, Any]]:
+        """System B: YOLO boxes and codes; the local vision model reads speed numbers and
+        unnamed prohibitory signs. No scene cache: the detector is deterministic, and the
+        reader runs only on the few boxes that need it."""
+        from vqa.perception import yolo
+        from vqa.perception.yolo_reader import LocalSignReader, prompt_id as reader_prompt_id
+
+        det = self.detector()
+        reader = LocalSignReader(self._vision_client, catalog=self.engine.catalog)
+        ys = yolo.perceive(image_path, det, reader=reader)
+        sha = hashlib.sha256(image_path.read_bytes()).hexdigest()
+        res = PerceptionResult(scene=ys.scene, image_sha256=sha, model=det.model_id, effort=None,
+                               prompt_id=reader_prompt_id())
+        info = {"ok": True, "error": None, "cache_hit": False, "image_sha256": sha, "prompt_id": res.prompt_id,
+                "scene_id": ys.scene.scene_id, "cost_usd": 0.0, "backend": "yolo", "detector": det.model_id,
+                "detections": [{"sign_id": r.sign_id, "label": r.label, "score": round(r.score, 3),
+                                "status": r.status, "read": r.read, "to_read": r.to_read} for r in ys.records],
+                "reader": {"model": self._vision_model, "calls": reader.calls, "issues": reader.issues}}
+        return res, info
+
     def _perceive(self, image_path: Path, *, rerun: bool | None = None) -> tuple[Any, dict[str, Any]]:
         """Perception for one image. `rerun` overrides `config.scene_rerun` (the paired holdout check)."""
         c = self.config
+        if self.yolo:
+            return self._perceive_yolo(image_path)
         client = self._perception_client
         info: dict[str, Any] = {}
         if c.cache_only:
@@ -210,7 +258,7 @@ class Pipeline:
         trace: dict[str, Any] = {}
         cost = 0.0
 
-        if self.config.cache_only:
+        if self.config.cache_only and not self.yolo:
             self._require_pass1(image_path)            # before the parser spends anything
         with ThreadPoolExecutor(max_workers=1) as ex:  # perception beside the parser (latency only)
             seen = ex.submit(self._perceive, image_path)
@@ -234,9 +282,10 @@ class Pipeline:
                 trace["parser"]["program"] = program
             if self.config.scope_check and not Engine.has_traffic_control(scene):
                 sc = scope_check.check(res.image if res.image is not None else prepare_file(image_path),
-                                       model=self.config.perception_model,
-                                       client=_RefuseCalls(self.config.perception_model)
-                                       if self.config.cache_only else self._perception_client,
+                                       model=self._vision_client.model if self._vision_client is not None
+                                       else self._vision_model,
+                                       client=_RefuseCalls(self._vision_model)
+                                       if self.config.cache_only else self._vision_client,
                                        cache=self.cache, use_cache=True)
                 cost += sc.cost_usd
                 trace["scope"] = {"prompt_id": scope_check.prompt_id(), "road_scene": sc.road_scene,

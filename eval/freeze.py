@@ -158,6 +158,12 @@ SWITCHES48_FROM.add("phase52")
 for _p in LATER_SWITCHES:
     LATER_SWITCHES[_p] = (*LATER_SWITCHES[_p], "scope_check", "no_signs_direct")
 
+# System B (owner, 2026-12-01; docs/plans/committee-review-3.md parts 2-3): the perception backend and
+# the model settings that were fixed in code before. Their defaults are the records' behaviour.
+for _p in LATER_SWITCHES:
+    LATER_SWITCHES[_p] = (*LATER_SWITCHES[_p], "perception_backend", "vision_model", "writer_model",
+                          "answer_fallback_model")
+
 def code_hash(root: Path = ROOT) -> dict[str, Any]:
     files = sorted([*(root / "vqa").rglob("*.py"), *(root / "kb").rglob("*.pl"), *(root / "kb").rglob("*.yaml")])
     files = [f for f in files if "__pycache__" not in f.parts]

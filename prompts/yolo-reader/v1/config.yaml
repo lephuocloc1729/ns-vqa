@@ -1,0 +1,5 @@
+# System B's sign reader (docs/plans/committee-review-3.md, part 2): a local vision model reads
+# the number on a YOLO speed-limit box, or names a YOLO "other prohibition" box, from its crop.
+max_tokens: 200
+crop_padding: 0.15        # of the box's larger side, on each side
+crop_min_side: 96         # px; smaller crops are upscaled to this
