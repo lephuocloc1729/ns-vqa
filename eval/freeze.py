@@ -189,6 +189,23 @@ SYSTEM_B_PROFILES = {"system_b"}
 for _p in LATER_SWITCHES:
     LATER_SWITCHES[_p] = (*LATER_SWITCHES[_p], "vlm_when_empty", "vlm_when_undecided", "vlm_first")
 
+# System B v2 (owner, 2026-12-01: "VLM first, YOLO backup", then 3 private runs): system_b with the
+# local vision model reading every photo and its guide boards; YOLO is the backup. Equal to
+# app/api/profiles.py's system_b2. Its record pins the same System B identity (YOLO weights, reader
+# and scope prompts, the local model per role); it is written with Qwen3.5-27B serving every role.
+FROZEN_SYSTEM_B2 = ROOT / "eval" / "frozen_system_b2.json"
+PROFILES["system_b2"] = {**PROFILES["system_b"], "vlm_first": True, "guide_reading": True}
+RECORDS["system_b2"] = FROZEN_SYSTEM_B2
+EXCLUDED_SWITCHES["system_b2"] = ("answer_fallback",)
+LATER_SWITCHES["system_b2"] = ()
+WHAT["system_b2"] = ("System B v2 (committee Review 3): the local vision model reads every photo, YOLO as "
+                     "backup, self-hosted models with the phase53 rules; the frozen configuration for its 3 "
+                     "private runs")
+CODE_HASHED_FROM.add("system_b2")
+V6_SWITCH_FROM.add("system_b2")
+SWITCHES48_FROM.add("system_b2")
+SYSTEM_B_PROFILES.add("system_b2")
+
 
 def system_b_identity(c) -> dict[str, Any]:
     """What else fixes System B's answers: the YOLO weights, the reader and scope prompts, and

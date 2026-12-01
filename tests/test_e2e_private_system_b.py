@@ -170,3 +170,81 @@ def test_system_a_aggregates_do_not_block_system_b(env):
     (fake_set / "agg").mkdir()
     (fake_set / "agg" / "private_aggregate_a51605785ace.json").write_text("{}")
     _run(env, run=1)
+
+
+# ---------------------------------------------------------------- System B v2 (owner, 2026-12-01: 3 v2 runs)
+from tests.test_system_b import SCENE  # noqa: E402
+
+P104_SCENE = {"signs": [{"code": "P.104", "shape": "circle", "border": "red", "background": "white", "rank": 1,
+                         "side": "right", "confidence": "high", "plates": []}],
+              "road": {"type": "urban"}, "vehicles": []}
+
+
+class NoYolo:
+    model_id = "yolo26m_vtsdb100@test"
+
+    def detect(self, image):
+        raise AssertionError("YOLO ran although the vision model read a sign")
+
+
+@pytest.fixture
+def env_b2(fake_set, monkeypatch):
+    server = KeyedServer({PARSER: parser_reply, WRITER: writer_reply, SCENE: P104_SCENE,
+                          SCOPE: {"road_scene": True, "place": "đường"}})
+    monkeypatch.setenv("VQA_LOCAL_BASE_URL", server.url)
+    monkeypatch.setenv("VQA_LOCAL_MODEL", MODEL_ID)
+    frozen = fake_set / "frozen_system_b2.json"
+    fz.write(frozen, "system_b2")
+    yield fake_set, frozen, server
+    server.close()
+
+
+def _run_b2(env_b2, run=1, **kw):
+    fake_set, frozen, _ = env_b2
+    sdk = RoutedSDK(judge=[{"label": "correct", "reason": "same meaning"}] * 3)
+    args = dict(run=run, confirm_frozen=True, sdk=sdk, questions=SECRET_QS, out_dir=fake_set / "agg",
+                image_path=lambda i: fake_set / f"{i}.jpg", sentinel=fake_set / "private_system_b2_ran.json",
+                frozen=frozen, replay_root=fake_set / "private_run", git=CLEAN, ignored=lambda p: True,
+                expected=TWO, detector=NoYolo(), system="system_b2")
+    args.update(kw)
+    return eb.run_private(1.0, **args), sdk
+
+
+def test_the_b2_freeze_profile_is_the_api_profile_and_its_names_are_its_own():
+    from vqa.pipeline import PipelineConfig
+    assert fz.pipeline_config("system_b2") == PipelineConfig(**PROFILES["system_b2"])
+    b, b2 = eb.VARIANTS["system_b"], eb.VARIANTS["system_b2"]
+    assert b["sentinel"] == eb.SENTINEL and b["prefix"] == eb.AGGREGATE_PREFIX     # v1's names unchanged
+    for k in ("sentinel", "prefix", "run_prefix", "sheet", "frozen", "system", "profile"):
+        assert b[k] != b2[k], k
+    assert not b2["prefix"].startswith(b["prefix"]) and not b["prefix"].startswith(b2["prefix"])
+    assert not b2["prefix"].startswith("private_aggregate_")
+
+
+def test_three_b2_runs_vlm_first_aggregate_only(env_b2):
+    fake_set, _, server = env_b2
+    out1, sdk = _run_b2(env_b2, run=1)
+    assert set(sdk.created) == {"judge"} and SCENE in server.requests       # the vision model read the photos
+    mark = json.loads((fake_set / "private_system_b2_ran.json").read_text())
+    assert mark["status"] == "finished" and mark["run_id"].startswith("system-b2-")
+    rep = json.loads(out1.read_text())
+    assert rep["system"] == "system_b2_rules_only" and out1.name.startswith("private_system_b2_aggregate_")
+    assert rep["frozen_config"]["pipeline_config"]["vlm_first"] is True
+    assert "secret-gold" not in out1.read_text() and "private_secret" not in out1.read_text()
+    assert (fake_set / "private_run" / mark["run_id"] / "owner_grading_system_b2.csv").exists()
+    with pytest.raises(SystemExit, match="already run"):
+        _run_b2(env_b2, run=1)
+    _run_b2(env_b2, run=2)
+    _run_b2(env_b2, run=3)
+    assert len(list((fake_set / "agg").glob("private_system_b2_aggregate_*.json"))) == 3
+
+
+def test_b2_refuses_the_v1_record_and_ignores_v1_files(env_b2):
+    fake_set, _, _ = env_b2
+    with pytest.raises(SystemExit, match="system_b2 freeze only"):
+        fz.write(fake_set / "frozen_v1.json", "system_b")
+        _run_b2(env_b2, frozen=fake_set / "frozen_v1.json")
+    (fake_set / "agg").mkdir(exist_ok=True)
+    (fake_set / "agg" / "private_system_b_aggregate_system-b-old.json").write_text("{}")   # v1's run 1
+    (fake_set / "private_system_b_ran.json").write_text("{}")
+    _run_b2(env_b2, run=1)
