@@ -140,3 +140,14 @@ Surveyed on 2026-12-01. LexiSignVQA is the project already reported as a baselin
 2. Local LLM client and the fully local run (2–3 days).
 3. The YOLO adapter (reusing the LexiSignVQA checkpoint and class map) and the two YOLO systems (1 day).
 4. Comparison table, thesis section (Chapter 4 / 5) and slides (1–2 days).
+
+## The GPU session for System B's private runs (added 2026-12-01)
+
+All on one rented GPU, in this order. Each step must pass before the next.
+
+1. **Start the servers.** Start llama-server with Qwen3.5-9B Q4_K_M (`--alias` = the parser and writer id) and a vision model (Qwen3-VL-8B or Gemma 3 12B, its own alias), following `docs/runbooks/local-llm.md`. Set `VQA_LOCAL_*`. Copy the YOLO checkpoint to `models/` as `models/README.md` says. Install the extras: `pip install -e '.[dev,yolo]'`.
+2. **Smoke test.** Ask a few train or public_dev questions through profile `system_b`. Check that the parser's programs are valid, the reader reads speed numbers, and a non-road photo gets the scope reply. If a role fails, change the model or server setting now, never after the record is written.
+3. **Write and commit the record.** Run `eval/freeze.py write --profile system_b`, then commit `eval/frozen_system_b.json` and push. The runner needs a clean tree.
+4. **The three runs.** `eval/e2e_private_system_b.py run --run 1 --confirm-frozen --max-spend 1`, then `--run 2` and `--run 3`. Commit each sentinel. Nothing changes between runs.
+5. **Report and grade.** Report the mean and spread next to System A's 3 runs. The owner hand-grades from `owner_grading_system_b.csv`.
+

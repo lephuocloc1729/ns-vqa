@@ -58,6 +58,7 @@ class KeyedServer:
                 assert role is not None, f"unexpected call: {system[:60]!r}"
                 outer.requests.append(role)
                 r = outer.replies[role]
+                r = r(req) if callable(r) else r          # a reply may depend on the request
                 self._send({"id": "c1", "object": "chat.completion", "model": req["model"],
                             "choices": [{"index": 0, "finish_reason": "stop",
                                          "message": {"role": "assistant", "content": json.dumps(r)}}],
