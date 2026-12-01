@@ -1,0 +1,128 @@
+# System B's sign detector (docs/plans/committee-review-3.md, part 2; vqa/perception/yolo.py).
+# The weights are never committed: models/README.md says how to copy them. The detector
+# refuses a file whose sha256 differs from this one, or whose class list differs.
+#
+# Licences (to name in the thesis):
+# - Ultralytics YOLO26 (code and pretrained yolo26m.pt): AGPL-3.0.
+# - TT100K (part of the training set): CC BY-NC.
+# - VTSDB100 (the rest of the training set): source and licence not recorded in the
+#   earlier project; its folder was deleted, so it cannot be checked for overlap with VLSP images.
+name: yolo26m_vtsdb100
+path: models/yolo/yolo26m_vtsdb100_best.pt
+sha256: 3750a9ecec127485d4c4c520fe98ee12317cd1da14707a3d3419fc76390f6e94
+size_bytes: 44282969
+source:
+  project: LexiSignVQA (~/UNIVERSITY/Capstone/NeuroSymbolic)
+  file: artifacts/yolo26m_original_dataset_bs48/best.pt
+  training: YOLO26m from pretrained yolo26m.pt on VTSDB100_TT100K_merged (35,054 train images, 92 classes); imgsz 640, batch
+    48, 50 epochs, seed 42, RTX 5090; best epoch 40
+  validation:
+    precision: 0.93838
+    recall: 0.90832
+    map50: 0.94534
+    map50_95: 0.79501
+  test:
+    precision: 0.9447
+    recall: 0.9108
+    map50: 0.945
+    map50_95: 0.7902
+    file: artifacts/yolo26m_min600_keepall_bs48/test_evaluation/four_models_comparison.csv
+    note: VTSDB100 + TT100K test split, not VLSP figures
+framework: ultralytics>=8.4 (checked with 8.4.183, torch 2.8.0)
+licences:
+  ultralytics: AGPL-3.0
+  tt100k: CC BY-NC
+  vtsdb100: unknown (not recorded)
+classes:
+- No_entry
+- No_cars
+- No_cars_turn_right
+- No_cars_turn_left
+- No_motorcycles
+- No_trucks
+- No_trucks_over_2.5T
+- No_pedestrians
+- Height_limit
+- No_turn_left
+- No_turn_right
+- No_U_turn
+- No_turn_left_and_U_turn
+- speed_limit
+- No_honking
+- No_stopping_and_parking
+- No_parking
+- No_parking_odd_days
+- No_parking_even_days
+- No_straight_ahead
+- No_turn_left_and_right
+- Dangerous_curve_left
+- Road_narrows
+- Crossroad
+- Intersection_with_non_priority_road
+- Give_way
+- Road_bump
+- Pedestrian_crossing
+- Children_crossing
+- Road_works
+- Overhead_power_lines
+- Clearance_height
+- Slow_down
+- Go_straight
+- Keep_right
+- Roundabout
+- Main_road
+- End_main_road
+- Pedestrian_crossing_zone
+- Hospital
+- Bus_stop
+- Market
+- Other_prohibition_signs
+- No_slow_moving_vehicles
+- U_turn_area
+- Pedestrian_overpass
+- Width_limit
+- Weight_limit
+- No_trailers
+- No_vehicles_carrying_dangerous_goods
+- Tunnel
+- No_bicycles
+- Cliff_ahead
+- min_speed_limit
+- Min_distance_between_vehicles
+- No_overtaking
+- End_min_speed_limit_30
+- No_motorcycles_and_slow_vehicles
+- End_dual_carriageway
+- No_buses_and_trucks
+- Two_way_traffic
+- Accident_area
+- Turn_left_only
+- Turn_right_only
+- One_way_road
+- Railway_crossing_with_gates
+- Underpass
+- Residential_area
+- End_residential_area
+- No_cars_U_turn
+- Dangerous_curve_right
+- Multiple_curves
+- Road_narrows_left
+- Road_narrows_right
+- Intersection_with_non_priority_road_right
+- T_junction
+- T_junction_right
+- T_junction_left
+- Intersection_with_non_priority_road_left
+- End_no_overtaking
+- End_all_prohibitions
+- End_tunnel
+- Road_reserved_for_cars
+- Expressway
+- Axle_weight_limit
+- Road_closed
+- Dead_end
+- Reserved_for_disabled
+- Checkpoint
+- Parking_area
+- Steep_descent_5_percent
+- Steep_ascent_5_percent
