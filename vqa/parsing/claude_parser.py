@@ -22,10 +22,11 @@ from typing import Any
 from pydantic import ValidationError
 
 from vqa.llm.client import LLMBadJSON, LLMClient, LLMError
+from vqa.llm.local_client import LocalLLMClient, client_for
 from vqa.llm.spend import SpendGuard, SpendLimitExceeded
 from vqa.parsing import validator
 from vqa.parsing.prompt import system_prompt
-from vqa.parsing.wire import explain, from_wire, to_query
+from vqa.parsing.wire import explain, from_wire, json_schema, to_query
 from vqa.perception.wire import PLACEHOLDER
 from vqa.reasoning.engine import Engine
 from vqa.schemas import QueryProgram
@@ -48,11 +49,13 @@ class ParseResult:
 
 
 class ClaudeParser:
-    def __init__(self, *, llm: LLMClient | None = None, model: str = DEFAULT_MODEL,
+    def __init__(self, *, llm: LLMClient | LocalLLMClient | None = None, model: str = DEFAULT_MODEL,
                  effort: str | None = DEFAULT_EFFORT, prompt_version: str = "v6",
                  context_year: int | None = None, engine: Engine | None = None,
                  guard: SpendGuard | None = None, max_tokens: int = 4096) -> None:
-        self.llm = llm or LLMClient(model=model, guard=guard or SpendGuard())
+        self.llm = llm or client_for(model, role="parser", guard=guard or SpendGuard())
+        if isinstance(self.llm, LocalLLMClient):   # System B: the wire schema constrains the reply
+            self.llm.schemas.setdefault("parse", json_schema())
         self.effort = effort          # None = the model's default effort
         self.prompt_version = prompt_version
         self.context_year = context_year

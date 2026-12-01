@@ -509,6 +509,12 @@ class WParse(_W):
     program: Optional[WProgram] = None
 
 
+def json_schema() -> dict[str, Any]:
+    """WParse as a JSON schema, for a local model's constrained decoding (llama.cpp turns it
+    into a grammar; vqa/llm/local_client.py). Claude calls send no schema (module docstring)."""
+    return WParse.model_json_schema()
+
+
 # --------------------------------------------------------------------------- parse
 
 def explain(e: ValidationError) -> str:
