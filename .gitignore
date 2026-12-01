@@ -58,3 +58,8 @@ var/
 
 # the demo server's own keys (docker/rag-session.sh)
 secrets/
+
+# local model weights (System B): only the manifests and the README are committed
+models/*
+!models/*.yaml
+!models/README.md

@@ -83,3 +83,4 @@ tests/test_validation.py::test_the_final2_run_uses_the_phase46_profile
 tests/test_validation.py::test_the_final_run_uses_the_phase45_profile
 tests/test_validation.py::test_the_split_is_whole_images_of_untouched_train_questions
 tests/test_visual_review_sheet.py::test_one_card_per_d10_row
+tests/test_yolo_perception.py::test_smoke_the_real_checkpoint_runs_on_a_drawn_sign
