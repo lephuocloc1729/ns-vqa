@@ -173,6 +173,7 @@ WHY = {
     "not_the_only_direction": "đây không phải hướng duy nhất được phép",
     "action_not_covered": "biển không quy định hành vi được hỏi",
     "no_restricting_sign": "trong ảnh không có biển nào hạn chế việc này",
+    "no_traffic_signs_in_image": "trong ảnh không có biển báo, bảng chỉ dẫn hay đèn tín hiệu nào",
 }
 CONF = {"high": "cao", "medium": "trung bình", "low": "thấp"}
 

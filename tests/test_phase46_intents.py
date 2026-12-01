@@ -222,8 +222,10 @@ def test_explain_passes_an_undecided_answer_through(engine):
     sc = SceneGraph(scene_id="x", signs=[S("s1", "UNKNOWN", conf="low")])      # could be a speed disc
     p = Explain(program=SpeedOk(vehicle=V("truck"), speed_kmh=85))
     assert engine.answer(sc, p).verdict is Verdict.unknown
-    a = engine.answer(SceneGraph(scene_id="x"), p)                              # no sign: yes, explained
+    a = engine.answer(SceneGraph(scene_id="x", signs=[S("s1", "P.127", value=90)]), p)   # 85 under 90: yes
     assert a.verdict is Verdict.value and a.value["answer"] == "yes"
+    a = engine.answer(SceneGraph(scene_id="x"), p)                              # no sign at all: not answered
+    assert a.verdict is Verdict.unknown and "no_signs_in_image" in a.basis
 
 
 # ---------------------------------------------------------------- I4: speed range and stated limits

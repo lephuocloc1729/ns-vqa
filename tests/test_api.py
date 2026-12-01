@@ -101,7 +101,8 @@ def test_health_and_version(make):
     c, _ = make()
     assert c.get("/health").json() == {"status": "ok", "database": True, "pipeline_loaded": False}
     v = c.get("/version").json()
-    assert v["profile"] == "phase52" and v["answer_fallback"] == "off" and v["pipeline"]["parser_version"] == "v18"
+    assert v["profile"] == "phase53" and v["answer_fallback"] == "off" and v["pipeline"]["parser_version"] == "v18"
+    assert v["pipeline"]["scope_check"] is True and v["pipeline"]["no_signs_direct"] is True
     assert c.get("/openapi.json").status_code == 200 and c.get("/docs").status_code == 200
 
 

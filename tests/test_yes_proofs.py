@@ -72,12 +72,18 @@ def test_sign_about_another_action(engine):
     assert why(a) == {"s1": "action_not_covered"} and "B.4" in articles(a)
 
 
-def test_no_restricting_sign_at_all(engine):
-    a = permitted(engine, scene(), "enter", V("truck"))
+def test_no_restricting_sign_among_the_signs(engine):
+    a = permitted(engine, scene(sign("s1", "W.227")), "enter", V("truck"))     # a warning sign only
     assert a.verdict == Verdict.yes
+    assert a.citations == [] or all(c.law_id for c in a.citations)
+
+
+def test_no_sign_at_all_is_not_a_yes(engine):
+    """Committee Review 3 (owner, 2026-12-01): "nothing forbids it" over no sign at all is vacuous."""
+    a = permitted(engine, scene(), "enter", V("truck"))
+    assert a.verdict == Verdict.unknown and a.basis == ["no_signs_in_image"]
     [r] = a.reasons
-    assert r.detail == "no_restricting_sign" and r.proof is not None
-    assert a.citations == []
+    assert r.detail == "no_traffic_signs_in_image" and a.citations == []
 
 
 def test_forbidding_sign_is_not_also_a_clearing_one(engine):

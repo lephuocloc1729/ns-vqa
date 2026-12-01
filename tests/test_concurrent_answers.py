@@ -113,7 +113,8 @@ def test_the_runner_locks_prolog_so_threads_get_the_sequential_answers():
              (scene(), Permitted(action="enter", vehicle=V("car")))]
     dump = lambda a: json.dumps(a.model_dump(mode="json"), sort_keys=True)  # noqa: E731
     want = [dump(eng.answer(s, p)) for s, p in cases]
-    assert [json.loads(w)["verdict"] for w in want] == ["no", "no", "no", "no", "yes"]
+    # the empty scene is unknown, not yes (committee Review 3, docs/plans/committee-review-3.md)
+    assert [json.loads(w)["verdict"] for w in want] == ["no", "no", "no", "no", "unknown"]
     bad: list = []
 
     def worker(seed):

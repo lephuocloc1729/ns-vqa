@@ -54,6 +54,7 @@ export interface DayRow {
   rag_cache: number;
   fallback: number;
   not_decided: number;
+  scope_check: number;
   error: number;
   cost_usd: number;
 }

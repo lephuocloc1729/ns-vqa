@@ -1,5 +1,18 @@
 # Project status
 
+## Committee Review 3 follow-up (2026-12-01)
+
+The committee asked for three things. The plan is `docs/plans/committee-review-3.md` (approved by the owner on 2026-12-01).
+
+1. **Fix: a photo with no road and no signs got a verdict.** The owner's case: a classroom photo with "xe ô tô có thể chạy vào được không?" was answered "Có", from `\+ restricting_scene_sign(_)` over an empty scene.
+   - **In progress, branch `fix/empty-scene`:**
+     - **Engine guard (always on):** with no sign, board or signal, a closed-world verdict that rests on nothing is unknown, with `basis: no_signs_in_image`.
+     - **Scope check, new profile `phase53`:** a photo that isn't a road gets one fixed reply for every question; a road with no signs gets the fixed "no signs" text, with no fallback and no writer.
+     - **The API and the demo server move to `phase53`.** `phase52` and the benchmark are unchanged.
+   - **Not yet done:** a live check of the scope prompt on real photos (needs the owner's go-ahead on cost) and the owner's own set of non-road photos.
+2. **System B: YOLO26 + self-hosted LLMs, the same rules.** It reuses the LexiSignVQA checkpoints and class map. It will run 3 times on the private test (owner exception, 2026-12-01). The adapter and the local client are proposed as separate sessions.
+3. **The comparison:** System A (its 3 frozen runs) against System B. The table and thesis section come after System B.
+
 ## Where things stand (2026-11-25)
 
 **The evaluation is complete** (branch `phase-5`). On the private test, three runs on the frozen phase52 system, hand-graded by the owner:

@@ -482,6 +482,28 @@ class Engine:
     _CLOSED_WORLD = {Permitted: Verdict.yes, SpeedOk: Verdict.yes,
                      Required: Verdict.no, ExistsViolation: Verdict.no}
 
+    # Committee Review 3 (owner, 2026-12-01, docs/plans/committee-review-3.md part 1): with no
+    # sign, guide board or signal in the photo, "nothing forbids it" is vacuous. These verdicts
+    # (and the which-vehicles / ban-times lists) are then not answered from the signs.
+    # rule_permitted is left out: its question states the facts the general rules need (place,
+    # area, reason), so it does not rest on the photo; nor do the sign checks inside it.
+    _EMPTY_SCENE_CLOSED_WORLD = {Permitted: Verdict.yes, SpeedOk: Verdict.yes, Required: Verdict.no}
+    _general_rules_depth = 0
+    _EMPTY_SCENE_LISTS = (WhichVehicles, BanTimes)
+    NO_SIGNS_NOTE = "no traffic sign, guide board or signal was found in the photo"
+
+    @staticmethod
+    def has_traffic_control(scene: SceneGraph) -> bool:
+        """Is there anything in the photo the sign rules could rest on?"""
+        return bool(scene.signs or scene.guide_boards or scene.signals)
+
+    def _no_signs_answer(self, ans: Answer) -> Answer:
+        return ans.model_copy(update={
+            "verdict": Verdict.unknown, "value": None,
+            "reasons": [Reason(truth="unknown", detail="no_traffic_signs_in_image")],
+            "citations": [], "note": self.NO_SIGNS_NOTE,
+            "basis": sorted(set(ans.basis) | {"no_signs_in_image"})})
+
     def unreadable_signs(self, scene: SceneGraph) -> list[str]:
         """Signs that could not be read. Phase 4.5 B6: when the guide-board call read the photo,
         an unread blue / green / white / yellow board is one it transcribed, so it no longer
@@ -601,7 +623,18 @@ class Engine:
                 "verdict": Verdict.unknown,
                 "note": f"the photo shows {len(scene.signs)} signs, like a sign chart; a claim one sign "
                         "would decide is not answered from it"})
-        cw = self._CLOSED_WORLD.get(type(p))
+        if not self.has_traffic_control(scene) and not self._general_rules_depth:
+            # Only a verdict that rests on nothing: an answer a general rule decides (Law 36,
+            # Circular 38) carries that rule's citation and stands.
+            if ((ans.verdict == self._EMPTY_SCENE_CLOSED_WORLD.get(type(p)) and not ans.citations)
+                    or (isinstance(p, self._EMPTY_SCENE_LISTS) and ans.verdict == Verdict.value)):
+                return self._no_signs_answer(ans)
+            if (ans.verdict == Verdict.unknown and "no_signs_in_image" not in ans.basis
+                    and any(r.detail == "no_traffic_signs_in_image" for r in ans.reasons)):
+                # a compound answer (rule_permitted, all_of, ...) left unknown by such a part
+                ans = ans.model_copy(update={"note": ans.note or self.NO_SIGNS_NOTE,
+                                             "basis": sorted(set(ans.basis) | {"no_signs_in_image"})})
+        cw =self._CLOSED_WORLD.get(type(p))
         unread = [sid for sid in self.unreadable_signs(scene)
                   if self.could_matter(self.visual_category(scene.sign(sid)), p)]
         unmodelled = [sid for sid in self.unmodelled_signs(scene)
@@ -1192,6 +1225,13 @@ class Engine:
         return Reason(truth="true", proof=explain.to_node(out["proof"]))
 
     def _rule_permitted(self, scene: SceneGraph, p: RulePermitted) -> Answer:
+        self._general_rules_depth += 1
+        try:
+            return self._rule_permitted_inner(scene, p)
+        finally:
+            self._general_rules_depth -= 1
+
+    def _rule_permitted_inner(self, scene: SceneGraph, p: RulePermitted) -> Answer:
         """Signs (Permitted / SpeedOk) and Law 36's general rules (kb/rules/general47.pl), each
         part three-valued; no when any part forbids, yes when every part allows."""
         veh = vehicle_term(p.vehicle)

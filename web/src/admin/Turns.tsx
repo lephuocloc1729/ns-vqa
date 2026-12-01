@@ -114,7 +114,7 @@ export function TurnTable({ items, onOpen, showFeedback = false }: {
   );
 }
 
-const ROUTES = ["", "rules", "rag", "rag_cache", "fallback", "not_decided", "error"];
+const ROUTES = ["", "rules", "rag", "rag_cache", "fallback", "not_decided", "scope_check", "error"];
 const RATINGS: Record<string, string> = { "": "Mọi đánh giá", up: "👍", down: "👎", corrected: "Có sửa đáp án", none: "Chưa đánh giá" };
 
 export interface TurnFilters {

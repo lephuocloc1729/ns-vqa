@@ -1,0 +1,7 @@
+# The scope check (committee Review 3; owner, 2026-12-01; docs/plans/committee-review-3.md part 1).
+# Made only on photos whose scene has no sign, guide board or signal (vqa/perception/scope.py),
+# cached as a region record over the whole image. One small reply.
+max_tokens: 200
+effort:
+  claude-haiku-5-5: low
+user_text: "Is this a road photo? Reply with the JSON object."
