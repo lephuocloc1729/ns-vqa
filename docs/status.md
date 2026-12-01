@@ -14,7 +14,12 @@ The committee asked for three things. The plan is `docs/plans/committee-review-3
    - Merged: the local LLM client (#70), the YOLO adapter (#71) and the empty-scene fix (#72).
    - Branch `system-b/pipeline`: the profile `system_b` wires them into `Pipeline`. YOLO perception, the local sign reader for speed numbers and unnamed prohibitory signs, and a local parser, writer, scope check and answer fallback. It makes no Claude call; tested with a fake detector and a fake server.
    - Branch `system-b/private-runner`: `eval/e2e_private_system_b.py` and the freeze profile `system_b` in `eval/freeze.py`. They mirror System A's guards and add checks, before the sentinel, that the weights load and the local server serves each role's model. The judge (Claude Opus) is the only API spend, at most about $0.48 a run.
-   - **Not done:** the GPU session (smoke test, `freeze.py write --profile system_b`, commit, then runs 1 to 3) and the comparison table.
+   - **GPU session (2026-12-01):** vast.ai RTX 5090 (32 GB), llama.cpp `441d045` built with CUDA 13.3. The servers are reached from the Mac through an SSH tunnel; YOLO, the runner, the judge and the private data stay on the Mac.
+     - Text (parser, writer): `qwen3.5-9b-Q4_K_M.gguf` (`gguf/Qwen3.5-9B-GGUF`), sha256 `d784ce9eda1a5a7b51e8f705a9e6310844bf4f173654d115823c775fdea56d43`, alias `qwen3.5-9b-q4_k_m`, port 18080, `--parallel 4 --ctx-size 131072 --reasoning off`.
+     - Vision (reader, scope check): `Qwen3VL-8B-Instruct-Q4_K_M.gguf`, sha256 `67d1659bfe71b89d50b45a4ad1a9e5b997e5bb16ce5da66a6a6167abd569e9e2`, with `mmproj-Qwen3VL-8B-Instruct-F16.gguf`, sha256 `ca524100ebf825c9a870db1c580d03879e0da0ab2541697e2458e64891cf9d38` (`Qwen/Qwen3-VL-8B-Instruct-GGUF`), alias `qwen3-vl-8b-q4_k_m`, port 18081, `--parallel 2 --ctx-size 32768`.
+     - Smoke test (12 train_dev questions and a non-road portrait, no Claude call): llama.cpp accepts the parser's wire schema, about 1-5 s per question. The reader reads speed numbers; the portrait gets the scope reply.
+     - Freeze record `eval/frozen_system_b.json` written with that setup.
+   - **Not done:** runs 1 to 3 (the owner starts them, since the judge needs the API key) and the comparison table.
 3. **The comparison:** System A (its 3 frozen runs) against System B. The table and thesis section come after System B.
 
 ## Where things stand (2026-11-25)
