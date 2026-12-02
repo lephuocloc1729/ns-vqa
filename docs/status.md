@@ -76,6 +76,7 @@ The committee asked for three things. The plan is `docs/plans/committee-review-3
      - **Where B-YOLO wins (4):** train_54 (B-Qwen's scene left a residential-zone speed question unknown), train_462 (B-Qwen's read of train_7_5 was cut off again, as in v2), and two partial-against-wrong cases (train_352, train_432).
      - **Undecided:** B-YOLO 38 unknown, 10 programs that can't run on its scene, 6 out of scope, 2 road checks; B-Qwen 10 unknown, 6 out of scope, 1 program, 1 failed read.
      - B-Qwen here (61.5%) is v2's perception without the YOLO backup; v2 scored 63.8% on train_dev with its own parses, so the backup and the parse together account for about 2 points.
+     - **Detector settings don't close the gap (2026-12-02, CPU only, no spend).** On `reader_dev` (27 train photos), the current setting (input 640 px, confidence 0.25) finds 13 of the 28 signs in System A's scenes that YOLO has a class for; a 960 or 1280 px input finds 12, and confidence 0.10 finds 14 but names 5 more signs System A doesn't list. So the setting stays. On the 24 train_dev photos (32 questions) where YOLO found nothing, 640 px at 0.25 or 0.10 still finds nothing, and even 1280 px at 0.05 finds a sign on only 3; B-Qwen found signs on all 24 (guide boards on 9). YOLO's weights (trained on VTSDB100) don't know these photos: fine-tuning on VLSP train photos (part 2's original plan) is the fix, left as future work. No B-YOLO re-run.
 
 ## Where things stand (2026-11-25)
 
