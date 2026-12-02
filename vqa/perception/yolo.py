@@ -37,7 +37,7 @@ import yaml
 
 from vqa.kb import Catalog, load_catalog
 from vqa.perception.yolo_classes import CLASSES, Look, YoloClass, normalize_label
-from vqa.schemas import Colour, Confidence, Position, SceneGraph, Shape, Sign
+from vqa.schemas import Colour, Confidence, Plate, Position, SceneGraph, Shape, Sign
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST_PATH = ROOT / "models" / "yolo26m_vtsdb100.yaml"
@@ -79,6 +79,25 @@ class Reading:
     value: float | None = None
     unit: str | None = None
     confidence: Confidence = Confidence.medium
+
+
+@dataclass(frozen=True)
+class TextReading:
+    """What reader v2 read in one sign's crop (B-YOLO, docs/plans/committee-review-3.md part 5): the
+    number on the sign and the plates below it. Never a code: YOLO's class is the sign's code."""
+
+    value: float | None = None
+    plates: tuple[Plate, ...] = ()
+    confidence: Confidence = Confidence.medium
+    issues: tuple[str, ...] = ()
+
+
+class TextReader(Protocol):
+    """Reader v2's hook: read the number on the sign `code` (when `takes_value`) and its plates,
+    from the crop `box` (the sign and the space below it)."""
+
+    def read_text(self, image: Any, box: tuple[int, int, int, int], code: str,
+                  takes_value: bool) -> TextReading | None: ...
 
 
 class SignReader(Protocol):
@@ -146,9 +165,13 @@ def _int_box(box: tuple[float, float, float, float],
 
 
 def to_scene(detections: list[Detection], scene_id: str, *, image: Any = None,
-             reader: SignReader | None = None, catalog: Catalog | None = None) -> YoloScene:
+             reader: SignReader | None = None, catalog: Catalog | None = None,
+             text_reader: TextReader | None = None, crop_cfg: dict | None = None) -> YoloScene:
     """Detections to a SceneGraph. With a reader (and the image it reads from), the
-    signs whose class lacks a number or a code are read; the rest stay UNKNOWN."""
+    signs whose class lacks a number or a code are read; the rest stay UNKNOWN.
+
+    With a text_reader instead (B-YOLO), YOLO's class is every sign's code; the text reader reads
+    the number on each sign whose catalog row takes one, and the plates below it."""
     catalog = catalog or load_catalog()
     size = tuple(image.size) if image is not None and hasattr(image, "size") else None
     ordered = sorted(detections, key=lambda d: (d.box[1], d.box[0]))
@@ -165,7 +188,12 @@ def to_scene(detections: list[Detection], scene_id: str, *, image: Any = None,
             signs.append(Sign(id=sid, code="UNKNOWN", confidence=conf, position=position))
             records.append(SignRecord(sid, det.label, det.score, "unmapped", "", None))
             continue
-        sign, to_read, was_read = _sign(sid, cls, conf, position, catalog, image, box, reader)
+        if text_reader is not None:
+            region = plate_region(box, [_int_box(d.box, size) for d in ordered if d is not det], size,
+                                  **(crop_cfg or {}))
+            sign, to_read, was_read = _sign_text(sid, cls, conf, position, catalog, image, region, text_reader)
+        else:
+            sign, to_read, was_read = _sign(sid, cls, conf, position, catalog, image, box, reader)
         signs.append(sign)
         records.append(SignRecord(sid, det.label, det.score, cls.status, cls.qcvn_code, to_read, was_read))
     scene = SceneGraph(scene_id=scene_id, signs=signs)
@@ -205,6 +233,71 @@ def _sign(sid: str, cls: YoloClass, conf: Confidence, position: Position, catalo
     level = min(conf, reading.confidence, key=order.index)
     return Sign(id=sid, code=code, value=reading.value, unit=unit, confidence=level,
                 position=position, **_look_fields(look)), None, True
+
+
+# B-YOLO (reader v2): sanity ranges for a number read on a sign, by the catalog's unit
+VALUE_RANGES = {"km/h": (5, 150), "t": (0.5, 100), "m": (1, 10), "seats": (4, 80)}
+
+
+def takes_value(catalog: Catalog, code: str) -> tuple[bool, str | None]:
+    """Whether the catalog row reads a number off the sign, and its unit."""
+    e = catalog.get(code).effect
+    if e.value is not None:
+        return True, e.value.unit
+    if e.max_speed or e.min_speed:
+        return True, "km/h"
+    return False, None
+
+
+def plate_region(box: tuple[int, int, int, int], others: list[tuple[int, int, int, int]],
+                 size: tuple[int, int] | None, *, side: float = 0.3, below: float = 1.5,
+                 above: float = 0.15) -> tuple[int, int, int, int]:
+    """The sign's box widened by `side` of its width on each side and extended down by `below`
+    of its height, where plates are mounted. It stops above the next detected sign below that
+    overlaps it horizontally, so it never takes in a second sign. Clipped to the image."""
+    x0, y0, x1, y1 = box
+    w, h = x1 - x0, y1 - y0
+    rx0, rx1 = x0 - side * w, x1 + side * w
+    ry0, ry1 = y0 - above * h, y1 + below * h
+    for ox0, oy0, ox1, oy1 in others:
+        if oy0 >= y1 - 0.1 * h and ox0 < rx1 and ox1 > rx0:   # a sign below, overlapping horizontally
+            ry1 = min(ry1, oy0)
+    out = [int(round(v)) for v in (rx0, ry0, rx1, ry1)]
+    if size:
+        W, H = size
+        out = [max(0, min(W, out[0])), max(0, min(H, out[1])), max(0, min(W, out[2])), max(0, min(H, out[3]))]
+    return tuple(out)
+
+
+def _sign_text(sid: str, cls: YoloClass, conf: Confidence, position: Position, catalog: Catalog,
+               image: Any, region: tuple[int, int, int, int],
+               reader: TextReader) -> tuple[Sign, Need | None, bool]:
+    """B-YOLO: YOLO's class is the code. Classes YOLO can't name (`other_prohibition_signs`) or whose
+    effect isn't modelled stay UNKNOWN and are not read: their plates would bear on no rule."""
+    unreadable = Sign(id=sid, code="UNKNOWN", confidence=conf, position=position, **_look_fields(cls.look))
+    if cls.status not in ("catalog", "read_value") or not cls.qcvn_code or not catalog.has(cls.qcvn_code):
+        return unreadable, None, False
+    code = cls.qcvn_code
+    wants, unit = takes_value(catalog, code)
+    reading = reader.read_text(image, region, code, wants) if image is not None else None
+    value, level = cls.value, conf
+    if wants and reading is not None and reading.value is not None:
+        lo, hi = VALUE_RANGES.get(unit or "", (0, float("inf")))
+        if lo <= reading.value <= hi:
+            value = reading.value
+            order = [Confidence.low, Confidence.medium, Confidence.high]
+            level = min(conf, reading.confidence, key=order.index)
+    if cls.status == "read_value" and value is None:          # a speed sign with no number read
+        return unreadable, "value", reading is not None
+    plates = list(reading.plates) if reading is not None else []
+    look = _look_fields(_catalog_look(catalog, code) or cls.look)
+    try:
+        sign = Sign(id=sid, code=code, value=value, unit=(unit or cls.unit) if value is not None else None,
+                    confidence=level, position=position, plates=plates, **look)
+    except ValueError:                                         # plates the schema refuses together
+        sign = Sign(id=sid, code=code, value=value, unit=(unit or cls.unit) if value is not None else None,
+                    confidence=level, position=position, **look)
+    return sign, None, reading is not None
 
 
 # --------------------------------------------------------------------------- the detector
@@ -286,7 +379,8 @@ class YoloDetector:
 
 
 def perceive(image_path: str | Path, detector: YoloDetector, *,
-             reader: SignReader | None = None) -> YoloScene:
+             reader: SignReader | None = None, text_reader: TextReader | None = None,
+             crop_cfg: dict | None = None) -> YoloScene:
     """One image to a YoloScene. The scene id is the image's sha256 prefix."""
     from PIL import Image, ImageOps
 
@@ -294,4 +388,5 @@ def perceive(image_path: str | Path, detector: YoloDetector, *,
     digest = hashlib.sha256(data).hexdigest()
     with Image.open(image_path) as im:
         image = ImageOps.exif_transpose(im).convert("RGB")
-    return to_scene(detector.detect(image), f"yolo-{digest[:12]}", image=image, reader=reader)
+    return to_scene(detector.detect(image), f"yolo-{digest[:12]}", image=image, reader=reader,
+                    text_reader=text_reader, crop_cfg=crop_cfg)

@@ -49,6 +49,12 @@ PROFILES["system_b"] = {**PROFILES["phase53"], "perception_backend": "yolo", "vi
 # scenes mislabelled signs and missed boards on VLSP's close-up photos. The earlier steps
 # (vlm_when_empty, vlm_when_undecided) stay as switches for the comparison.
 PROFILES["system_b2"] = {**PROFILES["system_b"], "vlm_first": True, "guide_reading": True}
+# The perception comparison on train_dev (owner, 2026-12-02; docs/plans/committee-review-3.md part 5).
+# Only the perception differs; both are run with Qwen3.5-27B for every role. Not frozen, no private run.
+# system_b_yolo (B-YOLO): YOLO decides every code; the reader (v2) reads only numbers and plate text.
+PROFILES["system_b_yolo"] = {**PROFILES["system_b"], "read_plates": True}
+# system_b_qwen (B-Qwen): the vision model reads the whole photo and its boards; no YOLO backup.
+PROFILES["system_b_qwen"] = {**PROFILES["system_b2"], "yolo_backup": False}
 
 
 def pipeline_config(settings: Settings) -> PipelineConfig:

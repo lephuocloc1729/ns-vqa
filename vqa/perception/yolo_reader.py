@@ -10,6 +10,11 @@ unreadable-sign handling applies).
 
 The prompt is the same for every image: the spec plus, when a code is asked for, the
 catalog's prohibitory codes and names. Nothing is looked up per image.
+
+Reader v2 (`LocalTextReader`, B-YOLO; docs/plans/committee-review-3.md part 5, owner 2026-12-02):
+YOLO's class is the sign's code. The reader gets one crop per sign (the sign and the space below it)
+and reads only the number on the sign and the text of its plates, which become `Plate` objects here:
+the reader's fields decide the plate kind, and the reader never names a code.
 """
 
 from __future__ import annotations
@@ -25,8 +30,11 @@ import yaml
 
 from vqa.kb import Catalog, load_catalog
 from vqa.llm.client import LLMError
-from vqa.perception.yolo import Need, Reading
-from vqa.schemas import Confidence
+from pydantic import ValidationError
+
+from vqa.perception.yolo import Need, Reading, TextReading, takes_value
+from vqa.schemas import (CompareOp, Confidence, DayParity, Plate, PlateKind, TimeWindow, VehicleAttr,
+                         VehicleClass, VehicleSpec)
 
 VERSION = "v1"
 PROMPTS = Path(__file__).resolve().parents[2] / "prompts" / "yolo-reader"
@@ -138,3 +146,152 @@ class LocalSignReader:
             self.issues.append(f"reader call failed ({type(e).__name__})")
             return None
         return to_reading(reply.data, need, hint_code, self.catalog)
+
+
+# --------------------------------------------------------------------------- reader v2 (B-YOLO)
+
+TEXT_VERSION = "v2"
+_CLASSES = [c.value for c in VehicleClass if c is not VehicleClass.every_vehicle]
+TEXT_OUTPUT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "value": {"type": ["number", "null"]},
+        "plates": {"type": "array", "items": {
+            "type": "object",
+            "properties": {
+                "text": {"type": "string"},
+                "time_windows": {"type": "array", "items": {
+                    "type": "object",
+                    "properties": {"start": {"type": "string"}, "end": {"type": "string"}},
+                    "required": ["start", "end"], "additionalProperties": False}},
+                "days": {"type": ["string", "null"], "enum": ["even", "odd", None]},
+                "vehicles": {"type": "array", "items": {
+                    "type": "object",
+                    "properties": {
+                        "class": {"type": "string", "enum": _CLASSES},
+                        "conditions": {"type": "array", "items": {
+                            "type": "object",
+                            "properties": {"attr": {"type": "string", "enum": [a.value for a in VehicleAttr]},
+                                           "op": {"type": "string", "enum": [o.value for o in CompareOp]},
+                                           "value": {"type": "number"}},
+                            "required": ["attr", "op", "value"], "additionalProperties": False}}},
+                    "required": ["class", "conditions"], "additionalProperties": False}},
+                "exempt": {"type": "boolean"},
+                "distance_m": {"type": ["number", "null"]},
+                "local": {"type": "boolean"},
+            },
+            "required": ["text", "time_windows", "days", "vehicles", "exempt", "distance_m", "local"],
+            "additionalProperties": False}},
+        "confidence": {"type": "string", "enum": ["high", "medium", "low"]},
+    },
+    "required": ["value", "plates", "confidence"],
+    "additionalProperties": False,
+}
+
+
+def to_plates(items: Any) -> tuple[list[Plate], list[str]]:
+    """The reply's plates as Plate objects, and what was dropped. The kind follows the fields: a local
+    plate stays one plate; an ordinary one becomes a vehicle (or exception), a time and a distance plate
+    for what it states, or a text plate when it states none of them. Only the first local plate is kept."""
+    plates: list[Plate] = []
+    issues: list[str] = []
+    if not isinstance(items, list):
+        return plates, ["plates is not a list"]
+    for k, it in enumerate(items, start=1):
+        if not isinstance(it, dict):
+            issues.append(f"plate {k}: not an object")
+            continue
+        text = (it.get("text") or "").strip() or None
+        tws = []
+        for tw in it.get("time_windows") or []:
+            try:
+                tws.append(TimeWindow.model_validate(tw))
+            except ValidationError:
+                issues.append(f"plate {k}: bad time window {tw!r}")
+        days = it.get("days") if it.get("days") in ("even", "odd") else None
+        vehicles = []
+        for v in it.get("vehicles") or []:
+            try:
+                vehicles.append(VehicleSpec.model_validate(v))
+            except ValidationError:
+                issues.append(f"plate {k}: bad vehicle {v!r}")
+        dist = it.get("distance_m")
+        dist = float(dist) if isinstance(dist, (int, float)) and not isinstance(dist, bool) and dist > 0 else None
+        common = {"text": text}
+        if it.get("local"):
+            if text is None:
+                issues.append(f"plate {k}: a local plate with no text")
+            elif any(p.kind == PlateKind.local for p in plates):
+                issues.append(f"plate {k}: a second local plate")
+            else:
+                plates.append(Plate(kind=PlateKind.local, vehicles=vehicles, time_windows=tws,
+                                    days=DayParity(days) if days else None, **common))
+            continue
+        made = []
+        if vehicles:
+            made.append(Plate(kind=PlateKind.exception if it.get("exempt") else PlateKind.vehicle,
+                              vehicles=vehicles, **common))
+        if tws or days:
+            made.append(Plate(kind=PlateKind.time, time_windows=tws, days=DayParity(days) if days else None,
+                              **common))
+        if dist is not None:
+            made.append(Plate(kind=PlateKind.distance, distance_m=dist, **common))
+        if not made and text is not None:
+            made.append(Plate(kind=PlateKind.text, **common))
+        plates += made
+    return plates, issues
+
+
+def to_text_reading(data: Any) -> TextReading | None:
+    """Reader v2's reply as a TextReading, or None when it isn't a reply at all."""
+    if not isinstance(data, dict):
+        return None
+    conf = data.get("confidence")
+    level = Confidence(conf) if conf in ("high", "medium", "low") else Confidence.low
+    value = data.get("value")
+    value = float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+    plates, issues = to_plates(data.get("plates", []))
+    return TextReading(value=value, plates=tuple(plates), confidence=level, issues=tuple(issues))
+
+
+class LocalTextReader:
+    """A TextReader backed by a vision model client (B-YOLO: the 27B)."""
+
+    def __init__(self, client: Any, *, version: str = TEXT_VERSION, catalog: Catalog | None = None) -> None:
+        self.client = client
+        self.version = version
+        self.catalog = catalog or load_catalog()
+        self.calls = 0
+        self.issues: list[str] = []
+
+    def crop_cfg(self) -> dict[str, float]:
+        cfg = config(self.version)
+        return {k: cfg[k] for k in ("side", "below", "above")}
+
+    def request_text(self, code: str, wants: bool) -> str:
+        name = self.catalog.get(code).name_vi
+        _, unit = takes_value(self.catalog, code)
+        number = (f"Read the number on the sign, in {unit}." if wants
+                  else "This sign carries no number: `value` is null.")
+        return (f"The sign at the top of this crop is {code} ({name}). {number} "
+                "Then read every plate mounted below it. Reply with the JSON object.")
+
+    def read_text(self, image: Any, box: tuple[int, int, int, int], code: str,
+                  takes_value: bool) -> TextReading | None:
+        if image is None:
+            return None
+        cfg = config(self.version)
+        c = crop(image, box, padding=0.0, min_side=cfg["crop_min_side"])
+        self.calls += 1
+        try:
+            reply = self.client.json_reply(
+                system=system_prompt(self.version),
+                user=[image_block(c), {"type": "text", "text": self.request_text(code, takes_value)}],
+                max_tokens=cfg["max_tokens"], purpose="yolo text reader", output_schema=TEXT_OUTPUT_SCHEMA)
+        except LLMError as e:
+            self.issues.append(f"reader call failed ({type(e).__name__})")
+            return None
+        r = to_text_reading(reply.data)
+        if r is not None:
+            self.issues += list(r.issues)
+        return r

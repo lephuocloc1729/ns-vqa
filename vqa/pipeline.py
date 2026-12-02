@@ -123,6 +123,12 @@ class PipelineConfig:
     # VLM first (owner, 2026-12-01): the local vision model reads every photo; YOLO runs only when that
     # read fails or finds no sign, board or signal. Replaces the two switches above when on.
     vlm_first: bool = False
+    # perception comparison (owner, 2026-12-02; docs/plans/committee-review-3.md part 5).
+    # read_plates: B-YOLO. YOLO's class is the sign's code; the local vision model (reader v2) reads only
+    # the number on each sign and the plates below it, never a code.
+    read_plates: bool = False
+    # yolo_backup=False: B-Qwen. Under vlm_first, YOLO never runs; a failed or empty read stays empty.
+    yolo_backup: bool = True
 
 
 @dataclass
@@ -212,19 +218,27 @@ class Pipeline:
         unnamed prohibitory signs. No scene cache: the detector is deterministic, and the
         reader runs only on the few boxes that need it."""
         from vqa.perception import yolo
-        from vqa.perception.yolo_reader import LocalSignReader, prompt_id as reader_prompt_id
+        from vqa.perception.yolo_reader import (TEXT_VERSION, LocalSignReader, LocalTextReader,
+                                                prompt_id as reader_prompt_id)
 
         det = self.detector()
-        reader = LocalSignReader(self._vision_client, catalog=self.engine.catalog)
-        ys = yolo.perceive(image_path, det, reader=reader)
+        if self.config.read_plates:                 # B-YOLO: YOLO's class is the code; numbers and plates read
+            reader = LocalTextReader(self._vision_client, catalog=self.engine.catalog)
+            ys = yolo.perceive(image_path, det, text_reader=reader, crop_cfg=reader.crop_cfg())
+            pid = reader_prompt_id(TEXT_VERSION)
+        else:
+            reader = LocalSignReader(self._vision_client, catalog=self.engine.catalog)
+            ys = yolo.perceive(image_path, det, reader=reader)
+            pid = reader_prompt_id()
         sha = hashlib.sha256(image_path.read_bytes()).hexdigest()
         res = PerceptionResult(scene=ys.scene, image_sha256=sha, model=det.model_id, effort=None,
-                               prompt_id=reader_prompt_id())
+                               prompt_id=pid)
         info = {"ok": True, "error": None, "cache_hit": False, "image_sha256": sha, "prompt_id": res.prompt_id,
                 "scene_id": ys.scene.scene_id, "cost_usd": 0.0, "backend": "yolo", "detector": det.model_id,
                 "detections": [{"sign_id": r.sign_id, "label": r.label, "score": round(r.score, 3),
                                 "status": r.status, "read": r.read, "to_read": r.to_read} for r in ys.records],
-                "reader": {"model": self._vision_model, "calls": reader.calls, "issues": reader.issues}}
+                "reader": {"model": self._vision_model, "calls": reader.calls, "issues": reader.issues},
+                "plates": sum(len(sg.plates) for sg in ys.scene.signs)}
         if self.config.vlm_when_empty and not ys.records:
             res, info["vlm"] = self._perceive_vlm(image_path, res)
             info["scene_id"] = res.scene.scene_id if res.scene else info["scene_id"]
@@ -289,8 +303,15 @@ class Pipeline:
                                     "vlm": vlm, "detections": [], "reader": {"model": self._vision_model,
                                                                              "calls": 0, "issues": []}}
             self._read_boards_local(image_path, res, info)
-            if Engine.has_traffic_control(res.scene):
+            if Engine.has_traffic_control(res.scene) or not c.yolo_backup:
                 return res, info
+        if not c.yolo_backup:                                   # B-Qwen: the read failed, no backup
+            if res is None:
+                res = PerceptionResult(scene=None, image_sha256=hashlib.sha256(image_path.read_bytes()).hexdigest(),
+                                       model=model, effort=None, prompt_id="", error=vlm.get("error"))
+            return res, {"ok": False, "error": vlm.get("error") or res.error, "cache_hit": False, "cost_usd": 0.0,
+                         "image_sha256": res.image_sha256, "prompt_id": res.prompt_id, "backend": "vlm_first",
+                         "vlm": vlm, "detections": [], "yolo_backup": False}
         yres, yinfo = self._perceive_yolo(image_path)          # the backup
         yinfo.update(backend="vlm_first", vlm=vlm, yolo_backup=True)
         if not yres.scene.signs and res is not None and res.ok and res.scene is not None:

@@ -152,9 +152,9 @@ All on one rented GPU, in this order. Each step must pass before the next.
 5. **Report and grade.** Report the mean and spread next to System A's 3 runs. The owner hand-grades from `owner_grading_system_b.csv`.
 
 
-## 5. Perception comparison on train_dev: B-YOLO against B-Qwen (proposed, 2026-12-02)
+## 5. Perception comparison on train_dev: B-YOLO against B-Qwen (approved, 2026-12-02)
 
-Status: **proposed, not approved.** It adds no private run: System A's 3 runs and System B v1's and v2's private figures stay the official results. This part explains where the gaps come from.
+Status: **approved by the owner (2026-12-02: "Approve, start").** It adds no private run: System A's 3 runs and System B v1's and v2's private figures stay the official results. This part explains where the gaps come from.
 
 **Why.** System B v1 against v2 changes two things at once: the perception (YOLO first against the vision model first) and the model size (9B and 8B against 27B). So it doesn't say what YOLO itself is worth. Here only the perception differs.
 
@@ -177,13 +177,13 @@ System A is the reference, with its existing train_dev figure (69.0%) and its pr
 - **One call per detected sign.** The crop is the sign's box widened by about 30% on each side and extended downwards by about 1.5 times the sign's height, where plates are mounted. It stops above the next detected sign below, so it never takes in a second sign.
 - **What it returns:**
   - **The sign's number,** kept only when YOLO's catalog row takes one (a `value`, `max_speed` or `min_speed` effect in `kb/sign_catalog.yaml`): for example speed (P.127, R.306), weight (P.106b, P.115, P.116), height (P.117) and width (P.118). The number read replaces the value implied by YOLO's class, as on P.106b.
-  - **Each plate's text, verbatim,** and what it says, in the scene schema's plate fields: time windows, days, vehicle words, distance, and `local` for a non-standard plate. Python sets the plate kind and QCVN code from those fields; the reader names no code.
+  - **Each plate's text, verbatim,** and what it says, in the scene schema's plate fields: time windows, days, vehicle words, distance, and `local` for a non-standard plate. Python sets the plate kind from those fields (a plate that gives both vehicles and times becomes a vehicle plate and a time plate; only the first local plate is kept); the reader names no code, and plates get none.
 - **Not read** (the limits of the approach, stated in the thesis):
   - plates with pictograms only (a truck or motorbike icon, no words), and lane plates with arrows;
   - signs YOLO missed;
   - guide boards.
 - **Engine:** the 27B, with a new prompt version `prompts/yolo-reader/v2/`. Reader v1 and `system_b`'s freeze record are unchanged. No OCR engine: turning raw OCR text into plate fields would need hand-written rules, and an OCR row is out of scope.
-- **Where the prompt is developed:** on train images outside train_dev and the validation set, and outside their near-duplicate groups (`data/splits/duplicates.json`), about 30 photos with numbered signs or plates. They are chosen from System A's cached train scenes (model outputs) and checked by eye; those scenes are a reference, not gold. train_dev is used once, for the comparison.
+- **Where the prompt is developed:** `data/splits/reader_dev.json`, 27 train photos with numbered signs or plates. The pool is the 70 train images outside train_dev and the validation set and in no near-duplicate group with them or with a public or private image (`data/splits/duplicates.json`). 16 were chosen from System A's cached train scenes (model outputs, a reference, not gold) and 11 by eye from the pool images with no cached scene. `eval/compare_perception.py reader-check` writes B-YOLO's scenes for them. train_dev is used once, for the comparison.
 
 ### Code (no GPU)
 
@@ -191,7 +191,7 @@ System A is the reference, with its existing train_dev figure (69.0%) and its pr
    - `system_b_yolo`: `system_b` with reader v2 and `read_plates: true`, every role on the 27B;
    - `system_b_qwen`: `system_b2` with `yolo_backup: false`.
 2. **The reader** (`vqa/perception/yolo_reader.py`, `vqa/perception/yolo.py`): the plate crop, reader v2's request and reply, numbers only for the catalog rows above, and plates as `Plate` objects. With reader v1, `system_b`'s behaviour is unchanged.
-3. **The comparison script** (`eval/compare_perception.py`, eval code only):
+3. **The comparison script** (`eval/compare_perception.py`, eval code only; commands `reader-check`, `parse`, `run`, `estimate`, `judge`, `report`):
    - It parses each train_dev question once with the 27B and stores the programs.
    - For each system it replaces the pipeline's parser with one that returns the stored result, so both systems run the same programs.
    - It writes per-question records to the gitignored `eval/runs/`.
@@ -201,7 +201,7 @@ System A is the reference, with its existing train_dev figure (69.0%) and its pr
 ### GPU session (about 2–3 hours, about $2)
 
 1. Start the 27B as in `docs/runbooks/local-llm.md` 4b, and forward port 18082.
-2. Check reader v2 on the ~30 development photos. Fix the prompt only here, before train_dev.
+2. Check reader v2 on the 27 development photos (`reader-check`). Fix the prompt only here, before train_dev.
 3. Parse the 87 train_dev questions once, then run B-YOLO and B-Qwen.
 4. Destroy the instance.
 
