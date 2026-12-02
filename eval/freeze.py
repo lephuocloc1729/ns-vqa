@@ -206,6 +206,11 @@ V6_SWITCH_FROM.add("system_b2")
 SWITCHES48_FROM.add("system_b2")
 SYSTEM_B_PROFILES.add("system_b2")
 
+# The perception comparison (owner, 2026-12-02; docs/plans/committee-review-3.md part 5): two switches
+# after every record. Their defaults (no plate reading, YOLO backup on) are every record's behaviour.
+for _p in LATER_SWITCHES:
+    LATER_SWITCHES[_p] = (*LATER_SWITCHES[_p], "read_plates", "yolo_backup")
+
 
 def system_b_identity(c) -> dict[str, Any]:
     """What else fixes System B's answers: the YOLO weights, the reader and scope prompts, and

@@ -1,0 +1,7 @@
+# B-YOLO's text reader (docs/plans/committee-review-3.md part 5, owner 2026-12-02): YOLO names the sign;
+# the local vision model reads only the number on it and the plates below it, from one crop per sign.
+max_tokens: 800
+crop_min_side: 160        # px; smaller crops are upscaled to this
+side: 0.3                 # the crop: the sign's box widened by this share of its width on each side,
+below: 1.5                # extended down by this share of its height (where plates are mounted),
+above: 0.15               # and up by this share; it stops above the next detected sign below
