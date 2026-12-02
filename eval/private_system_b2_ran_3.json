@@ -1,0 +1,13 @@
+{
+  "what": "System B v2 private run 3 of 3 (owner, 2026-12-01: the committee comparison); its existence blocks a second run 3",
+  "run": 3,
+  "run_id": "system-b2-47736314a201",
+  "started": "2026-12-01T17:15:08+00:00",
+  "git_commit": "9f4f98c659ba7753f5bc44d0281409abe0e57f44",
+  "status": "finished",
+  "frozen_record_sha256": "cef947dccaff98d73d96257e7101fae76e97dc1fc1afad734680bdc4b9a833f0",
+  "replay_dir": "private_run/system-b2-47736314a201",
+  "finished": "2026-12-01T18:06:48+00:00",
+  "report": "private_system_b2_aggregate_system-b2-47736314a201.json",
+  "spent_usd": 0.37
+}

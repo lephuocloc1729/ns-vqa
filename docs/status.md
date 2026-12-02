@@ -48,7 +48,16 @@ The committee asked for three things. The plan is `docs/plans/committee-review-3
      - **Where it still loses to A (13 questions):** 4 parser intent slips (a sign question parsed as a guide question: train_53, 159, 386; train_258 split into parts that can't run), about 5 misreads (train_221, 222, 290, 520), and 4 multi-part, choice or wording cases. No single fix is worth more than about 2 points; further tuning on these 87 questions would overfit (owner, 2026-12-01: stop here).
    - **The 27B setup:** `unsloth/Qwen3.5-27B-GGUF`, `Qwen3.5-27B-Q4_K_M.gguf` sha256 `84b5f7f112156d63836a01a69dc3f11a6ba63b10a23b8ca7a7efaf52d5a2d806`, `mmproj-F16.gguf` sha256 `458bc46d8f275866fde5d88c9c554d9d462a6e8e3a028090d9850e17ab6a1217`. One llama-server, alias `qwen3.5-27b-q4_k_m`, port 18082, `--parallel 3 --ctx-size 98304 --reasoning off`, 23.8 GB on the RTX 5090; every `VQA_LOCAL_<ROLE>_*` points at it. On the 21 train_dev photos YOLO misses, it reads the same sign as System A on 18 (Qwen3-VL-8B: about 13). The 87 questions take about 9 minutes.
    - **Private runs (owner, 2026-12-01: "Yes, 3 v2 runs"):** `eval/e2e_private_system_b.py run --system system_b2`, freeze record `eval/frozen_system_b2.json`, Claude Opus judge as for System A and v1. The first attempt at run 1 (`system-b2-b185bd4a4463`) was stopped right after it started, before any question was answered or judged; the owner voided it ("Claude judge, void the aborted run") and its sentinel is kept as `eval/private_system_b2_ran_aborted.json`.
-   - **Not done before the runs:** a freeze profile and record for `system_b2`, the one-server setup in `docs/runbooks/local-llm.md`, and the owner's decision on private runs for v2 (a new exception).
+   - **Results (2026-12-01/02, rules only, 146 private questions, Claude Opus judge; aggregates in `eval/runs/e2e/`):**
+
+     | System | Runs | Decided | Right on decided | Overall (undecided = wrong) |
+     |---|---|---|---|---|
+     | A (phase52, Claude) | 3 | 66.9% (65.8–67.8) | 82.1% (80.8–83.7) | 55.1% (54.5–56.2) |
+     | B v1 (YOLO first, Qwen3.5-9B + Qwen3-VL-8B) | 1 | 43.8% | 59.4% | 28.4% |
+     | B v2 (`system_b2`, VLM first + YOLO backup, Qwen3.5-27B) | 3 | 71.9% (71.9–71.9) | 69.7% (69.0–70.0) | 50.6% (49.7–51.0) |
+
+     Run ids: v2 `system-b2-f5d2fdda3b4c`, `system-b2-66e9b25a313b`, `system-b2-47736314a201`; judge spend $0.37 each. All three were technically clean (every role on the 27B, no perception or parse failures). v2 decides more questions than A but is right less often; overall it is 4.5 points below A and 22 points above v1. The GPU instance (vast.ai RTX 5090, 63498929) was destroyed after run 3 (2026-12-02 01:07).
+   - **Done before the runs:** the `system_b2` freeze profile and record, the one-server setup (`docs/runbooks/local-llm.md` section 4b), and the owner's go-ahead on 3 private v2 runs (a new exception in `CLAUDE.md`).
      - Code changes alter `engine_code`, so System B v1's runs 2 and 3, if resumed, run from `795cb9b`.
 3. **The comparison:** System A (its 3 frozen runs) against System B. The table and thesis section come after System B.
 
