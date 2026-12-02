@@ -151,3 +151,75 @@ All on one rented GPU, in this order. Each step must pass before the next.
 4. **The three runs.** `eval/e2e_private_system_b.py run --run 1 --confirm-frozen --max-spend 1`, then `--run 2` and `--run 3`. Commit each sentinel. Nothing changes between runs.
 5. **Report and grade.** Report the mean and spread next to System A's 3 runs. The owner hand-grades from `owner_grading_system_b.csv`.
 
+
+## 5. Perception comparison on train_dev: B-YOLO against B-Qwen (proposed, 2026-12-02)
+
+Status: **proposed, not approved.** It adds no private run: System A's 3 runs and System B v1's and v2's private figures stay the official results. This part explains where the gaps come from.
+
+**Why.** System B v1 against v2 changes two things at once: the perception (YOLO first against the vision model first) and the model size (9B and 8B against 27B). So it doesn't say what YOLO itself is worth. Here only the perception differs.
+
+### The two systems
+
+| | **B-YOLO** | **B-Qwen** |
+|---|---|---|
+| Sign codes | YOLO alone (its class is final) | Qwen3.5-27B reading the whole photo (scene v5) |
+| Numbers and text | the 27B reads crops around YOLO's boxes: the number or text on each sign, and the plates below it | the same full-photo read |
+| Guide boards | not read (YOLO has no class for them) | read (guide reading, as in v2) |
+| YOLO backup | — | none |
+| Parser, writer | the 27B (parser v18, writer v3), the **same programs** for both systems | the same |
+| Rules, fallback | the same engine; answer fallback off (rules only) | the same |
+
+System A is the reference, with its existing train_dev figure (69.0%) and its private figure; it isn't run again. The names stay as they are: B-YOLO and B-Qwen here, System A, System B v1 and System B v2 for the private results. The thesis may present them in capability order (B-YOLO, B-Qwen, A); its development section says that A was built first.
+
+### B-YOLO's reader (owner, 2026-12-02: YOLO decides the code; the reader reads only numbers and text)
+
+- **YOLO's class is final.** The reader is never asked for a code and can't change one. `other_prohibition_signs`, which reader v1 named, stays `UNKNOWN` (a red-bordered circle), so the engine's unreadable-sign handling applies to it.
+- **One call per detected sign.** The crop is the sign's box widened by about 30% on each side and extended downwards by about 1.5 times the sign's height, where plates are mounted. It stops above the next detected sign below, so it never takes in a second sign.
+- **What it returns:**
+  - **The sign's number,** kept only when YOLO's catalog row takes one (a `value`, `max_speed` or `min_speed` effect in `kb/sign_catalog.yaml`): for example speed (P.127, R.306), weight (P.106b, P.115, P.116), height (P.117) and width (P.118). The number read replaces the value implied by YOLO's class, as on P.106b.
+  - **Each plate's text, verbatim,** and what it says, in the scene schema's plate fields: time windows, days, vehicle words, distance, and `local` for a non-standard plate. Python sets the plate kind and QCVN code from those fields; the reader names no code.
+- **Not read** (the limits of the approach, stated in the thesis):
+  - plates with pictograms only (a truck or motorbike icon, no words), and lane plates with arrows;
+  - signs YOLO missed;
+  - guide boards.
+- **Engine:** the 27B, with a new prompt version `prompts/yolo-reader/v2/`. Reader v1 and `system_b`'s freeze record are unchanged. No OCR engine: turning raw OCR text into plate fields would need hand-written rules, and an OCR row is out of scope.
+- **Where the prompt is developed:** on train images outside train_dev and the validation set, and outside their near-duplicate groups (`data/splits/duplicates.json`), about 30 photos with numbered signs or plates. They are chosen from System A's cached train scenes (model outputs) and checked by eye; those scenes are a reference, not gold. train_dev is used once, for the comparison.
+
+### Code (no GPU)
+
+1. **Profiles** in `app/api/profiles.py`, with every new switch in `LATER_SWITCHES` so no freeze record changes:
+   - `system_b_yolo`: `system_b` with reader v2 and `read_plates: true`, every role on the 27B;
+   - `system_b_qwen`: `system_b2` with `yolo_backup: false`.
+2. **The reader** (`vqa/perception/yolo_reader.py`, `vqa/perception/yolo.py`): the plate crop, reader v2's request and reply, numbers only for the catalog rows above, and plates as `Plate` objects. With reader v1, `system_b`'s behaviour is unchanged.
+3. **The comparison script** (`eval/compare_perception.py`, eval code only):
+   - It parses each train_dev question once with the 27B and stores the programs.
+   - For each system it replaces the pipeline's parser with one that returns the stored result, so both systems run the same programs.
+   - It writes per-question records to the gitignored `eval/runs/`.
+   - B-Qwen reuses the 27B's cached train_dev scenes in `cache/scenes/system_b_dev/`.
+4. **Tests** against the fake local server: crop geometry, a code never taken from the reader, numbers kept only for value rows, plates parsed into fields, the unchanged `system_b`, and the stored-program parser.
+
+### GPU session (about 2–3 hours, about $2)
+
+1. Start the 27B as in `docs/runbooks/local-llm.md` 4b, and forward port 18082.
+2. Check reader v2 on the ~30 development photos. Fix the prompt only here, before train_dev.
+3. Parse the 87 train_dev questions once, then run B-YOLO and B-Qwen.
+4. Destroy the instance.
+
+### Scoring and report
+
+- **Judge:** the Claude Opus judge (`eval/judge.py`), the same one as the private runs, for both systems' answers. The cost estimate is about $0.5; the owner approves it before any spend, behind the spend guard.
+- **Metrics:**
+  - decided, right on decided, and overall (undecided = wrong), as in the private table;
+  - the causes of undecided answers;
+  - seconds per question.
+- **Question by question** (train_dev can be read): every question where the systems differ, with its cause: missed sign, wrong YOLO class, unread plate, misread number, or guide board.
+- **Reading it fairly:**
+  - Paired differences with confidence intervals; with 87 questions, gaps under about 5 points aren't clear evidence.
+  - B-Qwen's perception was developed on train_dev (as v2), so its score there is a little optimistic. B-YOLO's reader isn't.
+  - One run per system: the 27B's private runs varied by less than 1.5 points.
+- **Results** go in `docs/status.md`, then a thesis section and slides.
+
+### Not done
+
+- A YOLO-only row (no reader): it can't read numbers or plates, so the thesis covers it in one sentence.
+- Claude's scenes with the 27B parser, which would split System A's lead into perception and parsing. It can be added later at no Claude cost, from the cached scenes, if the committee asks.

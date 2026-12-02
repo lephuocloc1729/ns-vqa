@@ -60,6 +60,7 @@ The committee asked for three things. The plan is `docs/plans/committee-review-3
    - **Done before the runs:** the `system_b2` freeze profile and record, the one-server setup (`docs/runbooks/local-llm.md` section 4b), and the owner's go-ahead on 3 private v2 runs (a new exception in `CLAUDE.md`).
      - Code changes alter `engine_code`, so System B v1's runs 2 and 3, if resumed, run from `795cb9b`.
 3. **The comparison:** System A (its 3 frozen runs) against System B. The table and thesis section come after System B.
+4. **Perception comparison on train_dev (proposed, 2026-12-02; `docs/plans/committee-review-3.md` part 5):** B-YOLO (YOLO decides every code; the 27B reads only the numbers and text on signs and the plates below them) against B-Qwen (the 27B reads the whole photo, no YOLO backup), with the same parsed programs, rules and judge. No private run. Waiting for the owner's approval of the plan.
 
 ## Where things stand (2026-11-25)
 
