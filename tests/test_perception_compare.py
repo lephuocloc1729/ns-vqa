@@ -173,7 +173,7 @@ def test_b_yolo_reads_each_sign_once_and_answers_with_the_rules(tmp_path, monkey
         server.close()
     assert sorted(server.requests) == sorted([PARSER, READER2, WRITER])
     per = a.trace["perception"]
-    assert per["prompt_id"].startswith("yolo-reader/v2@") and per["reader"]["calls"] == 1 and per["plates"] == 0
+    assert per["prompt_id"].startswith("yolo-reader/v3@") and per["reader"]["calls"] == 1 and per["plates"] == 0
     assert (a.answered_by, a.verdict) == ("rules", "no")
 
 

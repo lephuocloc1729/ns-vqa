@@ -150,7 +150,7 @@ class LocalSignReader:
 
 # --------------------------------------------------------------------------- reader v2 (B-YOLO)
 
-TEXT_VERSION = "v2"
+TEXT_VERSION = "v3"   # v2: the first reader check (2026-12-02); v3 after it
 _CLASSES = [c.value for c in VehicleClass if c is not VehicleClass.every_vehicle]
 TEXT_OUTPUT_SCHEMA = {
     "type": "object",
