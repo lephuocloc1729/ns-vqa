@@ -62,7 +62,20 @@ The committee asked for three things. The plan is `docs/plans/committee-review-3
 3. **The comparison:** System A (its 3 frozen runs) against System B. The table and thesis section come after System B.
 4. **Perception comparison on train_dev (approved 2026-12-02; `docs/plans/committee-review-3.md` part 5):** B-YOLO (YOLO decides every code; the 27B reads only the numbers and text on signs and the plates below them) against B-Qwen (the 27B reads the whole photo, no YOLO backup), with the same parsed programs, rules and judge. No private run.
    - **Built (no GPU yet):** profiles `system_b_yolo` (`read_plates`) and `system_b_qwen` (`yolo_backup: false`), both in `LATER_SWITCHES`; reader v2 (`prompts/yolo-reader/v2/`, `LocalTextReader`, `yolo.plate_region`); `eval/compare_perception.py`; the reader's 27 development photos (`data/splits/reader_dev.json`); tests in `tests/test_perception_compare.py`.
-   - **Next:** one GPU session (the 27B): `reader-check`, then `parse`, `run` for both systems, destroy the GPU; then `estimate` and the owner's go-ahead on the judge spend, `judge`, `report`.
+   - **GPU session (2026-12-02, vast.ai RTX 5090, instance 63662780, destroyed 16:31):** the 27B as in `docs/runbooks/local-llm.md` 4b (llama.cpp `441d045`, both sha256 as recorded). The reader check on `reader_dev` showed three prompt problems in v2 (an invented condition, a red "CẤM" plate not marked local, vehicle words forced onto a class), fixed as **reader v3** (`fe35d33`): better on 3 of 27 photos, worse on 1 ("CẤM XE 3 BÁNH" lost its class), the rest unchanged; no further tuning. One parse of the 87 questions (81 programs, 6 out of scope), then both runs on those programs, at `fe35d33`.
+   - **Grading (owner, 2026-12-02: ChatGPT instead of the Claude judge, no API spend):** blind ChatGPT grades, as for the earlier train_dev figures; 79 of the 88 Natural QA answers were word-for-word answers already graded in the earlier rounds, 9 were graded in a new blind round. Yes/No by mapping. The private table above uses the Claude judge; the two are not mixed.
+   - **Results (train_dev, 87 questions, rules only, same programs; `eval/runs/perception/`):**
+
+     | System | Decided | Right on decided | Overall (undecided = wrong) | s / question |
+     |---|---|---|---|---|
+     | B-YOLO (`system_b_yolo`, reader v3) | 31 (35.6%) | 61.3% | **21.8%** (14.5–31.6) | 4.1 |
+     | B-Qwen (`system_b_qwen`) | 69 (79.3%) | 77.5% | **61.5%** (51.0–71.0) | 3.2 |
+
+     B-Qwen minus B-YOLO: **+39.7 points** overall (bootstrap 95% interval 28.7 to 50.0). B-Qwen is better on 41 questions, B-YOLO on 4, and 42 are the same.
+     - **Why B-YOLO loses (the 41):** on 24 YOLO found no sign at all; on 8 YOLO found signs but the answer needed a guide board, which only the full-photo read covers; on 2 YOLO's signs still left the question open; 7 were decided by both but B-YOLO's answer was worse.
+     - **Where B-YOLO wins (4):** train_54 (B-Qwen's scene left a residential-zone speed question unknown), train_462 (B-Qwen's read of train_7_5 was cut off again, as in v2), and two partial-against-wrong cases (train_352, train_432).
+     - **Undecided:** B-YOLO 38 unknown, 10 programs that can't run on its scene, 6 out of scope, 2 road checks; B-Qwen 10 unknown, 6 out of scope, 1 program, 1 failed read.
+     - B-Qwen here (61.5%) is v2's perception without the YOLO backup; v2 scored 63.8% on train_dev with its own parses, so the backup and the parse together account for about 2 points.
 
 ## Where things stand (2026-11-25)
 
