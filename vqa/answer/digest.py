@@ -70,8 +70,44 @@ def _sign_entry(scene: SceneGraph, sid: str, catalog: Catalog) -> dict[str, Any]
 
 _OPEN_CHECKS = re.compile(r"checks_truth\(\[([^\]]*)\],unknown\)")
 
+def _open_fact(scene: SceneGraph | None, sid: str, checks: list[str], catalog: Catalog) -> dict[str, Any]:
+    """What a sign with open checks says about them, from the scene and the catalog: its time windows,
+    its day parity, its limit (attribute, comparison, number), for the undecided reply's wording."""
+    fact: dict[str, Any] = {"id": sid, "checks": checks}
+    try:
+        s = scene.sign(sid) if scene is not None else None
+    except (KeyError, ValueError, StopIteration):
+        s = None
+    if s is None:
+        return fact
+    row = catalog.get(s.code) if catalog.has(s.code) else None
+    fact["code"] = row.code if row else s.code
+    windows: list[list[str]] = []
+    days = None
+    for p in s.plates:
+        for w in p.time_windows:
+            if [w.start, w.end] not in windows:
+                windows.append([w.start, w.end])
+        days = days or (p.days.value if p.days else None)
+    for g in s.rules:
+        for w in g.time_windows:
+            if [w.start, w.end] not in windows:
+                windows.append([w.start, w.end])
+        days = days or (g.days.value if g.days else None)
+    if row is not None and row.effect.days and not days:
+        days = row.effect.days.value
+    if windows:
+        fact["windows"] = windows
+    if days:
+        fact["days"] = days
+    if row is not None and row.effect.value is not None and s.value is not None:
+        fact["limit"] = {"attr": row.effect.value.attr.value, "op": row.effect.value.op.value,
+                         "value": s.value, "unit": s.unit or row.effect.value.unit}
+    return fact
+
+
 def build(answer: Answer, scene: SceneGraph | None, catalog: Catalog | None = None, *,
-          with_open_checks: bool = False) -> dict[str, Any]:
+          with_open_checks: bool = False, action: str | None = None) -> dict[str, Any]:
     """The digest of one engine answer, as a JSON-ready dict. `with_open_checks` adds the checks each
     sign left open, for the template's undecided reply only: the writer's digest stays as it was."""
     catalog = catalog or load_catalog()
@@ -128,6 +164,9 @@ def build(answer: Answer, scene: SceneGraph | None, catalog: Catalog | None = No
     }
     if with_open_checks and open_checks:
         out["open_checks"] = open_checks
+        out["open_facts"] = [_open_fact(scene, sid, checks, catalog) for sid, checks in open_checks.items()]
+        if action:
+            out["asked_action"] = action
     if answer.uncertain_signs:
         out["uncertain_signs"] = list(answer.uncertain_signs)
     if answer.note:

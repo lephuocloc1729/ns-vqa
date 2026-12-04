@@ -274,38 +274,67 @@ def _value_text(digest: dict[str, Any]) -> str:
     return "Kết quả theo quy tắc."
 
 
-# owner, 2026-12-04: what an undecided answer still needs, by the check the rules left open
-_GENERIC_VEHICLES = {"vehicle", "motor_vehicle", "every_vehicle"}
+# owner, 2026-12-04: an undecided answer says what the sign does and asks for the one fact it needs,
+# e.g. "Biển P.131a chỉ cấm đỗ xe từ 6:00 đến 22:00. Bạn đỗ lúc mấy giờ?"
+ACTION_VERB_VI = {"enter": "đi vào", "go_straight": "đi thẳng", "turn_left": "rẽ trái", "turn_right": "rẽ phải",
+                  "u_turn": "quay đầu xe", "overtake": "vượt xe", "stop": "dừng xe", "park": "đỗ xe",
+                  "honk": "bấm còi"}
+ACTION_ASK_VI = {"stop": "dừng", "park": "đỗ", "honk": "bấm còi", "overtake": "vượt", "u_turn": "quay đầu"}
+LIMIT_ASK_VI = {"gross_t": "Xe của bạn nặng bao nhiêu (cả xe và hàng)?", "load_t": "Xe của bạn chở bao nhiêu hàng?",
+                "axle_t": "Tải trọng trục xe của bạn là bao nhiêu?", "height_m": "Xe của bạn (kể cả hàng) cao bao nhiêu?",
+                "width_m": "Xe của bạn (kể cả hàng) rộng bao nhiêu?", "length_m": "Xe của bạn (kể cả hàng) dài bao nhiêu?",
+                "seats": "Xe của bạn có bao nhiêu chỗ?"}
+DAYS_VI = {"odd": "ngày lẻ", "even": "ngày chẵn"}
 
 
-def _missing_facts(digest: dict[str, Any]) -> str:
-    """The facts an undecided answer is missing, in words, from `open_checks` (digest.build):
-    "giờ đi (biển P.106a có biển phụ «6h-22h»)", "ngày chẵn hay ngày lẻ", ... Empty when unknown."""
-    by_id = {s["id"]: s for s in digest.get("signs", [])}
-    parts: list[str] = []
+def _clock(hhmm: str) -> str:
+    h, m = hhmm.split(":")
+    return f"{int(h)}:{m}"
 
-    def add(text: str) -> None:
-        if text not in parts:
-            parts.append(text)
 
-    for sid, checks in (digest.get("open_checks") or {}).items():
-        s = by_id.get(sid, {})
-        code = s.get("code", sid)
-        plates = "; ".join(f"«{' '.join(str(p).split())}»" for p in s.get("plates", []))
-        for c in checks:
-            if c == "time":
-                add(f"giờ đi (biển {code}" + (f" có biển phụ {plates}" if plates else " chỉ áp dụng theo giờ") + ")")
-            elif c == "day":
-                add(f"hôm nay là ngày chẵn hay ngày lẻ (biển {code})")
-            elif c == "lane":
-                add(f"xe đi ở làn nào (biển {code} chỉ áp dụng cho một số làn)")
-            elif c in ("vehicle", "exception"):
-                if s.get("value") is not None:
-                    add(f"khối lượng hoặc kích thước của xe so với số {s['value']:g}"
-                        f"{(' ' + s['unit']) if s.get('unit') else ''} ghi trên biển {code}")
-                else:
-                    add(f"loại xe cụ thể (biển {code} chỉ cấm một số loại xe)")
-    return "; ".join(parts)
+def _missing_question(digest: dict[str, Any]) -> str:
+    """What the sign does and the question for the missing fact, from `open_facts` (digest.build with
+    open checks). Empty when there is nothing to ask, and the generic text is used instead."""
+    action = digest.get("asked_action")
+    verb = ACTION_VERB_VI.get(action or "", "")
+    ask_verb = ACTION_ASK_VI.get(action or "", verb or "đi")
+    said: list[str] = []
+    asks: list[str] = []
+
+    def add(lst: list[str], text: str) -> None:
+        if text not in lst:
+            lst.append(text)
+
+    for f in digest.get("open_facts") or []:
+        code = f.get("code", f.get("id", ""))
+        checks = f.get("checks", [])
+        what = f"chỉ cấm {verb}" if verb else "chỉ áp dụng"
+        if "time" in checks:
+            if f.get("windows"):
+                span = " và ".join(f"từ {_clock(s)} đến {_clock(e)}" for s, e in f["windows"])
+                add(said, f"Biển {code} {what} {span}.")
+            else:
+                add(said, f"Biển {code} {what} vào một số giờ.")
+            add(asks, f"Bạn {ask_verb} lúc mấy giờ?")
+        if "day" in checks:
+            add(said, f"Biển {code} {what} vào {DAYS_VI.get(f.get('days'), 'một số ngày')}.")
+            add(asks, "Hôm nay là ngày chẵn hay ngày lẻ?")
+        if "lane" in checks:
+            add(said, f"Biển {code} chỉ áp dụng cho một số làn.")
+            add(asks, "Bạn đi làn nào?")
+        if "vehicle" in checks or "exception" in checks:
+            if lim := f.get("limit"):
+                attr = LIMIT_ATTR_VI.get(lim["attr"], lim["attr"])
+                op = LIMIT_OP_VI.get(lim["op"], lim["op"])
+                number = f"{lim['value']:g}".replace(".", ",")          # Vietnamese decimal comma
+                add(said, f"Biển {code} cấm xe có {attr} {op} {number} {lim['unit']}.")
+                add(asks, LIMIT_ASK_VI.get(lim["attr"], "Xe của bạn có số đo bao nhiêu?"))
+            else:
+                add(said, f"Biển {code} chỉ cấm một số loại xe.")
+                add(asks, "Bạn đi loại xe gì?")
+    if not asks:
+        return ""
+    return " ".join(said + asks)
 
 
 def template_answer(digest: dict[str, Any], question: str) -> str:
@@ -325,8 +354,8 @@ def template_answer(digest: dict[str, Any], question: str) -> str:
         unread = [s for s in digest.get("signs", []) if not s.get("readable", True)]
         if unread or digest.get("uncertain_signs"):
             return "Chưa xác định được, vì có biển chưa đọc được." + _basis(digest)
-        if missing := _missing_facts(digest):
-            return "Chưa xác định được: câu trả lời còn tùy " + missing + "." + _basis(digest)
+        if question := _missing_question(digest):
+            return question
         return "Chưa xác định được: câu trả lời còn tùy điều kiện không thấy trong ảnh." + _basis(digest)
     return _value_text(digest) + _basis(digest)
 

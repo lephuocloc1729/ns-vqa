@@ -21,29 +21,46 @@ def reply(sc, program, question="Xe có được đi vào không?"):
     return d, template_answer(d, question)
 
 
-# ---------------------------------------------------------------- the missing fact, named
+# ---------------------------------------------------------------- the missing fact, asked for (owner's wording)
 
-def test_a_time_plate_asks_for_the_time():
-    sc = scene(sign("s1", "P.106a", plates=[Plate(kind=PlateKind.time, text="6h - 22h",
-                                                  time_windows=[TimeWindow(start="06:00", end="22:00")])]))
-    d, text = reply(sc, Permitted(action="enter", vehicle=V("truck")))
-    assert d["open_checks"] == {"s1": ["time"]}
-    assert text.startswith("Chưa xác định được: câu trả lời còn tùy giờ đi (biển P.106a có biển phụ «6h - 22h»).")
+def ask(sc, program, action):
+    a = ENGINE.answer(sc, program)
+    return template_answer(build(a, sc, ENGINE.catalog, with_open_checks=True, action=action), "?")
 
 
-def test_a_weight_limit_asks_for_the_weight():
-    _, text = reply(scene(sign("s1", "P.115", value=10, unit="t")), Permitted(action="enter", vehicle=V("truck")))
-    assert "so với số 10 t ghi trên biển P.115" in text
+def plate(*windows):
+    return [Plate(kind=PlateKind.time, text="x", time_windows=[TimeWindow(start=s, end=e) for s, e in windows])]
+
+
+def test_a_time_plate_says_the_hours_and_asks_when():
+    sc = scene(sign("s1", "P.131a", plates=plate(("06:00", "22:00"))))
+    assert ask(sc, Permitted(action="park", vehicle=V("passenger_car")), "park") == \
+        "Biển P.131a chỉ cấm đỗ xe từ 6:00 đến 22:00. Bạn đỗ lúc mấy giờ?"
+    sc = scene(sign("s1", "P.106a", plates=plate(("06:00", "09:00"), ("16:30", "19:30"))))
+    assert ask(sc, Permitted(action="enter", vehicle=V("truck")), "enter") == \
+        "Biển P.106a chỉ cấm đi vào từ 6:00 đến 9:00 và từ 16:30 đến 19:30. Bạn đi vào lúc mấy giờ?"
 
 
 def test_a_day_parity_sign_asks_for_the_day():
-    _, text = reply(scene(sign("s1", "P.131b")), Permitted(action="park", vehicle=V("passenger_car")))
-    assert "ngày chẵn hay ngày lẻ (biển P.131b)" in text
+    assert ask(scene(sign("s1", "P.131b")), Permitted(action="park", vehicle=V("passenger_car")), "park") == \
+        "Biển P.131b chỉ cấm đỗ xe vào ngày lẻ. Hôm nay là ngày chẵn hay ngày lẻ?"
+
+
+def test_a_limit_sign_states_the_limit_and_asks_for_the_measure():
+    assert ask(scene(sign("s1", "P.115", value=10, unit="t")), Permitted(action="enter", vehicle=V("truck")),
+               "enter").endswith("trên 10 t. Xe của bạn nặng bao nhiêu (cả xe và hàng)?")
+    assert "trên 3,5 m. Xe của bạn (kể cả hàng) cao bao nhiêu?" in ask(
+        scene(sign("s1", "P.117", value=3.5, unit="m")), Permitted(action="enter", vehicle=V("truck")), "enter")
 
 
 def test_a_vehicle_of_unknown_kind_asks_for_the_kind():
-    _, text = reply(scene(sign("s1", "P.103a")), Permitted(action="enter", vehicle=V("vehicle")))
-    assert "loại xe cụ thể (biển P.103a" in text
+    assert ask(scene(sign("s1", "P.103a")), Permitted(action="enter", vehicle=V("vehicle")), "enter") == \
+        "Biển P.103a chỉ cấm một số loại xe. Bạn đi loại xe gì?"
+
+
+def test_without_an_action_the_question_says_đi():
+    sc = scene(sign("s1", "P.131a", plates=plate(("06:00", "22:00"))))
+    assert ask(sc, Permitted(action="park", vehicle=V("passenger_car")), None).endswith("Bạn đi lúc mấy giờ?")
 
 
 def test_the_writers_digest_is_unchanged():

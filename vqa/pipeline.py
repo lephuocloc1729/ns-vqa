@@ -88,6 +88,19 @@ PARSE_FAILED_TEXT = ("Hệ thống chưa hiểu câu hỏi này. Hãy hỏi lạ
                      "«Xe ô tô có được rẽ trái ở đây không?»")
 _NOT_DECIDED_TEXT = {"out_of_scope": OUT_OF_SCOPE_TEXT, "parse_failed": PARSE_FAILED_TEXT}
 
+def _asked_action(query: Any) -> str | None:
+    """The first action a parsed question names (permitted, forbidden, ...), for the undecided reply."""
+    def walk(x: Any) -> str | None:
+        if isinstance(x, dict):
+            if isinstance(x.get("action"), str):
+                return x["action"]
+            return next((a for v in x.values() if (a := walk(v))), None)
+        if isinstance(x, list):
+            return next((a for v in x if (a := walk(v))), None)
+        return None
+    return walk(query.model_dump(mode="json")) if query is not None else None
+
+
 NO_SIGNS_TEXT = ("Không thấy biển báo giao thông nào trong ảnh, nên không thể kết luận theo biển báo. "
                  "Hãy gửi ảnh có biển báo rõ hơn.")
 
@@ -512,7 +525,8 @@ class Pipeline:
             trace["fallback"]["status"] = "off"
             if engine_answer is None:
                 engine_answer = Answer(verdict=Verdict.unknown, note=_NO_ANSWER.get(why or "") or None)
-            digest = build_digest(engine_answer, scene, self.engine.catalog, with_open_checks=True)
+            digest = build_digest(engine_answer, scene, self.engine.catalog, with_open_checks=True,
+                                  action=_asked_action(pr.query))
             text = _NOT_DECIDED_TEXT.get(why or "") or template_answer(digest, question)
             return PipelineAnswer(text=text, verdict=engine_answer.verdict.value,
                                   answered_by="not_decided", basis=["not_decided"], citations=[],
