@@ -42,6 +42,20 @@ forbids(Action, Veh, Ctx, S, T) :-
     cite(r_mandatory_direction),
     applies(S, Code, [spec(vehicle, [])], Veh, Ctx, T).
 
+% An R.301 sign lists the only directions allowed, and a U-turn is not among them on R.301a-f
+% (D.1a: "các xe chỉ được đi thẳng" ...; R.301a placed after a junction: "cấm rẽ trái và quay đầu").
+% R.301g and R.301h allow it in so many words ("được phép quay đầu xe"). Owner, 2026-12-04: the
+% rules answered "yes" to a U-turn under every R.301 sign. An interpretation for R.301b-f.
+forbids(u_turn, Veh, Ctx, S, T) :-
+    scene_sign(S, Code),
+    direction_sign(Code),
+    \+ u_turn_allowed(Code),
+    catalog_sign(Code, _, _, _),
+    cite(r_mandatory_direction),
+    cite(r_r301_no_u_turn),
+    applies(S, Code, [spec(vehicle, [])], Veh, Ctx, T).
+
+
 % With a lane asked about, a lane open only to other vehicles (P.127c, R.412,
 % R.415a) forbids entering it.
 forbids(enter, Veh, Ctx, S, T) :-
@@ -108,6 +122,16 @@ clears(enter, Veh, Ctx, S, Why) :-
     integer(Lane),
     lane_clears(Veh, Lane, Ctx, S, Why).
 
+clears(u_turn, Veh, Ctx, S, Why) :-            % the R.301 U-turn ban above, where it doesn't apply
+    scene_sign(S, Code),
+    direction_sign(Code),
+    \+ u_turn_allowed(Code),
+    catalog_sign(Code, _, _, _),
+    cite(r_mandatory_direction),
+    cite(r_r301_no_u_turn),
+    assess(S, Code, [spec(vehicle, [])], Veh, Ctx, Checks),
+    first_false(Checks, Why).
+
 clears(Action, _Veh, Ctx, S, Why) :-           % phase 4.7: R.411 arrows (D.13)
     Ctx = ctx(_, _, Lane),
     integer(Lane),
@@ -128,6 +152,7 @@ unrelated_sign(Action, S) :-
     restricting_category(Cat),
     \+ effective_prohibits(S, Code, Action, _),
     \+ ( Action == go_straight, effective_prohibits(S, Code, enter, _) ),
+    \+ ( Action == u_turn, direction_sign(Code), \+ u_turn_allowed(Code) ),
     \+ ( direction_sign(Code), direction_action(Action) ).
 
 %!  effective_prohibits(+S, +Code, ?Action, -Specs) is nondet.
@@ -159,3 +184,7 @@ local_specs(S, Code, Action, Specs) :-
 
 restricting_category(prohibitory).
 restricting_category(mandatory).
+
+%!  u_turn_allowed(+Code): an R.301 sign that allows a U-turn in so many words (D.1a).
+u_turn_allowed(r301g).
+u_turn_allowed(r301h).

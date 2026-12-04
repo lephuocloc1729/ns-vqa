@@ -35,6 +35,8 @@ rule_source(r_sign_groups,         'QCVN 41:2024/BGTVT', '11').
 rule_source(r_load_implies_gross,  interpretation, load_implies_gross).
 % owner, 2026-12-04: a sign that bars entering a road bars going straight past it (B.2, B.3)
 rule_source(r_entry_ban_covers_straight, interpretation, entry_ban_covers_straight).
+% owner, 2026-12-04: R.301a-f list the only directions allowed, and a U-turn isn't one (D.1a)
+rule_source(r_r301_no_u_turn,     interpretation, r301_no_u_turn).
 % phase 4.5 stage A (owner, 2026-11-17): zones, conduct places, and their interpretations.
 rule_source(r_expressway_entry,    '36/2024/QH15', '25').    % 25.3: who may not use the expressway
 rule_source(r_expressway_stop,     '36/2024/QH15', '25').    % 25.2: stop / park only where allowed

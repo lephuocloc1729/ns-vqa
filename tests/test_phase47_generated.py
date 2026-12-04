@@ -120,6 +120,8 @@ def oracle_direction(code: str, action: str) -> str:
     e = CAT.get(code).effect
     if CAT.get(code).effect_unmodelled:
         return "unknown"
+    if action == "u_turn" and code.startswith("R.301"):   # owner, 2026-12-04 (D.1a): only g and h allow it
+        return "yes" if code in ("R.301g", "R.301h") else "no"
     allowed = list(e.only_directions)
     if e.placement is not None:
         std = getattr(e.placement, e.placement.standard, None) if e.placement.standard != "either" else None
@@ -129,7 +131,7 @@ def oracle_direction(code: str, action: str) -> str:
                                                                                          "turn_right"):
         return "yes"
     if action == "u_turn":
-        return "yes"                          # the R.301 family orders go_straight / turn_left / turn_right
+        return "yes"
     return "yes" if action in allowed else "no"
 
 
