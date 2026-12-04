@@ -156,6 +156,9 @@ class PipelineConfig:
     # `sign_chart` outcome). On a sign chart every question gets scope.CHART_TEXT (owner, 2026-12-04).
     scope_always: bool = False
     scope_version: str = "v1"
+    # owner, 2026-12-04: a "biển gì?" answer (meaning, aspect name) is written from the rules' answer and the
+    # scene, each sign with its plates, instead of by the writer model, which left plates out
+    sign_meaning_template: bool = False
 
 
 @dataclass
@@ -547,6 +550,16 @@ class Pipeline:
         # the rules' answer (or, after a failed fallback, P3: the engine's own answer)
         if engine_answer is None:
             engine_answer = Answer(verdict=Verdict.unknown, note=_NO_ANSWER.get(why or "") or None)
+        if (self.config.sign_meaning_template and engine_answer.verdict is Verdict.value and pr.query is not None
+                and getattr(pr.query.program, "intent", None) == "meaning"
+                and getattr(pr.query.program, "aspect", "name") == "name" and isinstance(engine_answer.value, list)):
+            from vqa.answer.template import sign_meaning_answer
+            trace["writer"] = {"status": "skipped: sign meaning template"}
+            digest = build_digest(engine_answer, scene, self.engine.catalog)
+            return PipelineAnswer(text=sign_meaning_answer(engine_answer.value, scene), verdict=engine_answer.verdict.value,
+                                  answered_by="rules", basis=["rules", *engine_answer.basis],
+                                  citations=digest["citations"], proof=engine_answer.model_dump(mode="json"),
+                                  trace=trace, cost_usd=cost, seconds=time.monotonic() - t0)
         w = self.writer.write(question, engine_answer, scene)
         cost += w.cost_usd
         trace["writer"] = {"status": w.status, "attempts": w.attempts, "errors": w.errors,

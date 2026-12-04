@@ -87,3 +87,48 @@ def test_an_unparsed_question_asks_to_rephrase(tmp_path, photo):
     sdk = RoutedSDK(parser=["prose", "prose"])
     a = pipeline_off(tmp_path, sdk, warm(tmp_path, photo)).answer(photo, "?")
     assert (a.answered_by, a.text) == ("not_decided", pl.PARSE_FAILED_TEXT)
+
+
+# ---------------------------------------------------------------- "biển gì?": each sign with its plates (phase54)
+import json  # noqa: E402
+
+from vqa.answer.template import sign_meaning_answer  # noqa: E402
+from vqa.schemas import Meaning, Selector, VehicleSpec  # noqa: E402
+
+TWO_SIGNS = {"signs": [
+    {"code": "P.107b", "shape": "circle", "border": "red", "background": "white", "rank": 1, "side": "left",
+     "confidence": "high", "plates": [{"kind": "time", "text": "6:00-21:00",
+                                       "time_windows": [{"start": "06:00", "end": "21:00"}]}]},
+    {"code": "P.103a", "shape": "circle", "border": "red", "background": "white", "rank": 2, "side": "right",
+     "confidence": "high", "plates": [{"kind": "vehicle", "text": "XE HỢP ĐỒNG DƯỚI 09 CHỖ NGỒI",
+                                       "vehicles": [{"class": "passenger_car",
+                                                     "conditions": [{"attr": "seats", "op": "lt", "value": 9}]}]}]}],
+    "road": {"type": "urban"}, "vehicles": []}
+
+
+def test_each_sign_is_named_with_what_its_plates_add():
+    sc = scene(sign("s1", "P.107b", plates=plate(("06:00", "21:00"))),
+               sign("s2", "P.103a", plates=[Plate(kind=PlateKind.vehicle, text="XE HỢP ĐỒNG DƯỚI 09 CHỖ NGỒI",
+                                                  vehicles=[VehicleSpec.model_validate({"class": "passenger_car"})])]))
+    a = ENGINE.answer(sc, Meaning(sign=Selector(only=True)))
+    text = sign_meaning_answer(a.value, sc)
+    assert text.startswith("Trong ảnh có 2 biển. Biển P.107b (Cấm xe ô tô taxi) có biển phụ «x»: áp dụng từ 6:00 đến 21:00.")
+    assert "Biển P.103a (Cấm xe ô tô) có biển phụ «XE HỢP ĐỒNG DƯỚI 09 CHỖ NGỒI»: chỉ áp dụng cho các xe ghi trên biển phụ." in text
+
+
+def test_a_sign_with_a_number_and_no_plate():
+    sc = scene(sign("s1", "P.127", value=50, unit="km/h"))
+    a = ENGINE.answer(sc, Meaning(sign=Selector(only=True)))
+    assert sign_meaning_answer(a.value, sc) == "Biển P.127 (Tốc độ tối đa cho phép), ghi 50 km/h."
+
+
+def test_with_the_switch_the_pipeline_writes_the_meaning_itself(tmp_path, photo):
+    prog = {"program": {"intent": "meaning", "sign": {"only": True}}}
+    sdk = RoutedSDK(parser=[prog])                                 # no writer reply: the writer must not be called
+    p = pl.Pipeline(pl.PipelineConfig(cache_dir=warm(tmp_path, photo, json.dumps(TWO_SIGNS, ensure_ascii=False)),
+                                      cache_only=True, max_spend=1.0, answer_fallback=False,
+                                      sign_meaning_template=True), sdk=sdk)
+    a = p.answer(photo, "Biển báo này là biển báo gì?")
+    assert sdk.roles() == ["parser"] and a.answered_by == "rules" and a.trace["writer"]["status"].startswith("skipped")
+    assert "«XE HỢP ĐỒNG DƯỚI 09 CHỖ NGỒI»" in a.text and "từ 6:00 đến 21:00" in a.text
+    assert pl.PipelineConfig().sign_meaning_template is False          # off unless phase54 turns it on

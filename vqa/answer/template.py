@@ -337,6 +337,68 @@ def _missing_question(digest: dict[str, Any]) -> str:
     return " ".join(said + asks)
 
 
+# owner, 2026-12-04: "biển gì?" answers name each sign and say what its plates add, written here from the
+# rules' answer and the scene, so no plate is left out (phase54, `sign_meaning_template`)
+def _plate_phrase(sign: Any) -> str:
+    texts: list[str] = []
+    said: list[str] = []
+    windows: list[str] = []
+    days = None
+    for p in list(getattr(sign, "plates", []) or []):
+        if p.text and " ".join(p.text.split()) not in texts:
+            texts.append(" ".join(p.text.split()))
+        kind = getattr(p.kind, "value", p.kind)
+        for w in p.time_windows:
+            if (t := f"từ {_clock(w.start)} đến {_clock(w.end)}") not in windows:
+                windows.append(t)
+        days = days or (p.days.value if p.days else None)
+        if kind == "vehicle" and "chỉ áp dụng cho các xe ghi trên biển phụ" not in said:
+            said.append("chỉ áp dụng cho các xe ghi trên biển phụ")
+        elif kind == "exception" and "không áp dụng cho các xe ghi trên biển phụ" not in said:
+            said.append("không áp dụng cho các xe ghi trên biển phụ")
+        elif kind == "lane" and "chỉ áp dụng cho các làn ghi trên biển phụ" not in said:
+            said.append("chỉ áp dụng cho các làn ghi trên biển phụ")
+    for g in list(getattr(sign, "rules", []) or []):
+        for w in g.time_windows:
+            if (t := f"từ {_clock(w.start)} đến {_clock(w.end)}") not in windows:
+                windows.append(t)
+    if windows:
+        said.append(("áp dụng " if not said else "") + " và ".join(windows))
+    if days:
+        said.append(f"vào {DAYS_VI.get(days, days)}")
+    if not texts and not said:
+        return ""
+    head = (" có biển phụ " + ", ".join(f"«{t}»" for t in texts)) if texts else ""
+    return head + ((": " + ", ".join(said)) if said else "")
+
+
+def sign_meaning_answer(value: list[dict[str, Any]], scene: Any) -> str:
+    """The answer to "biển gì?": each sign's code and name, its number, and its plates."""
+    parts = []
+    for x in value:
+        if not isinstance(x, dict):
+            continue
+        if not x.get("known"):
+            parts.append(f"Biển {x.get('sign_id')} chưa đọc được.")
+            continue
+        sign = None
+        try:
+            sign = scene.sign(x["sign_id"]) if scene is not None else None
+        except (KeyError, ValueError, StopIteration):
+            sign = None
+        text = f"Biển {x['code']} ({x.get('name_vi')})"
+        if x.get("value") is not None:
+            unit = getattr(sign, "unit", None) or ""
+            text += f", ghi {x['value']:g}".replace(".", ",") + (f" {unit}" if unit else "")
+        if sign is not None:
+            text += _plate_phrase(sign)
+        parts.append(text + ".")
+    if not parts:
+        return "Không có biển phù hợp."
+    lead = f"Trong ảnh có {len(parts)} biển. " if len(parts) > 1 else ""
+    return lead + " ".join(parts)
+
+
 def template_answer(digest: dict[str, Any], question: str) -> str:
     """The deterministic answer for a digest."""
     verdict = digest["verdict"]
