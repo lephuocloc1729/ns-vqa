@@ -263,20 +263,26 @@ def test_phase54_keeps_the_backstop_when_the_check_says_road(tmp_path, photo):
     assert a.verdict == "unknown" and a.answered_by == "not_decided"
 
 
+def held_scene_read(p, gate):
+    """The scene read waits for `gate`. Held around _perceive itself, not the model call: in CI the scene
+    prompt's pictograms are missing, so the read would fail at once, before reaching any fake model."""
+    perceive = p._perceive
+
+    def held(path, **kw):
+        gate.wait(5)
+        return perceive(path, **kw)
+
+    p._perceive = held
+
+
 def test_phase54_replies_to_a_non_road_photo_without_waiting_for_the_scene_read(tmp_path, photo):
     import threading
     gate = threading.Event()
-
-    class SlowSDK(RoutedSDK):
-        def create(self, **kw):
-            if self.role(kw) == "perception" and kw["system"][0]["text"].startswith("# Task"):
-                gate.wait(5)                           # the scene read hangs until the test releases it
-            return super().create(**kw)
-
-    sdk = SlowSDK(parser=[PROG], perception=[OTHER, EMPTY_REPLY])
+    sdk = RoutedSDK(parser=[PROG], perception=[OTHER, EMPTY_REPLY])
     cfg = pl.PipelineConfig(cache_dir=tmp_path / "cold", cache_only=False, max_spend=1.0, answer_fallback=False,
                             scene_fallback=False, scene_rerun=False, **P54)
     p = pl.Pipeline(cfg, sdk=sdk)
+    held_scene_read(p, gate)
     a = p.answer(photo, Q)
     assert a.answered_by == "scope_check" and a.seconds < 4 and "perception" in a.trace["unfinished"]
     gate.set()
@@ -286,17 +292,11 @@ def test_phase54_replies_to_a_non_road_photo_without_waiting_for_the_scene_read(
 def test_phase54_replies_to_a_charts_driving_question_without_waiting_for_the_scene_read(tmp_path, photo):
     import threading
     gate = threading.Event()
-
-    class SlowSDK(RoutedSDK):
-        def create(self, **kw):
-            if self.role(kw) == "perception" and kw["system"][0]["text"].startswith("# Task"):
-                gate.wait(5)
-            return super().create(**kw)
-
-    sdk = SlowSDK(parser=[PROG], perception=[CHART, CHART_SIGNS])
+    sdk = RoutedSDK(parser=[PROG], perception=[CHART, CHART_SIGNS])
     cfg = pl.PipelineConfig(cache_dir=tmp_path / "cold", cache_only=False, max_spend=1.0, answer_fallback=False,
                             scene_fallback=False, scene_rerun=False, **P54)
     p = pl.Pipeline(cfg, sdk=sdk)
+    held_scene_read(p, gate)
     a = p.answer(photo, Q)
     assert (a.answered_by, a.basis, a.text) == ("scope_check", ["sign_chart_image"], scope.CHART_TEXT)
     assert a.seconds < 4 and "perception" in a.trace["unfinished"]
