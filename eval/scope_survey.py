@@ -38,7 +38,7 @@ from eval import gold_signs as gs  # noqa: E402
 
 OUT = ROOT / "eval" / "runs" / "scope_survey"
 READER_DEV = ROOT / "data" / "splits" / "reader_dev.json"
-VERSION = "v3"   # v2: the first survey (2026-12-04)
+VERSION = "v4"   # v2: the first survey, v3: the second (2026-12-04)
 MODEL = "claude-haiku-5-5"          # phase54's vision model for System A (its perception model)
 USD_PER_PHOTO = 0.0012              # a Haiku image call at low effort, with a 20% margin
 
