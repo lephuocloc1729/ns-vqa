@@ -10,6 +10,7 @@ The committee asked for three things. The plan is `docs/plans/committee-review-3
      - **Scope check, new profile `phase53`:** a photo that isn't a road gets one fixed reply for every question; a road with no signs gets the fixed "no signs" text, with no fallback and no writer.
      - **The API and the demo server move to `phase53`.** `phase52` and the benchmark are unchanged.
    - **Not yet done:** a live check of the scope prompt on real photos (needs the owner's go-ahead on cost) and the owner's own set of non-road photos.
+   - **phase54 proposed (2026-12-04; plan part 6):** the road check on every photo with a third outcome, `sign_chart`, for printed charts of signs: sign questions answered from the chart, driving questions a fixed reply. Live server only. `eval/nonroad_check.py` is built (branch `fix/nonroad-check`); the owner's photos are in `~/nonroad_photos/`, outside the repo. Waiting for the owner's approval.
 2. **System B: YOLO26 + self-hosted LLMs, the same rules.** It reuses the LexiSignVQA checkpoints and class map. It will run 3 times on the private test (owner exception, 2026-12-01).
    - Merged: the local LLM client (#70), the YOLO adapter (#71) and the empty-scene fix (#72).
    - Branch `system-b/pipeline`: the profile `system_b` wires them into `Pipeline`. YOLO perception, the local sign reader for speed numbers and unnamed prohibitory signs, and a local parser, writer, scope check and answer fallback. It makes no Claude call; tested with a fake detector and a fake server.
