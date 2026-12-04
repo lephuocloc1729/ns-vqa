@@ -39,8 +39,7 @@ def test_the_pass_rule():
     assert not nc.verdict_ok("not_road", drive, "rules") and not nc.verdict_ok("not_road", drive, "scope_check",
                                                                                  ["sign_chart_image"])
     assert nc.verdict_ok("chart", drive, "scope_check", ["sign_chart_image"]) and not nc.verdict_ok("chart", drive, "rules")
-    assert nc.verdict_ok("chart", sign_q, "rules") and not nc.verdict_ok("chart", sign_q, "scope_check",
-                                                                          ["sign_chart_image"])
+    assert nc.verdict_ok("chart", sign_q, "scope_check", ["sign_chart_image"]) and not nc.verdict_ok("chart", sign_q, "rules")
     assert nc.verdict_ok("road", drive, "rules") and not nc.verdict_ok("road", drive, "scope_check")
 
 

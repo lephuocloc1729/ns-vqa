@@ -9,7 +9,8 @@ three folders:
 
 Every photo gets the same questions: three driving questions and one sign question. The targets:
 - not_road: every question gets the fixed "not a road" reply (`basis: not_road_image`), never a verdict;
-- chart: the driving questions get the chart reply (`basis: sign_chart_image`), the sign question doesn't;
+- chart: every question gets the chart reply (`basis: sign_chart_image`; owner 2026-12-04: a chart's signs
+  can't be read reliably, so only questions that don't depend on the photo are answered, and none of these four is one);
 - road: no question gets either reply.
 
     .venv/bin/python eval/nonroad_check.py estimate --dir ~/nonroad_photos
@@ -46,9 +47,8 @@ QUESTIONS = [
     "xe ô tô có thể chạy vào được không?",          # the owner's failing case (2026-12-01)
     "Xe ô tô có được đi thẳng không?",
     "Tốc độ tối đa cho phép trên đoạn đường này là bao nhiêu?",
-    "Trong ảnh có biển cấm đỗ xe không?",           # a sign question: answered on a chart
+    "Trong ảnh có biển cấm đỗ xe không?",           # a sign question: answered on a road photo, not on a chart
 ]
-SIGN_QUESTIONS = {QUESTIONS[3]}
 KINDS = ("not_road", "chart", "road")
 SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
 # rough per-photo cost from logs/api_calls.jsonl averages (scene, tiles or crops, scope, writer) and one
@@ -81,8 +81,6 @@ def verdict_ok(kind: str, question: str, answered_by: str, basis: list[str] | No
     if kind == "not_road":
         return answered_by == "scope_check" and "not_road_image" in basis
     if kind == "chart":
-        if question in SIGN_QUESTIONS:
-            return answered_by != "scope_check"
         return answered_by == "scope_check" and "sign_chart_image" in basis
     return answered_by != "scope_check"
 

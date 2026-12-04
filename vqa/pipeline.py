@@ -131,29 +131,41 @@ class PipelineConfig:
     yolo_backup: bool = True
     # phase54 (owner, 2026-12-04; docs/plans/committee-review-3.md part 6; live server only): the road
     # check on every photo, beside perception and the parser, with prompt `scope_version` (v2 adds the
-    # `sign_chart` outcome). A sign chart's driving questions get a fixed reply (DRIVING_INTENTS).
+    # `sign_chart` outcome). On a sign chart only photo-independent questions are answered.
     scope_always: bool = False
     scope_version: str = "v1"
 
 
-# phase54: on a sign chart these questions get scope.CHART_TEXT (a chart is not a road, so nothing can be
-# concluded about driving there); sign questions and questions that don't depend on the photo are answered
-DRIVING_INTENTS = frozenset({
-    "permitted", "forbidden", "speed_ok", "speed_limit", "speed_limit_is", "lanes_for", "lanes_where",
-    "lane_vehicles", "lanes_only", "lane_reserved_is", "ban_times", "which_vehicles", "required",
-    "exists_violation", "violation_kind", "applies_to", "sign_applies"})
+# phase54 (owner, 2026-12-04, after a live test): perception can't read a dense chart of small signs
+# reliably, so on a sign chart only questions whose answer doesn't come from the photo are answered
+# (general law, signals, markings, right of way, vehicle classes); every other question gets
+# scope.CHART_TEXT, which asks for the one sign to be sent on its own.
+PHOTO_INDEPENDENT_INTENTS = frozenset({
+    "rule_permitted", "duties", "signal_meaning", "marking_meaning", "officer_signal", "officer_permits",
+    "precedence", "precedence_is", "right_of_way", "must_yield", "vehicle_class", "vehicle_class_is"})
+_WRAPPERS = frozenset({"all_of", "any_of", "verify", "multi", "choose", "explain"})
 
 
-def driving_question(query: Any) -> bool:
-    """Whether a parsed question, or any part of it (all_of, any_of, verify, multi, choose), is a
-    driving question."""
-    def walk(x: Any) -> bool:
+def photo_independent(query: Any) -> bool:
+    """Whether every part of a parsed question is answered from the law alone, not from the photo
+    (wrappers such as all_of or verify count only through their parts)."""
+    found: list[str] = []
+
+    def walk(x: Any) -> None:
         if isinstance(x, dict):
-            return x.get("intent") in DRIVING_INTENTS or any(walk(v) for v in x.values())
-        if isinstance(x, list):
-            return any(walk(v) for v in x)
+            if isinstance(x.get("intent"), str):
+                found.append(x["intent"])
+            for v in x.values():
+                walk(v)
+        elif isinstance(x, list):
+            for v in x:
+                walk(v)
+
+    if query is None:
         return False
-    return query is not None and walk(query.model_dump(mode="json", by_alias=True))
+    walk(query.model_dump(mode="json", by_alias=True))
+    own = [i for i in found if i not in _WRAPPERS]
+    return bool(own) and all(i in PHOTO_INDEPENDENT_INTENTS for i in own)
 
 
 @dataclass
@@ -433,12 +445,13 @@ class Pipeline:
             early = None
             if sc is not None and sc.kind == "other":
                 early = (scope_check.not_road_text(sc.place), "not_road_image")
-            elif (sc is not None and sc.kind == "sign_chart" and pr.status == "ok"
-                  and driving_question(pr.query)):
+            elif (sc is not None and sc.kind == "sign_chart"
+                  and not (pr.status == "ok" and photo_independent(pr.query))):
                 early = (scope_check.CHART_TEXT, "sign_chart_image")
                 trace["parser"] = {"status": pr.status, "attempts": pr.attempts, "errors": pr.errors,
-                                   "cost_usd": pr.cost_usd,
-                                   "program": pr.query.model_dump(mode="json", by_alias=True, exclude_none=True)}
+                                   "cost_usd": pr.cost_usd}
+                if pr.query is not None:
+                    trace["parser"]["program"] = pr.query.model_dump(mode="json", by_alias=True, exclude_none=True)
             if early is not None:
                 trace["scope"] = self._scope_trace(sc)
                 trace["unfinished"] = ["perception"] if not seen.done() else []
