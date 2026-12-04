@@ -12,6 +12,11 @@ what it shows ("lớp học"). A photo that is not a road gets one fixed reply f
 - **Failure or doubt:** treated as a road photo (`road_scene: true`), so a real road photo is
   never refused because of an error.
 Nothing here decides what is allowed.
+
+**v2 (phase54, live server only; plan part 6):** made on every photo, and it has three outcomes
+(`kind`): `road`, `sign_chart` (a printed chart or poster of signs) or `other`. A sign chart's
+driving questions get `chart_text`; its sign questions are answered by the rules. v1 is unchanged:
+its `kind` is `road` or `other`.
 """
 
 from __future__ import annotations
@@ -29,33 +34,37 @@ from vqa.perception.cache import RegionRecord, SceneCache
 from vqa.perception.image import PreparedImage
 
 VERSION = "v1"
-PROMPT_DIR = Path(__file__).resolve().parents[2] / "prompts" / "scope" / VERSION
+PROMPTS = Path(__file__).resolve().parents[2] / "prompts" / "scope"
+PROMPT_DIR = PROMPTS / VERSION
 MAX_PLACE_CHARS = 40
+KINDS = ("road", "sign_chart", "other")
 
 NOT_ROAD_TEXT = ("Ảnh này là {place} (không phải cảnh đường giao thông). SignCite chỉ hỗ trợ ảnh có "
                  "đường giao thông hoặc biển báo; hãy gửi ảnh khác.")
 NOT_ROAD_TEXT_NO_PLACE = ("Ảnh này không phải cảnh đường giao thông. SignCite chỉ hỗ trợ ảnh có "
                           "đường giao thông hoặc biển báo; hãy gửi ảnh khác.")
+CHART_TEXT = ("Ảnh này là bảng tổng hợp biển báo, không phải cảnh đường thực tế, nên không thể kết luận xe "
+              "có được đi, dừng hay đỗ ở đây hay không. Bạn có thể hỏi biển nào có ý nghĩa gì.")
 
 
-@lru_cache(maxsize=1)
-def config() -> dict[str, Any]:
-    return yaml.safe_load((PROMPT_DIR / "config.yaml").read_text(encoding="utf-8"))
+@lru_cache(maxsize=4)
+def config(version: str = VERSION) -> dict[str, Any]:
+    return yaml.safe_load((PROMPTS / version / "config.yaml").read_text(encoding="utf-8"))
 
 
-@lru_cache(maxsize=1)
-def system_prompt() -> str:
-    return (PROMPT_DIR / "spec.md").read_text(encoding="utf-8").strip() + "\n"
+@lru_cache(maxsize=4)
+def system_prompt(version: str = VERSION) -> str:
+    return (PROMPTS / version / "spec.md").read_text(encoding="utf-8").strip() + "\n"
 
 
-def prompt_id() -> str:
-    h = hashlib.sha256((system_prompt() + "\n--config--\n" + (PROMPT_DIR / "config.yaml")
+def prompt_id(version: str = VERSION) -> str:
+    h = hashlib.sha256((system_prompt(version) + "\n--config--\n" + (PROMPTS / version / "config.yaml")
                         .read_text(encoding="utf-8")).encode("utf-8")).hexdigest()
-    return f"scope/{VERSION}@{h[:12]}"
+    return f"scope/{version}@{h[:12]}"
 
 
-def effort_for(model: str) -> str | None:
-    return (config().get("effort") or {}).get(model)
+def effort_for(model: str, version: str = VERSION) -> str | None:
+    return (config(version).get("effort") or {}).get(model)
 
 
 def not_road_text(place: str | None) -> str:
@@ -66,6 +75,7 @@ def not_road_text(place: str | None) -> str:
 class ScopeResult:
     road_scene: bool = True          # the safe default: a failed or doubtful check is a road
     place: str | None = None
+    kind: str = "road"               # road | sign_chart | other (v1: road or other)
     called: bool = False
     cache_hit: bool = False
     ok: bool = False
@@ -82,16 +92,36 @@ def read_reply(data: Any) -> tuple[bool, str | None, list[str]]:
     return data["road_scene"], place, []
 
 
-def check(img: PreparedImage, *, model: str, client, cache: SceneCache, use_cache: bool = True) -> ScopeResult:
+def read_reply_v2(data: Any) -> tuple[str, str | None, list[str]]:
+    """(kind, place, issues). Anything but an explicit `sign_chart` or `other` is a road."""
+    kind = data.get("scene_kind") if isinstance(data, dict) else None
+    if kind not in KINDS:
+        return "road", None, ["the reply has no valid `scene_kind`; read as a road"]
+    place = data.get("place")
+    place = " ".join(place.split())[:MAX_PLACE_CHARS] if isinstance(place, str) and place.strip() else None
+    return kind, place, []
+
+
+def _read(res: ScopeResult, data: Any, version: str) -> None:
+    if version == "v1":
+        res.road_scene, res.place, res.issues = read_reply(data)
+        res.kind = "road" if res.road_scene else "other"
+    else:
+        res.kind, res.place, res.issues = read_reply_v2(data)
+        res.road_scene = res.kind != "other"
+
+
+def check(img: PreparedImage, *, model: str, client, cache: SceneCache, use_cache: bool = True,
+          version: str = VERSION) -> ScopeResult:
     """Is this photo a road scene? From the cache, else one call (no retry: doubt is a road)."""
     res = ScopeResult()
-    pid, effort = prompt_id(), effort_for(model)
+    pid, effort = prompt_id(version), effort_for(model, version)
     w, h = img.original_size
     box = (0, 0, int(w), int(h))
     if use_cache and (rec := cache.get_region(img.sha256, model, effort, pid, box)) is not None:
         res.cache_hit = True
         try:
-            res.road_scene, res.place, res.issues = read_reply(parse_json_reply(rec.replies[-1]["raw_text"]))
+            _read(res, parse_json_reply(rec.replies[-1]["raw_text"]), version)
             res.ok = True
         except LLMBadJSON as e:
             res.issues.append(f"cached reply is not JSON: {e}")
@@ -99,18 +129,18 @@ def check(img: PreparedImage, *, model: str, client, cache: SceneCache, use_cach
     if client is None:
         res.issues.append("no client: the scope check was not made")
         return res
-    cfg = config()
+    cfg = config(version)
     user = [img.content_block(), {"type": "text", "text": cfg["user_text"]}]
     res.called = True
     try:
-        reply = client.json_reply(system=system_prompt(), user=user, max_tokens=cfg["max_tokens"],
+        reply = client.json_reply(system=system_prompt(version), user=user, max_tokens=cfg["max_tokens"],
                                   effort=effort, purpose="scope check")
     except (LLMRefusal, LLMTruncated, LLMBadJSON) as e:
         res.cost_usd += getattr(e, "cost_usd", 0.0)
         res.issues.append(f"scope check failed ({type(e).__name__}); read as a road scene")
         return res
     res.cost_usd += reply.cost_usd
-    res.road_scene, res.place, res.issues = read_reply(reply.data)
+    _read(res, reply.data, version)
     cache.put_region(RegionRecord(img.sha256, model, effort, pid, box, replies=[{
         "pass": "scope", "raw_text": reply.raw_text, "stop_reason": "end_turn", "usage": reply.usage,
         "cost_usd": reply.cost_usd, "request_id": reply.request_id}]))

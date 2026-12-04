@@ -35,6 +35,10 @@ PROFILES: dict[str, dict[str, Any]] = {
 # check for photos with no sign, board or signal, and the direct "no signs" answer (no fallback).
 # Perception, parser and writer are phase52's, so a photo with signs is answered as before.
 PROFILES["phase53"] = {**PROFILES["phase52"], "scope_check": True, "no_signs_direct": True}
+# phase54 (owner, 2026-12-04; docs/plans/committee-review-3.md part 6; live server only): phase53 with the
+# road check on every photo (prompt v2: road, sign_chart or other). A sign chart's driving questions get
+# a fixed reply; its sign questions are answered by the rules.
+PROFILES["phase54"] = {**PROFILES["phase53"], "scope_always": True, "scope_version": "v6"}
 # system_b (owner, 2026-12-01; docs/plans/committee-review-3.md parts 2-4): the committee's comparison
 # system. Same rules, parser prompt, writer prompt and switches as phase53; YOLO26 perception with a
 # local vision model reading numbers, and self-hosted models for every other call (VQA_LOCAL_*).

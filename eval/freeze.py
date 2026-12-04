@@ -211,6 +211,11 @@ SYSTEM_B_PROFILES.add("system_b2")
 for _p in LATER_SWITCHES:
     LATER_SWITCHES[_p] = (*LATER_SWITCHES[_p], "read_plates", "yolo_backup")
 
+# phase54 (owner, 2026-12-04; plan part 6): the road check on every photo, live server only. Its defaults
+# (off, prompt v1) are every record's behaviour.
+for _p in LATER_SWITCHES:
+    LATER_SWITCHES[_p] = (*LATER_SWITCHES[_p], "scope_always", "scope_version")
+
 
 def system_b_identity(c) -> dict[str, Any]:
     """What else fixes System B's answers: the YOLO weights, the reader and scope prompts, and

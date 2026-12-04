@@ -1,0 +1,6 @@
+# The road check v2 (docs/plans/committee-review-3.md part 6, phase54; live server only): made on every
+# photo, with a third outcome for printed charts of signs. Cached as a region record over the whole image.
+max_tokens: 200
+effort:
+  claude-haiku-5-5: low
+user_text: "What kind of photo is this? Reply with the JSON object."

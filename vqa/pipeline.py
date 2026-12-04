@@ -129,6 +129,31 @@ class PipelineConfig:
     read_plates: bool = False
     # yolo_backup=False: B-Qwen. Under vlm_first, YOLO never runs; a failed or empty read stays empty.
     yolo_backup: bool = True
+    # phase54 (owner, 2026-12-04; docs/plans/committee-review-3.md part 6; live server only): the road
+    # check on every photo, beside perception and the parser, with prompt `scope_version` (v2 adds the
+    # `sign_chart` outcome). A sign chart's driving questions get a fixed reply (DRIVING_INTENTS).
+    scope_always: bool = False
+    scope_version: str = "v1"
+
+
+# phase54: on a sign chart these questions get scope.CHART_TEXT (a chart is not a road, so nothing can be
+# concluded about driving there); sign questions and questions that don't depend on the photo are answered
+DRIVING_INTENTS = frozenset({
+    "permitted", "forbidden", "speed_ok", "speed_limit", "speed_limit_is", "lanes_for", "lanes_where",
+    "lane_vehicles", "lanes_only", "lane_reserved_is", "ban_times", "which_vehicles", "required",
+    "exists_violation", "violation_kind", "applies_to", "sign_applies"})
+
+
+def driving_question(query: Any) -> bool:
+    """Whether a parsed question, or any part of it (all_of, any_of, verify, multi, choose), is a
+    driving question."""
+    def walk(x: Any) -> bool:
+        if isinstance(x, dict):
+            return x.get("intent") in DRIVING_INTENTS or any(walk(v) for v in x.values())
+        if isinstance(x, list):
+            return any(walk(v) for v in x)
+        return False
+    return query is not None and walk(query.model_dump(mode="json", by_alias=True))
 
 
 @dataclass
@@ -368,6 +393,20 @@ class Pipeline:
             info["refused_calls"] = client.refused
         return res, info
 
+    def _scope(self, image_path: Path):
+        """phase54: the road check on this photo (cached per image)."""
+        return scope_check.check(prepare_file(image_path),
+                                 model=self._vision_client.model if self._vision_client is not None
+                                 else self._vision_model,
+                                 client=_RefuseCalls(self._vision_model) if self.config.cache_only
+                                 else self._vision_client,
+                                 cache=self.cache, use_cache=True, version=self.config.scope_version)
+
+    def _scope_trace(self, sc) -> dict[str, Any]:
+        return {"prompt_id": scope_check.prompt_id(self.config.scope_version), "kind": sc.kind,
+                "road_scene": sc.road_scene, "place": sc.place, "called": sc.called, "cache_hit": sc.cache_hit,
+                "ok": sc.ok, "cost_usd": sc.cost_usd, "issues": sc.issues}
+
     # ------------------------------------------------------------------ entry point
     def answer(self, image_path: str | Path, question: str) -> PipelineAnswer:
         t0 = time.monotonic()
@@ -377,12 +416,44 @@ class Pipeline:
 
         if self.config.cache_only and not self.yolo:
             self._require_pass1(image_path)            # before the parser spends anything
-        with ThreadPoolExecutor(max_workers=1) as ex:  # perception beside the parser (latency only)
+        c = self.config
+        # perception and (phase54) the road check beside the parser; the parser stays on this thread (the
+        # API's progress events follow the answer's own thread)
+        ex = ThreadPoolExecutor(max_workers=2)
+        try:
             seen = ex.submit(self._perceive, image_path)
+            kind = ex.submit(self._scope, image_path) if c.scope_check and c.scope_always else None
             pr = self.parser.parse(question)
+            sc = kind.result() if kind is not None else None
+            # phase54 early returns (owner, 2026-12-04): a photo that isn't a road, and a driving question
+            # on a sign chart, get their fixed reply as soon as the parse and the road check are done (about
+            # 2 s), without waiting for the scene read (about 14 s on a road photo, about 60 s on a chart).
+            # That call was already sent, so it finishes in the background and is paid
+            # (logs/api_calls.jsonl), but its cost isn't in this answer's cost_usd.
+            early = None
+            if sc is not None and sc.kind == "other":
+                early = (scope_check.not_road_text(sc.place), "not_road_image")
+            elif (sc is not None and sc.kind == "sign_chart" and pr.status == "ok"
+                  and driving_question(pr.query)):
+                early = (scope_check.CHART_TEXT, "sign_chart_image")
+                trace["parser"] = {"status": pr.status, "attempts": pr.attempts, "errors": pr.errors,
+                                   "cost_usd": pr.cost_usd,
+                                   "program": pr.query.model_dump(mode="json", by_alias=True, exclude_none=True)}
+            if early is not None:
+                trace["scope"] = self._scope_trace(sc)
+                trace["unfinished"] = ["perception"] if not seen.done() else []
+                self._background = ex
+                return PipelineAnswer(text=early[0], verdict=None, answered_by="scope_check", basis=[early[1]],
+                                      citations=[], proof=None, trace=trace, cost_usd=sc.cost_usd + pr.cost_usd,
+                                      seconds=time.monotonic() - t0)
             res, trace["perception"] = seen.result()
+        finally:
+            ex.shutdown(wait=False)
         cost += res.cost_usd
         scene = res.scene if res.ok else None
+        if sc is not None:                              # phase54: every photo
+            cost += sc.cost_usd
+            trace["scope"] = self._scope_trace(sc)
 
         parse_status, program, engine_answer, engine_error = None, None, None, None
         if scene is None:
@@ -397,7 +468,7 @@ class Pipeline:
             if pr.query is not None:
                 program = pr.query.model_dump(mode="json", by_alias=True, exclude_none=True)
                 trace["parser"]["program"] = program
-            if self.config.scope_check and not Engine.has_traffic_control(scene):
+            if self.config.scope_check and not self.config.scope_always and not Engine.has_traffic_control(scene):
                 sc = scope_check.check(res.image if res.image is not None else prepare_file(image_path),
                                        model=self._vision_client.model if self._vision_client is not None
                                        else self._vision_model,
@@ -415,7 +486,11 @@ class Pipeline:
                                           seconds=time.monotonic() - t0)
             if pr.status == "ok":
                 try:
-                    engine_answer = prune_unasked(self.engine.answer(scene, pr.query), question)  # 4.8c B2
+                    # phase54: on a photo the road check calls a sign chart, the engine's >N-signs
+                    # backstop is skipped (driving questions already got the chart reply)
+                    chart = sc is not None and sc.kind == "sign_chart"
+                    engine_answer = prune_unasked(self.engine.answer(scene, pr.query, chart_guard=not chart),
+                                                  question)  # 4.8c B2
                 except EngineError as e:
                     engine_error = str(e)
                 trace["engine"] = {"verdict": engine_answer.verdict.value if engine_answer else None,

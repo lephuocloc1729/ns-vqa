@@ -223,3 +223,31 @@ System A is the reference, with its existing train_dev figure (69.0%) and its pr
 
 - A YOLO-only row (no reader): it can't read numbers or plates, so the thesis covers it in one sentence.
 - Claude's scenes with the 27B parser, which would split System A's lead into perception and parsing. It can be added later at no Claude cost, from the cached scenes, if the committee asks.
+
+## 6. phase54: the road check on every photo, with sign charts (approved, 2026-12-04)
+
+Status: **approved by the owner (2026-12-04: "Approve, build it").** Live server only (owner, 2026-12-04: "this road check only for the live server, not on benchmark or dev set"). It changes no recorded figure: System A's benchmark is `phase52`, the dev runs use their own frozen profiles, and System B's private runs (`system_b`, `system_b2`, built on `phase53`) are final.
+
+**Why.** The owner's test photos include a printed chart of the prohibitory signs: about 50 signs on a poster, not a road. Under `phase53` the road check runs only when perception finds nothing, so a chart is answered as a road photo. The engine's `sign_charts` switch (more than 20 signs → closed-world yes/no become unknown) has two gaps: it depends on perception counting more than 20 signs, and its "unknown" goes to the RAG fallback on the live server, which may invent an answer. The dataset itself has chart photos with sign questions ("Biển nào là biển cấm đỗ xe?"), so a chart must not be refused outright.
+
+### What changes (profile `phase54` = `phase53` + `scope_always`, road check prompt `prompts/scope/v2/`, then v3 after the first survey)
+
+1. **The road check runs on every photo,** in parallel with the parser, not only when the scene is empty. Cached per image like v1 (scene cache region record: image hash, model, effort, prompt version), so follow-up questions on the same photo cost nothing. System A: about $0.001 per new photo (Haiku).
+2. **Three outcomes** (`scene_kind`): `road`, `sign_chart` (a poster, textbook page, table or sheet of signs, not mounted by a road), or `other` (indoor rooms, people, animals, food, documents, screenshots, nature with no road; from v4, owner 2026-12-04: "this app is only for road photos", also car parks, petrol stations, car showrooms and vehicles off the road, while a road photo with one of them beside the road stays `road`; from v5, drawn road scenes such as driving-test "sa hình" pictures, and maps). As in v1, **when unsure, `road`**, and a failed call is `road`, so a real road photo is never refused because of a doubtful check.
+3. **What each outcome does:**
+   - `road`: as `phase53` (with an empty scene, the fixed "no signs" text as now).
+   - `other`: the existing fixed reply for every question (`answered_by: scope_check`, `basis: ["not_road_image"]`), returned as soon as the parse and the road check are done, without waiting for the scene read (owner, 2026-12-04).
+   - `sign_chart`, by the parsed intent:
+     - **sign questions are answered by the rules from the chart, as now:** `meaning`, `is_sign`, `present`, `count`, `count_is`, `guide`, `guide_claim`, `explain`, `choose`;
+     - **questions that don't depend on the photo are answered as now:** `rule_permitted`, `duties`, `signal_meaning`, `marking_meaning`, `officer_signal`, `officer_permits`, `precedence`, `precedence_is`, `right_of_way`, `must_yield`, `vehicle_class`, `vehicle_class_is`;
+     - **driving questions get one fixed reply,** with no rules verdict, no RAG and no writer: `permitted`, `forbidden`, `speed_ok`, `speed_limit`, `speed_limit_is`, `lanes_for`, `lanes_where`, `lane_vehicles`, `lanes_only`, `lane_reserved_is`, `ban_times`, `which_vehicles`, `required`, `exists_violation`, `violation_kind`, `applies_to`, `sign_applies`, and any question with such a part (`all_of`, `any_of`, `verify`, `multi`, `choose`: `pipeline.driving_question` looks at every part). Text: "Ảnh này là bảng tổng hợp biển báo, không phải cảnh đường thực tế, nên không thể kết luận xe có được đi, dừng hay đỗ ở đây hay không. Bạn có thể hỏi biển nào có ý nghĩa gì." `answered_by: scope_check`, `basis: ["sign_chart_image"]`, returned as soon as the parse and the road check are done, without waiting for the chart's scene read (owner, 2026-12-04);
+     - out-of-scope questions go to the fallback as now.
+4. **Not changed:** the engine's `sign_charts` switch stays as a backstop on photos called `road`; on photos called `sign_chart` it is skipped for that call (`Engine.answer(chart_guard=False)`, owner 2026-12-04, after the non-road check left a chart's sign question undecided); the scene prompt, `phase52`, `phase53`, System B's profiles. `scope_always` and the v2 prompt are a new switch and version, so no freeze record changes (`LATER_SWITCHES`).
+5. **Tests:** fake clients for each outcome × an intent from each group; v1 behaviour unchanged under `phase53`; a cached outcome makes no second call; a failed call is `road`.
+
+### Before the server switches: two measurements (owner approves each cost first)
+
+1. **The dataset survey (only the road check, no questions answered; `eval/scope_survey.py`).** v2 on the 60 train_dev photos, the 45 public_dev photos and the 27 `reader_dev` train photos, 132 photos, about $0.16, behind the spend guard. Target: **0 photos called `other`**, and `sign_chart` only on real charts (each one listed; these photos may be read). This is what supports "phase54 answers dataset photos as phase52 does". Never on public_holdout question by question, the validation set or private photos.
+2. **The non-road check** (`eval/nonroad_check.py`, switched to `phase54`, folders `not_road/`, `chart/` and `road/`, three driving questions and one sign question) on the owner's photos in `~/nonroad_photos/`: about 20 non-road photos, at least one sign chart, the 7 demo road photos, and about 5 road photos with no signs (an empty road, a car park, a petrol station). Target: every `other` photo gets the fixed reply on every question; on a chart, driving questions get the chart reply and a sign question is answered; no road photo is refused. About $0.30.
+
+A prompt fix found by either measurement is a new version (v3) and both are re-run. Then the API and demo server move to `phase54` (a deploy, with the owner's go-ahead), and the results table goes in the thesis.

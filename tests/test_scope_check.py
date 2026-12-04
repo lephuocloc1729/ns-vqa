@@ -146,3 +146,160 @@ def test_phase53_is_phase52_plus_the_two_switches():
     p52, p53 = PROFILES["phase52"], PROFILES["phase53"]
     assert "scope_check" not in p52 and "no_signs_direct" not in p52
     assert p53 == {**p52, "scope_check": True, "no_signs_direct": True}
+
+
+# ---------------------------------------------------------------- phase54 (plan part 6): every photo, sign charts
+CHART = {"scene_kind": "sign_chart", "place": "bảng biển báo"}
+OTHER = {"scene_kind": "other", "place": "lớp học"}
+ROAD = {"scene_kind": "road", "place": "đường phố"}
+PRESENT = {"program": {"intent": "present", "code": "P.103a"}}
+WRITER_NO = {"verdict": "no", "answer": "Không.", "cited_signs": ["s1"], "cited_rules": []}
+WRITER_YES = {"verdict": "yes", "answer": "Có, biển s1.", "cited_signs": ["s1"], "cited_rules": []}
+P54 = {"scope_check": True, "no_signs_direct": True, "scope_always": True, "scope_version": "v6"}
+
+
+def test_phase54_is_phase53_plus_the_road_check_on_every_photo():
+    assert PROFILES["phase54"] == {**PROFILES["phase53"], "scope_always": True, "scope_version": "v6"}
+    c = pl.PipelineConfig()
+    assert c.scope_always is False and c.scope_version == "v1"
+    assert scope.prompt_id() == scope.prompt_id("v1") and scope.prompt_id("v6").startswith("scope/v6@")
+
+
+def test_the_v2_reply_has_three_kinds_and_doubt_is_a_road():
+    assert scope.read_reply_v2({"scene_kind": "sign_chart", "place": " bảng  biển báo "})[:2] == ("sign_chart",
+                                                                                               "bảng biển báo")
+    assert scope.read_reply_v2({"scene_kind": "other"})[0] == "other"
+    assert scope.read_reply_v2({"scene_kind": "poster"})[0] == "road"
+    assert scope.read_reply_v2({"road_scene": False})[0] == "road" and scope.read_reply_v2(None)[0] == "road"
+
+
+def test_driving_questions_are_found_in_every_part():
+    from vqa.schemas import AllOf, QueryProgram, Verify
+    drive = Verify(claim=Permitted(action="enter", vehicle=V("car")))
+    sign_q = Verify(claim=Present(code="P.103a"))
+    assert pl.driving_question(QueryProgram(program=drive))
+    assert not pl.driving_question(QueryProgram(program=sign_q))
+    assert pl.driving_question(QueryProgram(program=AllOf(claims=[Present(code="P.103a"),
+                                                                  Permitted(action="enter", vehicle=V("car"))])))
+    assert not pl.driving_question(QueryProgram(program=AllOf(claims=[Present(code="P.103a"), Present(code="P.102")])))
+    assert not pl.driving_question(None)
+
+
+def test_phase54_refuses_a_non_road_photo_even_when_perception_saw_signs(tmp_path, photo):
+    sdk = RoutedSDK(parser=[PROG], perception=[OTHER])
+    p, a = run(tmp_path, photo, sdk, reply=SIGN_REPLY, **P54)
+    assert sorted(sdk.roles()) == ["parser", "perception"]
+    assert sdk.created[[r for r, _ in sdk.created].index("perception")][1]["system"][0]["text"].startswith(
+        "# What kind of photo is this?")
+    assert (a.answered_by, a.verdict, a.basis) == ("scope_check", None, ["not_road_image"])
+    assert a.text == scope.not_road_text("lớp học") and a.trace["scope"]["kind"] == "other"
+
+
+def test_phase54_gives_a_charts_driving_question_the_fixed_reply(tmp_path, photo):
+    sdk = RoutedSDK(parser=[PROG], perception=[CHART])
+    p, a = run(tmp_path, photo, sdk, reply=SIGN_REPLY, **P54)
+    assert "writer" not in sdk.roles()
+    assert (a.answered_by, a.verdict, a.basis, a.text) == ("scope_check", None, ["sign_chart_image"],
+                                                           scope.CHART_TEXT)
+    assert a.trace["parser"]["program"]["program"]["intent"] == "permitted"
+    # a sign question on the same chart is answered by the rules, and the check is cached
+    sdk2 = RoutedSDK(parser=[PRESENT], writer=[WRITER_YES])
+    a2 = pl.Pipeline(p.config, sdk=sdk2).answer(photo, "Trong ảnh có biển cấm ô tô không?")
+    assert sdk2.roles() == ["parser", "writer"] and a2.trace["scope"]["cache_hit"]
+    assert (a2.answered_by, a2.verdict) == ("rules", "yes")
+
+
+def test_phase54_answers_a_road_photo_as_before(tmp_path, photo):
+    sdk = RoutedSDK(parser=[PROG], perception=[ROAD], writer=[WRITER_NO])
+    _, a = run(tmp_path, photo, sdk, reply=SIGN_REPLY, **P54)
+    assert sorted(sdk.roles()) == ["parser", "perception", "writer"]
+    assert (a.answered_by, a.verdict) == ("rules", "no") and a.trace["scope"]["kind"] == "road"
+
+
+def test_phase54_on_an_empty_road_scene_checks_once_and_gives_the_no_signs_text(tmp_path, photo):
+    sdk = RoutedSDK(parser=[PROG], perception=[ROAD])
+    _, a = run(tmp_path, photo, sdk, **P54)
+    assert sorted(sdk.roles()) == ["parser", "perception"]           # one road check, not two
+    assert (a.answered_by, a.text) == ("rules", pl.NO_SIGNS_TEXT)
+
+
+def test_phase54_a_failed_check_is_a_road(tmp_path, photo):
+    sdk = RoutedSDK(parser=[PROG], perception=["not json"], writer=[WRITER_NO])
+    _, a = run(tmp_path, photo, sdk, reply=SIGN_REPLY, **P54)
+    assert a.answered_by == "rules" and a.trace["scope"]["kind"] == "road" and a.trace["scope"]["issues"]
+
+
+# ---------------------------------------------------------------- phase54: the sign_charts backstop on a known chart
+CHART_SIGNS = json.dumps({"signs": [{"code": c, "shape": "circle", "border": "red", "background": "white",
+                                     "rank": k + 1, "side": "right", "confidence": "high", "plates": []}
+                                    for k, c in enumerate(["P.103a", "P.131a", "P.136", "P.102", "P.104", "P.106a",
+                                                           "P.107", "P.110a", "P.112", "P.117", "P.123a", "P.123b",
+                                                           "P.124a", "P.125", "P.128", "P.130", "P.131b", "P.131c",
+                                                           "P.137", "P.115", "P.118", "P.101"])],
+                          "road": {"type": "unknown"}, "vehicles": []})
+
+
+def test_the_backstop_is_skipped_only_when_asked(eng):
+    sc = scene(*[sign(f"s{k}", c) for k, c in enumerate(json.loads(CHART_SIGNS) and
+                                                          [s["code"] for s in json.loads(CHART_SIGNS)["signs"]])])
+    p = Verify(claim=Present(code="P.131a"))
+    if eng.sign_chart_n is None:
+        pytest.skip("sign_charts is off in kb/switches_48.yaml")
+    assert len(sc.signs) > eng.sign_chart_n
+    assert eng.answer(sc, p).verdict is Verdict.unknown                       # the backstop, as in phase52
+    assert eng.answer(sc, p, chart_guard=False).verdict is Verdict.yes        # a known chart
+    assert eng.answer(sc, p).verdict is Verdict.unknown                       # reset after the call
+
+
+def test_phase54_answers_a_sign_question_on_a_chart(tmp_path, photo):
+    sdk = RoutedSDK(parser=[PRESENT], perception=[CHART], writer=[WRITER_YES])
+    _, a = run(tmp_path, photo, sdk, reply=CHART_SIGNS, scene_fallback=False, scene_rerun=False, **P54)
+    assert (a.answered_by, a.verdict) == ("rules", "yes") and a.trace["scope"]["kind"] == "sign_chart"
+
+
+def test_phase54_keeps_the_backstop_when_the_check_says_road(tmp_path, photo):
+    sdk = RoutedSDK(parser=[PRESENT], perception=[ROAD])
+    _, a = run(tmp_path, photo, sdk, reply=CHART_SIGNS, scene_fallback=False, scene_rerun=False, **P54)
+    assert a.verdict == "unknown" and a.answered_by == "not_decided"
+
+
+def test_phase54_replies_to_a_non_road_photo_without_waiting_for_the_scene_read(tmp_path, photo):
+    import threading
+    gate = threading.Event()
+
+    class SlowSDK(RoutedSDK):
+        def create(self, **kw):
+            if self.role(kw) == "perception" and kw["system"][0]["text"].startswith("# Task"):
+                gate.wait(5)                           # the scene read hangs until the test releases it
+            return super().create(**kw)
+
+    sdk = SlowSDK(parser=[PROG], perception=[OTHER, EMPTY_REPLY])
+    cfg = pl.PipelineConfig(cache_dir=tmp_path / "cold", cache_only=False, max_spend=1.0, answer_fallback=False,
+                            scene_fallback=False, scene_rerun=False, **P54)
+    p = pl.Pipeline(cfg, sdk=sdk)
+    a = p.answer(photo, Q)
+    assert a.answered_by == "scope_check" and a.seconds < 4 and "perception" in a.trace["unfinished"]
+    gate.set()
+    p._background.shutdown(wait=True)
+
+
+def test_phase54_replies_to_a_charts_driving_question_without_waiting_for_the_scene_read(tmp_path, photo):
+    import threading
+    gate = threading.Event()
+
+    class SlowSDK(RoutedSDK):
+        def create(self, **kw):
+            if self.role(kw) == "perception" and kw["system"][0]["text"].startswith("# Task"):
+                gate.wait(5)
+            return super().create(**kw)
+
+    sdk = SlowSDK(parser=[PROG], perception=[CHART, CHART_SIGNS])
+    cfg = pl.PipelineConfig(cache_dir=tmp_path / "cold", cache_only=False, max_spend=1.0, answer_fallback=False,
+                            scene_fallback=False, scene_rerun=False, **P54)
+    p = pl.Pipeline(cfg, sdk=sdk)
+    a = p.answer(photo, Q)
+    assert (a.answered_by, a.basis, a.text) == ("scope_check", ["sign_chart_image"], scope.CHART_TEXT)
+    assert a.seconds < 4 and "perception" in a.trace["unfinished"]
+    assert a.trace["parser"]["program"]["program"]["intent"] == "permitted"
+    gate.set()
+    p._background.shutdown(wait=True)

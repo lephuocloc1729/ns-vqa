@@ -1,0 +1,7 @@
+# The road check v3 (2026-12-04, after the dataset survey: a lone drawn sign is a road photo, and a
+# larger reply limit). v2: (docs/plans/committee-review-3.md part 6, phase54; live server only): made on every
+# photo, with a third outcome for printed charts of signs. Cached as a region record over the whole image.
+max_tokens: 1000          # v2's 200 cut off 15 of 132 replies (Haiku's low-effort reasoning)
+effort:
+  claude-haiku-5-5: low
+user_text: "What kind of photo is this? Reply with the JSON object."
