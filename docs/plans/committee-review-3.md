@@ -236,7 +236,7 @@ Status: **approved by the owner (2026-12-04: "Approve, build it").** Live server
 2. **Three outcomes** (`scene_kind`): `road`, `sign_chart` (a poster, textbook page, table or sheet of signs, not mounted by a road), or `other` (indoor rooms, people, animals, food, documents, screenshots, nature with no road). As in v1, **when unsure, `road`**, and a failed call is `road`, so a real road photo is never refused because of a doubtful check.
 3. **What each outcome does:**
    - `road`: as `phase53` (with an empty scene, the fixed "no signs" text as now).
-   - `other`: the existing fixed reply for every question (`answered_by: scope_check`, `basis: ["not_road_image"]`).
+   - `other`: the existing fixed reply for every question (`answered_by: scope_check`, `basis: ["not_road_image"]`), returned as soon as the parse and the road check are done, without waiting for the scene read (owner, 2026-12-04).
    - `sign_chart`, by the parsed intent:
      - **sign questions are answered by the rules from the chart, as now:** `meaning`, `is_sign`, `present`, `count`, `count_is`, `guide`, `guide_claim`, `explain`, `choose`;
      - **questions that don't depend on the photo are answered as now:** `rule_permitted`, `duties`, `signal_meaning`, `marking_meaning`, `officer_signal`, `officer_permits`, `precedence`, `precedence_is`, `right_of_way`, `must_yield`, `vehicle_class`, `vehicle_class_is`;

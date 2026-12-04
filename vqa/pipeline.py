@@ -417,22 +417,34 @@ class Pipeline:
         if self.config.cache_only and not self.yolo:
             self._require_pass1(image_path)            # before the parser spends anything
         c = self.config
-        with ThreadPoolExecutor(max_workers=2) as ex:  # perception (and the road check) beside the parser
+        # perception and (phase54) the road check beside the parser; the parser stays on this thread (the
+        # API's progress events follow the answer's own thread)
+        ex = ThreadPoolExecutor(max_workers=2)
+        try:
             seen = ex.submit(self._perceive, image_path)
             kind = ex.submit(self._scope, image_path) if c.scope_check and c.scope_always else None
             pr = self.parser.parse(question)
-            res, trace["perception"] = seen.result()
             sc = kind.result() if kind is not None else None
+            if sc is not None and sc.kind == "other":
+                # phase54 early return (owner, 2026-12-04): not a road photo, so the reply goes out as soon
+                # as the parse and the road check are done (about 2 s), without waiting for the scene read
+                # (about 14 s). That call was already sent, so it finishes in the background and is paid
+                # (logs/api_calls.jsonl), but its cost isn't in this answer's cost_usd.
+                trace["scope"] = self._scope_trace(sc)
+                trace["unfinished"] = ["perception"] if not seen.done() else []
+                self._background = ex
+                return PipelineAnswer(text=scope_check.not_road_text(sc.place), verdict=None,
+                                      answered_by="scope_check", basis=["not_road_image"], citations=[],
+                                      proof=None, trace=trace, cost_usd=sc.cost_usd + pr.cost_usd,
+                                      seconds=time.monotonic() - t0)
+            res, trace["perception"] = seen.result()
+        finally:
+            ex.shutdown(wait=False)
         cost += res.cost_usd
         scene = res.scene if res.ok else None
         if sc is not None:                              # phase54: every photo
             cost += sc.cost_usd
             trace["scope"] = self._scope_trace(sc)
-            if sc.kind == "other":
-                cost += pr.cost_usd
-                return PipelineAnswer(text=scope_check.not_road_text(sc.place), verdict=None,
-                                      answered_by="scope_check", basis=["not_road_image"], citations=[],
-                                      proof=None, trace=trace, cost_usd=cost, seconds=time.monotonic() - t0)
             if sc.kind == "sign_chart" and pr.status == "ok" and driving_question(pr.query):
                 cost += pr.cost_usd
                 trace["parser"] = {"status": pr.status, "attempts": pr.attempts, "errors": pr.errors,

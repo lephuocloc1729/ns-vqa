@@ -187,8 +187,8 @@ def test_driving_questions_are_found_in_every_part():
 
 def test_phase54_refuses_a_non_road_photo_even_when_perception_saw_signs(tmp_path, photo):
     sdk = RoutedSDK(parser=[PROG], perception=[OTHER])
-    _, a = run(tmp_path, photo, sdk, reply=SIGN_REPLY, **P54)
-    assert sdk.roles() == ["parser", "perception"] or sdk.roles() == ["perception", "parser"]
+    p, a = run(tmp_path, photo, sdk, reply=SIGN_REPLY, **P54)
+    assert sorted(sdk.roles()) == ["parser", "perception"]
     assert sdk.created[[r for r, _ in sdk.created].index("perception")][1]["system"][0]["text"].startswith(
         "# What kind of photo is this?")
     assert (a.answered_by, a.verdict, a.basis) == ("scope_check", None, ["not_road_image"])
@@ -261,3 +261,23 @@ def test_phase54_keeps_the_backstop_when_the_check_says_road(tmp_path, photo):
     sdk = RoutedSDK(parser=[PRESENT], perception=[ROAD])
     _, a = run(tmp_path, photo, sdk, reply=CHART_SIGNS, scene_fallback=False, scene_rerun=False, **P54)
     assert a.verdict == "unknown" and a.answered_by == "not_decided"
+
+
+def test_phase54_replies_to_a_non_road_photo_without_waiting_for_the_scene_read(tmp_path, photo):
+    import threading
+    gate = threading.Event()
+
+    class SlowSDK(RoutedSDK):
+        def create(self, **kw):
+            if self.role(kw) == "perception" and kw["system"][0]["text"].startswith("# Task"):
+                gate.wait(5)                           # the scene read hangs until the test releases it
+            return super().create(**kw)
+
+    sdk = SlowSDK(parser=[PROG], perception=[OTHER, EMPTY_REPLY])
+    cfg = pl.PipelineConfig(cache_dir=tmp_path / "cold", cache_only=False, max_spend=1.0, answer_fallback=False,
+                            scene_fallback=False, scene_rerun=False, **P54)
+    p = pl.Pipeline(cfg, sdk=sdk)
+    a = p.answer(photo, Q)
+    assert a.answered_by == "scope_check" and a.seconds < 4 and "perception" in a.trace["unfinished"]
+    gate.set()
+    p._background.shutdown(wait=True)
