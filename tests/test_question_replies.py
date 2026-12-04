@@ -106,14 +106,31 @@ TWO_SIGNS = {"signs": [
     "road": {"type": "urban"}, "vehicles": []}
 
 
-def test_each_sign_is_named_with_what_its_plates_add():
+def test_each_sign_is_named_with_its_plates_in_plain_words():
+    """Owner, 2026-12-04: the plates folded into the sentence, times from the structured windows."""
     sc = scene(sign("s1", "P.107b", plates=plate(("06:00", "21:00"))),
-               sign("s2", "P.103a", plates=[Plate(kind=PlateKind.vehicle, text="XE HỢP ĐỒNG DƯỚI 09 CHỖ NGỒI",
-                                                  vehicles=[VehicleSpec.model_validate({"class": "passenger_car"})])]))
+               sign("s2", "P.103a", plates=[
+                   Plate(kind=PlateKind.vehicle, text="XE HỢP ĐỒNG DƯỚI 09 CHỖ NGỒI 6:00 - 21:00",
+                         vehicles=[VehicleSpec.model_validate({"class": "passenger_car"})]),
+                   Plate(kind=PlateKind.time, text="XE HỢP ĐỒNG DƯỚI 09 CHỖ NGỒI 6:00 - 21:00",
+                         time_windows=[TimeWindow(start="06:00", end="21:00")])]))
     a = ENGINE.answer(sc, Meaning(sign=Selector(only=True)))
-    text = sign_meaning_answer(a.value, sc)
-    assert text.startswith("Trong ảnh có 2 biển. Biển P.107b (Cấm xe ô tô taxi) có biển phụ «x»: áp dụng từ 6:00 đến 21:00.")
-    assert "Biển P.103a (Cấm xe ô tô) có biển phụ «XE HỢP ĐỒNG DƯỚI 09 CHỖ NGỒI»: chỉ áp dụng cho các xe ghi trên biển phụ." in text
+    assert sign_meaning_answer(a.value, sc) == (
+        "Trong ảnh có 2 biển. Biển P.107b (Cấm xe ô tô taxi) áp dụng từ 6:00 đến 21:00. "
+        "Biển P.103a (Cấm xe ô tô) áp dụng cho xe hợp đồng dưới 09 chỗ ngồi, từ 6:00 đến 21:00.")
+
+
+def test_an_exception_plate_reads_trừ():
+    sc = scene(sign("s1", "P.131a", plates=[Plate(kind=PlateKind.exception, text="TRỪ XE BUÝT",
+                                                  vehicles=[VehicleSpec.model_validate({"class": "city_bus"})])]))
+    a = ENGINE.answer(sc, Meaning(sign=Selector(only=True)))
+    assert sign_meaning_answer(a.value, sc) == "Biển P.131a (Cấm đỗ xe) trừ xe buýt."
+
+
+def test_a_plate_read_only_as_text_is_quoted_not_interpreted():
+    sc = scene(sign("s1", "P.106a", plates=[Plate(kind=PlateKind.text, text="XE HỢP ĐỒNG 6:00 - 21:00")]))
+    a = ENGINE.answer(sc, Meaning(sign=Selector(only=True)))
+    assert sign_meaning_answer(a.value, sc) == "Biển P.106a (Cấm xe ô tô tải) kèm biển phụ ghi «XE HỢP ĐỒNG 6:00 - 21:00»."
 
 
 def test_a_sign_with_a_number_and_no_plate():
@@ -130,5 +147,6 @@ def test_with_the_switch_the_pipeline_writes_the_meaning_itself(tmp_path, photo)
                                       sign_meaning_template=True), sdk=sdk)
     a = p.answer(photo, "Biển báo này là biển báo gì?")
     assert sdk.roles() == ["parser"] and a.answered_by == "rules" and a.trace["writer"]["status"].startswith("skipped")
-    assert "«XE HỢP ĐỒNG DƯỚI 09 CHỖ NGỒI»" in a.text and "từ 6:00 đến 21:00" in a.text
+    assert "Biển P.103a (Cấm xe ô tô) áp dụng cho xe hợp đồng dưới 09 chỗ ngồi." in a.text
+    assert "Biển P.107b (Cấm xe ô tô taxi) áp dụng từ 6:00 đến 21:00." in a.text
     assert pl.PipelineConfig().sign_meaning_template is False          # off unless phase54 turns it on
