@@ -15,7 +15,7 @@ Nothing here decides what is allowed.
 
 **v2 (phase54, live server only; plan part 6):** made on every photo, and it has three outcomes
 (`kind`): `road`, `sign_chart` (a printed chart or poster of signs) or `other`. A sign chart's
-questions get `CHART_TEXT` unless they don't depend on the photo (`pipeline.photo_independent`). v1 is unchanged:
+questions all get `CHART_TEXT`, which asks for the one sign to be sent on its own. v1 is unchanged:
 its `kind` is `road` or `other`.
 """
 
