@@ -274,6 +274,40 @@ def _value_text(digest: dict[str, Any]) -> str:
     return "Kết quả theo quy tắc."
 
 
+# owner, 2026-12-04: what an undecided answer still needs, by the check the rules left open
+_GENERIC_VEHICLES = {"vehicle", "motor_vehicle", "every_vehicle"}
+
+
+def _missing_facts(digest: dict[str, Any]) -> str:
+    """The facts an undecided answer is missing, in words, from `open_checks` (digest.build):
+    "giờ đi (biển P.106a có biển phụ «6h-22h»)", "ngày chẵn hay ngày lẻ", ... Empty when unknown."""
+    by_id = {s["id"]: s for s in digest.get("signs", [])}
+    parts: list[str] = []
+
+    def add(text: str) -> None:
+        if text not in parts:
+            parts.append(text)
+
+    for sid, checks in (digest.get("open_checks") or {}).items():
+        s = by_id.get(sid, {})
+        code = s.get("code", sid)
+        plates = "; ".join(f"«{' '.join(str(p).split())}»" for p in s.get("plates", []))
+        for c in checks:
+            if c == "time":
+                add(f"giờ đi (biển {code}" + (f" có biển phụ {plates}" if plates else " chỉ áp dụng theo giờ") + ")")
+            elif c == "day":
+                add(f"hôm nay là ngày chẵn hay ngày lẻ (biển {code})")
+            elif c == "lane":
+                add(f"xe đi ở làn nào (biển {code} chỉ áp dụng cho một số làn)")
+            elif c in ("vehicle", "exception"):
+                if s.get("value") is not None:
+                    add(f"khối lượng hoặc kích thước của xe so với số {s['value']:g}"
+                        f"{(' ' + s['unit']) if s.get('unit') else ''} ghi trên biển {code}")
+                else:
+                    add(f"loại xe cụ thể (biển {code} chỉ cấm một số loại xe)")
+    return "; ".join(parts)
+
+
 def template_answer(digest: dict[str, Any], question: str) -> str:
     """The deterministic answer for a digest."""
     verdict = digest["verdict"]
@@ -291,6 +325,8 @@ def template_answer(digest: dict[str, Any], question: str) -> str:
         unread = [s for s in digest.get("signs", []) if not s.get("readable", True)]
         if unread or digest.get("uncertain_signs"):
             return "Chưa xác định được, vì có biển chưa đọc được." + _basis(digest)
+        if missing := _missing_facts(digest):
+            return "Chưa xác định được: câu trả lời còn tùy " + missing + "." + _basis(digest)
         return "Chưa xác định được: câu trả lời còn tùy điều kiện không thấy trong ảnh." + _basis(digest)
     return _value_text(digest) + _basis(digest)
 

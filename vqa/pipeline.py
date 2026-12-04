@@ -79,6 +79,15 @@ _NO_ANSWER = {"perception_failed": "the scene could not be read",
               "program_cannot_run": "the question could not be checked on this scene"}
 
 
+# owner, 2026-12-04: with the fallback off (the live server), a question the rules can't express, or
+# couldn't parse, gets a reply that says so, not "it depends on conditions not seen in the photo"
+OUT_OF_SCOPE_TEXT = ("Câu hỏi này nằm ngoài phạm vi SignCite: hệ thống trả lời câu hỏi về biển báo, làn đường, "
+                     "tốc độ và quy tắc giao thông trong ảnh, theo QCVN 41:2024/BGTVT và Luật 36/2024/QH15. "
+                     "Hệ thống chưa trả lời về mức xử phạt hay các câu hỏi không liên quan đến giao thông.")
+PARSE_FAILED_TEXT = ("Hệ thống chưa hiểu câu hỏi này. Hãy hỏi lại ngắn gọn hơn, ví dụ: "
+                     "«Xe ô tô có được rẽ trái ở đây không?»")
+_NOT_DECIDED_TEXT = {"out_of_scope": OUT_OF_SCOPE_TEXT, "parse_failed": PARSE_FAILED_TEXT}
+
 NO_SIGNS_TEXT = ("Không thấy biển báo giao thông nào trong ảnh, nên không thể kết luận theo biển báo. "
                  "Hãy gửi ảnh có biển báo rõ hơn.")
 
@@ -503,8 +512,9 @@ class Pipeline:
             trace["fallback"]["status"] = "off"
             if engine_answer is None:
                 engine_answer = Answer(verdict=Verdict.unknown, note=_NO_ANSWER.get(why or "") or None)
-            digest = build_digest(engine_answer, scene, self.engine.catalog)
-            return PipelineAnswer(text=template_answer(digest, question), verdict=engine_answer.verdict.value,
+            digest = build_digest(engine_answer, scene, self.engine.catalog, with_open_checks=True)
+            text = _NOT_DECIDED_TEXT.get(why or "") or template_answer(digest, question)
+            return PipelineAnswer(text=text, verdict=engine_answer.verdict.value,
                                   answered_by="not_decided", basis=["not_decided"], citations=[],
                                   proof=engine_answer.model_dump(mode="json"), trace=trace, cost_usd=cost,
                                   seconds=time.monotonic() - t0)
