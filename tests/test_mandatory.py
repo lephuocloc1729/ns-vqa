@@ -100,3 +100,37 @@ def test_similar_rudimentary_not_covered_by_cyclo_ban(engine):
                       Permitted(action="enter", vehicle=V("similar_rudimentary")))
     assert a.verdict == Verdict.yes and a.reasons[0].detail == "vehicle_not_covered"
     assert "34" in articles(a)
+
+
+# ---------------------------------------------------------------- U-turns under R.301 (owner, 2026-12-04)
+# D.1a: R.301a-f list the only directions allowed and a U-turn isn't one ("các xe chỉ được ..."; R.301a placed
+# after a junction: "cấm rẽ trái và quay đầu"); R.301g and R.301h allow it in so many words.
+
+def _u_turn(engine, code, cls="passenger_car", **kw):
+    from vqa.schemas import Permitted
+    from conftest import V
+    return engine.answer(scene(sign("s1", code)), Permitted(action="u_turn", vehicle=V(cls), **kw))
+
+
+def test_r301a_to_f_ban_a_u_turn_and_g_h_allow_it(engine):
+    for code in ("R.301a", "R.301b", "R.301c", "R.301d", "R.301e", "R.301f"):
+        a = _u_turn(engine, code)
+        assert a.verdict.value == "no", code
+        assert "r301_no_u_turn" in str(a.model_dump(mode="json")) and "D.1a" in {c.article_id for c in a.citations}
+    for code in ("R.301g", "R.301h"):
+        assert _u_turn(engine, code).verdict.value == "yes", code
+
+
+def test_the_r301_u_turn_ban_follows_the_signs_plates(engine):
+    from vqa.schemas import Plate, PlateKind, TimeWindow, When
+    sc = scene(sign("s1", "R.301a", plates=[Plate(kind=PlateKind.time,
+                                                   time_windows=[TimeWindow(start="06:00", end="09:00")])]))
+    from vqa.schemas import Permitted
+    from conftest import V
+    at = lambda t: engine.answer(sc, Permitted(action="u_turn", vehicle=V("passenger_car"), when=When(time=t)))
+    assert (at("07:00").verdict.value, at("20:00").verdict.value) == ("no", "yes")
+
+
+def test_turn_signs_keep_their_own_u_turn_rules(engine):
+    assert _u_turn(engine, "P.123a").verdict.value == "yes"      # B.23: "không có giá trị cấm quay đầu xe"
+    assert _u_turn(engine, "P.124a").verdict.value == "no"
