@@ -18,6 +18,7 @@ digest or in the question.
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from vqa.kb import Catalog, load_catalog
@@ -67,8 +68,12 @@ def _sign_entry(scene: SceneGraph, sid: str, catalog: Catalog) -> dict[str, Any]
     return entry
 
 
-def build(answer: Answer, scene: SceneGraph | None, catalog: Catalog | None = None) -> dict[str, Any]:
-    """The digest of one engine answer, as a JSON-ready dict."""
+_OPEN_CHECKS = re.compile(r"checks_truth\(\[([^\]]*)\],unknown\)")
+
+def build(answer: Answer, scene: SceneGraph | None, catalog: Catalog | None = None, *,
+          with_open_checks: bool = False) -> dict[str, Any]:
+    """The digest of one engine answer, as a JSON-ready dict. `with_open_checks` adds the checks each
+    sign left open, for the template's undecided reply only: the writer's digest stays as it was."""
     catalog = catalog or load_catalog()
     ids: list[str] = []
     for r in answer.reasons:
@@ -93,6 +98,19 @@ def build(answer: Answer, scene: SceneGraph | None, catalog: Catalog | None = No
                                  **({"source": f"{n.source.law_id} {n.source.article_id}"}
                                     if n.source else {})}
 
+    # owner, 2026-12-04: the checks a sign left open (truth unknown), named by the rules' own
+    # checks_truth([vehicle-true, time-unknown, ...], unknown) step, so an undecided answer can say
+    # which fact is missing (the time, the day, the vehicle's weight or kind, the lane)
+    open_checks: dict[str, list[str]] = {}
+    for r in answer.reasons:
+        if r.proof is None or r.truth != "unknown" or not r.sign_id:
+            continue
+        for n in walk(r.proof):
+            if n.goal and (m := _OPEN_CHECKS.match(n.goal)):
+                for name in (x.split("-")[0] for x in m.group(1).split(",") if x.endswith("-unknown")):
+                    if name not in open_checks.setdefault(r.sign_id, []):
+                        open_checks[r.sign_id].append(name)
+
     reasons = []
     for r in answer.reasons:
         item = {"sign_id": r.sign_id, "truth": r.truth, "detail": r.detail}
@@ -108,6 +126,8 @@ def build(answer: Answer, scene: SceneGraph | None, catalog: Catalog | None = No
         "reasons": reasons,
         "citations": [f"{c.law_id} {c.article_id}" for c in answer.citations],
     }
+    if with_open_checks and open_checks:
+        out["open_checks"] = open_checks
     if answer.uncertain_signs:
         out["uncertain_signs"] = list(answer.uncertain_signs)
     if answer.note:
