@@ -36,7 +36,7 @@ services:
       API_WORKERS: ${API_WORKERS:-1}            # server processes (each answers VQA_ANSWER_SLOTS questions at once)
       VQA_DATABASE_URL: postgresql+psycopg://vqa:${POSTGRES_PASSWORD:-vqa-local}@postgres:5432/vqa
       VQA_UPLOAD_DIR: /app/var/uploads
-      VQA_PROFILE: phase53
+      VQA_PROFILE: phase54
       VQA_ANSWER_FALLBACK: ${VQA_ANSWER_FALLBACK:-off}
       VQA_RAG_URL: ${VQA_RAG_URL:-http://rag:8100}
       VQA_SPEND_LIMIT: ${VQA_SPEND_LIMIT:-2}
