@@ -146,3 +146,84 @@ def test_phase53_is_phase52_plus_the_two_switches():
     p52, p53 = PROFILES["phase52"], PROFILES["phase53"]
     assert "scope_check" not in p52 and "no_signs_direct" not in p52
     assert p53 == {**p52, "scope_check": True, "no_signs_direct": True}
+
+
+# ---------------------------------------------------------------- phase54 (plan part 6): every photo, sign charts
+CHART = {"scene_kind": "sign_chart", "place": "bảng biển báo"}
+OTHER = {"scene_kind": "other", "place": "lớp học"}
+ROAD = {"scene_kind": "road", "place": "đường phố"}
+PRESENT = {"program": {"intent": "present", "code": "P.103a"}}
+WRITER_NO = {"verdict": "no", "answer": "Không.", "cited_signs": ["s1"], "cited_rules": []}
+WRITER_YES = {"verdict": "yes", "answer": "Có, biển s1.", "cited_signs": ["s1"], "cited_rules": []}
+P54 = {"scope_check": True, "no_signs_direct": True, "scope_always": True, "scope_version": "v2"}
+
+
+def test_phase54_is_phase53_plus_the_road_check_on_every_photo():
+    assert PROFILES["phase54"] == {**PROFILES["phase53"], "scope_always": True, "scope_version": "v2"}
+    c = pl.PipelineConfig()
+    assert c.scope_always is False and c.scope_version == "v1"
+    assert scope.prompt_id() == scope.prompt_id("v1") and scope.prompt_id("v2").startswith("scope/v2@")
+
+
+def test_the_v2_reply_has_three_kinds_and_doubt_is_a_road():
+    assert scope.read_reply_v2({"scene_kind": "sign_chart", "place": " bảng  biển báo "})[:2] == ("sign_chart",
+                                                                                               "bảng biển báo")
+    assert scope.read_reply_v2({"scene_kind": "other"})[0] == "other"
+    assert scope.read_reply_v2({"scene_kind": "poster"})[0] == "road"
+    assert scope.read_reply_v2({"road_scene": False})[0] == "road" and scope.read_reply_v2(None)[0] == "road"
+
+
+def test_driving_questions_are_found_in_every_part():
+    from vqa.schemas import AllOf, QueryProgram, Verify
+    drive = Verify(claim=Permitted(action="enter", vehicle=V("car")))
+    sign_q = Verify(claim=Present(code="P.103a"))
+    assert pl.driving_question(QueryProgram(program=drive))
+    assert not pl.driving_question(QueryProgram(program=sign_q))
+    assert pl.driving_question(QueryProgram(program=AllOf(claims=[Present(code="P.103a"),
+                                                                  Permitted(action="enter", vehicle=V("car"))])))
+    assert not pl.driving_question(QueryProgram(program=AllOf(claims=[Present(code="P.103a"), Present(code="P.102")])))
+    assert not pl.driving_question(None)
+
+
+def test_phase54_refuses_a_non_road_photo_even_when_perception_saw_signs(tmp_path, photo):
+    sdk = RoutedSDK(parser=[PROG], perception=[OTHER])
+    _, a = run(tmp_path, photo, sdk, reply=SIGN_REPLY, **P54)
+    assert sdk.roles() == ["parser", "perception"] or sdk.roles() == ["perception", "parser"]
+    assert sdk.created[[r for r, _ in sdk.created].index("perception")][1]["system"][0]["text"].startswith(
+        "# What kind of photo is this?")
+    assert (a.answered_by, a.verdict, a.basis) == ("scope_check", None, ["not_road_image"])
+    assert a.text == scope.not_road_text("lớp học") and a.trace["scope"]["kind"] == "other"
+
+
+def test_phase54_gives_a_charts_driving_question_the_fixed_reply(tmp_path, photo):
+    sdk = RoutedSDK(parser=[PROG], perception=[CHART])
+    p, a = run(tmp_path, photo, sdk, reply=SIGN_REPLY, **P54)
+    assert "writer" not in sdk.roles()
+    assert (a.answered_by, a.verdict, a.basis, a.text) == ("scope_check", None, ["sign_chart_image"],
+                                                           scope.CHART_TEXT)
+    assert a.trace["parser"]["program"]["program"]["intent"] == "permitted"
+    # a sign question on the same chart is answered by the rules, and the check is cached
+    sdk2 = RoutedSDK(parser=[PRESENT], writer=[WRITER_YES])
+    a2 = pl.Pipeline(p.config, sdk=sdk2).answer(photo, "Trong ảnh có biển cấm ô tô không?")
+    assert sdk2.roles() == ["parser", "writer"] and a2.trace["scope"]["cache_hit"]
+    assert (a2.answered_by, a2.verdict) == ("rules", "yes")
+
+
+def test_phase54_answers_a_road_photo_as_before(tmp_path, photo):
+    sdk = RoutedSDK(parser=[PROG], perception=[ROAD], writer=[WRITER_NO])
+    _, a = run(tmp_path, photo, sdk, reply=SIGN_REPLY, **P54)
+    assert sorted(sdk.roles()) == ["parser", "perception", "writer"]
+    assert (a.answered_by, a.verdict) == ("rules", "no") and a.trace["scope"]["kind"] == "road"
+
+
+def test_phase54_on_an_empty_road_scene_checks_once_and_gives_the_no_signs_text(tmp_path, photo):
+    sdk = RoutedSDK(parser=[PROG], perception=[ROAD])
+    _, a = run(tmp_path, photo, sdk, **P54)
+    assert sorted(sdk.roles()) == ["parser", "perception"]           # one road check, not two
+    assert (a.answered_by, a.text) == ("rules", pl.NO_SIGNS_TEXT)
+
+
+def test_phase54_a_failed_check_is_a_road(tmp_path, photo):
+    sdk = RoutedSDK(parser=[PROG], perception=["not json"], writer=[WRITER_NO])
+    _, a = run(tmp_path, photo, sdk, reply=SIGN_REPLY, **P54)
+    assert a.answered_by == "rules" and a.trace["scope"]["kind"] == "road" and a.trace["scope"]["issues"]

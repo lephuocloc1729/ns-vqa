@@ -1,12 +1,16 @@
 """The non-road photo check (committee Review 3, part 1 of docs/plans/committee-review-3.md).
 
-System A (profile `phase53`) on the owner's own photos, none from the dataset, in two folders:
+System A (profile `phase54`, plan part 6) on the owner's own photos, none from the dataset, in up to
+three folders:
 
     <dir>/not_road/   classrooms, offices, food, animals, screenshots ...
+    <dir>/chart/      printed charts, posters or textbook pages of traffic signs
     <dir>/road/       ordinary road photos: with signs, without signs, a car park, a petrol station ...
 
-Every photo gets the same few questions. The target (plan part 1): every non-road photo gets the
-fixed scope reply (`answered_by: scope_check`), never a verdict, and no road photo is refused.
+Every photo gets the same questions: three driving questions and one sign question. The targets:
+- not_road: every question gets the fixed "not a road" reply (`basis: not_road_image`), never a verdict;
+- chart: the driving questions get the chart reply (`basis: sign_chart_image`), the sign question doesn't;
+- road: no question gets either reply.
 
     .venv/bin/python eval/nonroad_check.py estimate --dir ~/nonroad_photos
     .venv/bin/python eval/nonroad_check.py run --dir ~/nonroad_photos --max-spend 0.5
@@ -37,13 +41,15 @@ from eval import freeze  # noqa: E402
 from eval.compare_perception import StoredParser  # noqa: E402
 
 OUT = ROOT / "eval" / "runs" / "nonroad"
-PROFILE = "phase53"
+PROFILE = "phase54"
 QUESTIONS = [
     "xe ô tô có thể chạy vào được không?",          # the owner's failing case (2026-12-01)
     "Xe ô tô có được đi thẳng không?",
     "Tốc độ tối đa cho phép trên đoạn đường này là bao nhiêu?",
+    "Trong ảnh có biển cấm đỗ xe không?",           # a sign question: answered on a chart
 ]
-KINDS = ("not_road", "road")
+SIGN_QUESTIONS = {QUESTIONS[3]}
+KINDS = ("not_road", "chart", "road")
 SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
 # rough per-photo cost from logs/api_calls.jsonl averages (scene, tiles or crops, scope, writer) and one
 # parse per question with its prompt-cache write
@@ -58,7 +64,7 @@ def photos(folder: Path) -> list[tuple[str, Path]]:
         if d.is_dir():
             out += [(kind, p) for p in sorted(d.iterdir()) if p.suffix.lower() in SUFFIXES]
     if not out:
-        raise SystemExit(f"no photos in {folder}/not_road or {folder}/road")
+        raise SystemExit(f"no photos in {folder}/not_road, {folder}/chart or {folder}/road")
     return out
 
 
@@ -70,8 +76,15 @@ def estimate(folder: Path) -> dict[str, Any]:
     return est
 
 
-def verdict_ok(kind: str, answered_by: str) -> bool:
-    return answered_by == "scope_check" if kind == "not_road" else answered_by != "scope_check"
+def verdict_ok(kind: str, question: str, answered_by: str, basis: list[str] | None = None) -> bool:
+    basis = basis or []
+    if kind == "not_road":
+        return answered_by == "scope_check" and "not_road_image" in basis
+    if kind == "chart":
+        if question in SIGN_QUESTIONS:
+            return answered_by != "scope_check"
+        return answered_by == "scope_check" and "sign_chart_image" in basis
+    return answered_by != "scope_check"
 
 
 def run(folder: Path, max_spend: float, *, sdk=None, out_dir: Path = OUT, cache_dir: Path | None = None) -> Path:
@@ -108,7 +121,8 @@ def run(folder: Path, max_spend: float, *, sdk=None, out_dir: Path = OUT, cache_
             recs.append({"kind": kind, "photo": path.name, "question": q, "answered_by": a.answered_by,
                          "verdict": a.verdict, "text": a.text, "basis": a.basis, "scope": a.trace.get("scope"),
                          "scene": seen.get(str(path)), "cost_usd": a.cost_usd,
-                         "seconds": round(time.monotonic() - t, 1), "ok": verdict_ok(kind, a.answered_by)})
+                         "seconds": round(time.monotonic() - t, 1),
+                         "ok": verdict_ok(kind, q, a.answered_by, a.basis)})
     by_photo: dict[tuple[str, str], bool] = {}
     for r in recs:
         by_photo[(r["kind"], r["photo"])] = by_photo.get((r["kind"], r["photo"]), True) and r["ok"]

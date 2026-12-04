@@ -34,8 +34,14 @@ def test_photos_come_from_the_two_folders_and_the_estimate_counts_them(tmp_path)
 
 
 def test_the_pass_rule():
-    assert nc.verdict_ok("not_road", "scope_check") and not nc.verdict_ok("not_road", "rules")
-    assert nc.verdict_ok("road", "rules") and not nc.verdict_ok("road", "scope_check")
+    drive, sign_q = nc.QUESTIONS[0], nc.QUESTIONS[3]
+    assert nc.verdict_ok("not_road", drive, "scope_check", ["not_road_image"])
+    assert not nc.verdict_ok("not_road", drive, "rules") and not nc.verdict_ok("not_road", drive, "scope_check",
+                                                                                 ["sign_chart_image"])
+    assert nc.verdict_ok("chart", drive, "scope_check", ["sign_chart_image"]) and not nc.verdict_ok("chart", drive, "rules")
+    assert nc.verdict_ok("chart", sign_q, "rules") and not nc.verdict_ok("chart", sign_q, "scope_check",
+                                                                          ["sign_chart_image"])
+    assert nc.verdict_ok("road", drive, "rules") and not nc.verdict_ok("road", drive, "scope_check")
 
 
 def test_run_parses_each_question_once_and_flags_failures(tmp_path, monkeypatch):
@@ -54,7 +60,8 @@ def test_run_parses_each_question_once_and_flags_failures(tmp_path, monkeypatch)
         def answer(self, path, q):
             self._perceive(path)
             by = "scope_check" if path.name in ("cat.jpg", "street.jpg") else "rules"   # room.png and street fail
-            return SimpleNamespace(answered_by=by, verdict="yes" if by == "rules" else None, text="t", basis=[],
+            basis = ["not_road_image"] if by == "scope_check" else []
+            return SimpleNamespace(answered_by=by, verdict="yes" if by == "rules" else None, text="t", basis=basis,
                                    trace={}, cost_usd=0.001)
 
     monkeypatch.setattr("vqa.pipeline.Pipeline", StubPipeline)
@@ -63,5 +70,6 @@ def test_run_parses_each_question_once_and_flags_failures(tmp_path, monkeypatch)
     s = head["summary"]
     assert parses == nc.QUESTIONS                         # once each, not once per photo
     assert s["not_road"] == {"photos": 2, "all_questions_ok": 1} and s["road"] == {"photos": 1, "all_questions_ok": 0}
+    assert s["chart"] == {"photos": 0, "all_questions_ok": 0}
     assert s["verdict_on_a_non_road_photo"] == len(nc.QUESTIONS)
     assert {x["photo"] for x in s["failures"]} == {"room.png", "street.jpg"}
