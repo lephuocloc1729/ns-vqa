@@ -227,3 +227,37 @@ def test_phase54_a_failed_check_is_a_road(tmp_path, photo):
     sdk = RoutedSDK(parser=[PROG], perception=["not json"], writer=[WRITER_NO])
     _, a = run(tmp_path, photo, sdk, reply=SIGN_REPLY, **P54)
     assert a.answered_by == "rules" and a.trace["scope"]["kind"] == "road" and a.trace["scope"]["issues"]
+
+
+# ---------------------------------------------------------------- phase54: the sign_charts backstop on a known chart
+CHART_SIGNS = json.dumps({"signs": [{"code": c, "shape": "circle", "border": "red", "background": "white",
+                                     "rank": k + 1, "side": "right", "confidence": "high", "plates": []}
+                                    for k, c in enumerate(["P.103a", "P.131a", "P.136", "P.102", "P.104", "P.106a",
+                                                           "P.107", "P.110a", "P.112", "P.117", "P.123a", "P.123b",
+                                                           "P.124a", "P.125", "P.128", "P.130", "P.131b", "P.131c",
+                                                           "P.137", "P.115", "P.118", "P.101"])],
+                          "road": {"type": "unknown"}, "vehicles": []})
+
+
+def test_the_backstop_is_skipped_only_when_asked(eng):
+    sc = scene(*[sign(f"s{k}", c) for k, c in enumerate(json.loads(CHART_SIGNS) and
+                                                          [s["code"] for s in json.loads(CHART_SIGNS)["signs"]])])
+    p = Verify(claim=Present(code="P.131a"))
+    if eng.sign_chart_n is None:
+        pytest.skip("sign_charts is off in kb/switches_48.yaml")
+    assert len(sc.signs) > eng.sign_chart_n
+    assert eng.answer(sc, p).verdict is Verdict.unknown                       # the backstop, as in phase52
+    assert eng.answer(sc, p, chart_guard=False).verdict is Verdict.yes        # a known chart
+    assert eng.answer(sc, p).verdict is Verdict.unknown                       # reset after the call
+
+
+def test_phase54_answers_a_sign_question_on_a_chart(tmp_path, photo):
+    sdk = RoutedSDK(parser=[PRESENT], perception=[CHART], writer=[WRITER_YES])
+    _, a = run(tmp_path, photo, sdk, reply=CHART_SIGNS, scene_fallback=False, scene_rerun=False, **P54)
+    assert (a.answered_by, a.verdict) == ("rules", "yes") and a.trace["scope"]["kind"] == "sign_chart"
+
+
+def test_phase54_keeps_the_backstop_when_the_check_says_road(tmp_path, photo):
+    sdk = RoutedSDK(parser=[PRESENT], perception=[ROAD])
+    _, a = run(tmp_path, photo, sdk, reply=CHART_SIGNS, scene_fallback=False, scene_rerun=False, **P54)
+    assert a.verdict == "unknown" and a.answered_by == "not_decided"

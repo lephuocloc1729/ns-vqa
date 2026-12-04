@@ -473,7 +473,11 @@ class Pipeline:
                                           seconds=time.monotonic() - t0)
             if pr.status == "ok":
                 try:
-                    engine_answer = prune_unasked(self.engine.answer(scene, pr.query), question)  # 4.8c B2
+                    # phase54: on a photo the road check calls a sign chart, the engine's >N-signs
+                    # backstop is skipped (driving questions already got the chart reply)
+                    chart = sc is not None and sc.kind == "sign_chart"
+                    engine_answer = prune_unasked(self.engine.answer(scene, pr.query, chart_guard=not chart),
+                                                  question)  # 4.8c B2
                 except EngineError as e:
                     engine_error = str(e)
                 trace["engine"] = {"verdict": engine_answer.verdict.value if engine_answer else None,

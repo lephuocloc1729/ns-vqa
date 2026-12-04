@@ -8,6 +8,7 @@ packs the results into an Answer.
 
 from __future__ import annotations
 
+import contextvars
 import datetime as dt
 import itertools
 from pathlib import Path
@@ -42,6 +43,10 @@ except ImportError as e:  # pragma: no cover - environment problem, not a code p
 
 _LOADED_CATALOG: str | None = None  # janus has one Prolog per process
 
+
+
+# phase54: set by Engine.answer(chart_guard=False) for one call (per thread / context)
+_NO_CHART_GUARD: contextvars.ContextVar[bool] = contextvars.ContextVar("no_chart_guard", default=False)
 
 class EngineError(RuntimeError):
     pass
@@ -401,7 +406,17 @@ class Engine:
         return readable, unread
 
     # ------------------------------------------------------------------ entry point
-    def answer(self, scene: SceneGraph, query: QueryProgram | Program) -> Answer:
+    def answer(self, scene: SceneGraph, query: QueryProgram | Program, *, chart_guard: bool = True) -> Answer:
+        """`chart_guard=False` (phase54, plan part 6): the photo is known to be a sign chart, so the
+        `sign_charts` backstop (more than N signs -> a one-sign yes/no is unknown) is skipped and the
+        rules' answer stands; the pipeline has already given driving questions the chart reply."""
+        token = _NO_CHART_GUARD.set(not chart_guard)
+        try:
+            return self._answer(scene, query)
+        finally:
+            _NO_CHART_GUARD.reset(token)
+
+    def _answer(self, scene: SceneGraph, query: QueryProgram | Program) -> Answer:
         scene = self._drop_lane_row_discs(self._strip_v6(scene))
         if isinstance(query, QueryProgram) and query.out_of_scope:
             return Answer(verdict=Verdict.unknown, note="out of scope for the rules: "
@@ -615,7 +630,7 @@ class Engine:
             return Answer(verdict=Verdict.unknown, note=str(e))
         if self._look_note:                                 # phase 4.8 B6: category word set aside
             ans = ans.model_copy(update={"note": self._look_note + (f"; {ans.note}" if ans.note else "")})
-        if (self.sign_chart_n and len(scene.signs) > self.sign_chart_n
+        if (self.sign_chart_n and not _NO_CHART_GUARD.get() and len(scene.signs) > self.sign_chart_n
                 and isinstance(p, self._CHART_CLAIMS) and ans.verdict in (Verdict.yes, Verdict.no)):
             # phase 4.8c B1: a photo of a sign chart (more signs than any road scene in the train
             # evidence) is not a road: a claim one sign would decide is not answered from it
