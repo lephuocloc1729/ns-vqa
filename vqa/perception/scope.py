@@ -15,7 +15,7 @@ Nothing here decides what is allowed.
 
 **v2 (phase54, live server only; plan part 6):** made on every photo, and it has three outcomes
 (`kind`): `road`, `sign_chart` (a printed chart or poster of signs) or `other`. A sign chart's
-driving questions get `chart_text`; its sign questions are answered by the rules. v1 is unchanged:
+questions get `CHART_TEXT` unless they don't depend on the photo (`pipeline.photo_independent`). v1 is unchanged:
 its `kind` is `road` or `other`.
 """
 
@@ -43,8 +43,8 @@ NOT_ROAD_TEXT = ("Ảnh này là {place} (không phải cảnh đường giao th
                  "đường giao thông hoặc biển báo; hãy gửi ảnh khác.")
 NOT_ROAD_TEXT_NO_PLACE = ("Ảnh này không phải cảnh đường giao thông. SignCite chỉ hỗ trợ ảnh có "
                           "đường giao thông hoặc biển báo; hãy gửi ảnh khác.")
-CHART_TEXT = ("Ảnh này là bảng tổng hợp biển báo, không phải cảnh đường thực tế, nên không thể kết luận xe "
-              "có được đi, dừng hay đỗ ở đây hay không. Bạn có thể hỏi biển nào có ý nghĩa gì.")
+CHART_TEXT = ("Ảnh này là bảng tổng hợp biển báo, không phải cảnh đường thực tế. Hệ thống chưa đọc chính xác "
+              "được từng biển trên bảng; hãy cắt riêng biển bạn muốn hỏi và gửi lại.")
 
 
 @lru_cache(maxsize=4)

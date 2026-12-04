@@ -173,16 +173,15 @@ def test_the_v2_reply_has_three_kinds_and_doubt_is_a_road():
     assert scope.read_reply_v2({"road_scene": False})[0] == "road" and scope.read_reply_v2(None)[0] == "road"
 
 
-def test_driving_questions_are_found_in_every_part():
+def test_only_questions_answered_from_the_law_alone_are_photo_independent():
     from vqa.schemas import AllOf, QueryProgram, Verify
-    drive = Verify(claim=Permitted(action="enter", vehicle=V("car")))
-    sign_q = Verify(claim=Present(code="P.103a"))
-    assert pl.driving_question(QueryProgram(program=drive))
-    assert not pl.driving_question(QueryProgram(program=sign_q))
-    assert pl.driving_question(QueryProgram(program=AllOf(claims=[Present(code="P.103a"),
-                                                                  Permitted(action="enter", vehicle=V("car"))])))
-    assert not pl.driving_question(QueryProgram(program=AllOf(claims=[Present(code="P.103a"), Present(code="P.102")])))
-    assert not pl.driving_question(None)
+    law = RulePermitted(action="stop", place="tunnel", stop_reason="other")
+    assert pl.photo_independent(QueryProgram(program=law))
+    assert pl.photo_independent(QueryProgram(program=Verify(claim=law)))                 # a wrapper counts through it
+    assert not pl.photo_independent(QueryProgram(program=Verify(claim=Present(code="P.103a"))))
+    assert not pl.photo_independent(QueryProgram(program=Verify(claim=Permitted(action="enter", vehicle=V("car")))))
+    assert not pl.photo_independent(QueryProgram(program=AllOf(claims=[law, Present(code="P.102")])))
+    assert not pl.photo_independent(None)
 
 
 def test_phase54_refuses_a_non_road_photo_even_when_perception_saw_signs(tmp_path, photo):
@@ -202,11 +201,16 @@ def test_phase54_gives_a_charts_driving_question_the_fixed_reply(tmp_path, photo
     assert (a.answered_by, a.verdict, a.basis, a.text) == ("scope_check", None, ["sign_chart_image"],
                                                            scope.CHART_TEXT)
     assert a.trace["parser"]["program"]["program"]["intent"] == "permitted"
-    # a sign question on the same chart is answered by the rules, and the check is cached
-    sdk2 = RoutedSDK(parser=[PRESENT], writer=[WRITER_YES])
+    # a sign question on the same chart gets the same reply (the chart's signs can't be read reliably),
+    # and the check is cached
+    sdk2 = RoutedSDK(parser=[PRESENT])
     a2 = pl.Pipeline(p.config, sdk=sdk2).answer(photo, "Trong ảnh có biển cấm ô tô không?")
-    assert sdk2.roles() == ["parser", "writer"] and a2.trace["scope"]["cache_hit"]
-    assert (a2.answered_by, a2.verdict) == ("rules", "yes")
+    assert sdk2.roles() == ["parser"] and a2.trace["scope"]["cache_hit"]
+    assert (a2.answered_by, a2.basis, a2.text) == ("scope_check", ["sign_chart_image"], scope.CHART_TEXT)
+    # so does a question the parser can't express
+    sdk3 = RoutedSDK(parser=[{"out_of_scope": True, "missing_slots": [], "program": None}] * 2)
+    a3 = pl.Pipeline(p.config, sdk=sdk3).answer(photo, "Biển thứ 3 hàng trên cùng có ý nghĩa gì?")
+    assert (a3.answered_by, a3.basis) == ("scope_check", ["sign_chart_image"])
 
 
 def test_phase54_answers_a_road_photo_as_before(tmp_path, photo):
@@ -251,10 +255,15 @@ def test_the_backstop_is_skipped_only_when_asked(eng):
     assert eng.answer(sc, p).verdict is Verdict.unknown                       # reset after the call
 
 
-def test_phase54_answers_a_sign_question_on_a_chart(tmp_path, photo):
-    sdk = RoutedSDK(parser=[PRESENT], perception=[CHART], writer=[WRITER_YES])
+LAW = {"out_of_scope": False, "missing_slots": [],
+       "program": {"intent": "rule_permitted", "action": "stop", "place": "tunnel", "stop_reason": "other"}}
+
+
+def test_phase54_answers_a_law_question_on_a_chart(tmp_path, photo):
+    sdk = RoutedSDK(parser=[LAW], perception=[CHART],
+                    writer=[{"verdict": "no", "answer": "Không.", "cited_signs": [], "cited_rules": []}])
     _, a = run(tmp_path, photo, sdk, reply=CHART_SIGNS, scene_fallback=False, scene_rerun=False, **P54)
-    assert (a.answered_by, a.verdict) == ("rules", "yes") and a.trace["scope"]["kind"] == "sign_chart"
+    assert a.answered_by == "rules" and a.verdict == "no" and a.trace["scope"]["kind"] == "sign_chart"
 
 
 def test_phase54_keeps_the_backstop_when_the_check_says_road(tmp_path, photo):
