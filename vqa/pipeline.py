@@ -131,41 +131,9 @@ class PipelineConfig:
     yolo_backup: bool = True
     # phase54 (owner, 2026-12-04; docs/plans/committee-review-3.md part 6; live server only): the road
     # check on every photo, beside perception and the parser, with prompt `scope_version` (v2 adds the
-    # `sign_chart` outcome). On a sign chart only photo-independent questions are answered.
+    # `sign_chart` outcome). On a sign chart every question gets scope.CHART_TEXT (owner, 2026-12-04).
     scope_always: bool = False
     scope_version: str = "v1"
-
-
-# phase54 (owner, 2026-12-04, after a live test): perception can't read a dense chart of small signs
-# reliably, so on a sign chart only questions whose answer doesn't come from the photo are answered
-# (general law, signals, markings, right of way, vehicle classes); every other question gets
-# scope.CHART_TEXT, which asks for the one sign to be sent on its own.
-PHOTO_INDEPENDENT_INTENTS = frozenset({
-    "rule_permitted", "duties", "signal_meaning", "marking_meaning", "officer_signal", "officer_permits",
-    "precedence", "precedence_is", "right_of_way", "must_yield", "vehicle_class", "vehicle_class_is"})
-_WRAPPERS = frozenset({"all_of", "any_of", "verify", "multi", "choose", "explain"})
-
-
-def photo_independent(query: Any) -> bool:
-    """Whether every part of a parsed question is answered from the law alone, not from the photo
-    (wrappers such as all_of or verify count only through their parts)."""
-    found: list[str] = []
-
-    def walk(x: Any) -> None:
-        if isinstance(x, dict):
-            if isinstance(x.get("intent"), str):
-                found.append(x["intent"])
-            for v in x.values():
-                walk(v)
-        elif isinstance(x, list):
-            for v in x:
-                walk(v)
-
-    if query is None:
-        return False
-    walk(query.model_dump(mode="json", by_alias=True))
-    own = [i for i in found if i not in _WRAPPERS]
-    return bool(own) and all(i in PHOTO_INDEPENDENT_INTENTS for i in own)
 
 
 @dataclass
@@ -445,8 +413,10 @@ class Pipeline:
             early = None
             if sc is not None and sc.kind == "other":
                 early = (scope_check.not_road_text(sc.place), "not_road_image")
-            elif (sc is not None and sc.kind == "sign_chart"
-                  and not (pr.status == "ok" and photo_independent(pr.query))):
+            elif sc is not None and sc.kind == "sign_chart":
+                # owner, 2026-12-04, after two live tests: perception can't read a dense chart of small
+                # signs reliably, and even a general-law question was answered from the chart's signs,
+                # so every question on a chart asks for the one sign on its own
                 early = (scope_check.CHART_TEXT, "sign_chart_image")
                 trace["parser"] = {"status": pr.status, "attempts": pr.attempts, "errors": pr.errors,
                                    "cost_usd": pr.cost_usd}

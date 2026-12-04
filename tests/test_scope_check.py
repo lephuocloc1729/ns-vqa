@@ -173,17 +173,6 @@ def test_the_v2_reply_has_three_kinds_and_doubt_is_a_road():
     assert scope.read_reply_v2({"road_scene": False})[0] == "road" and scope.read_reply_v2(None)[0] == "road"
 
 
-def test_only_questions_answered_from_the_law_alone_are_photo_independent():
-    from vqa.schemas import AllOf, QueryProgram, Verify
-    law = RulePermitted(action="stop", place="tunnel", stop_reason="other")
-    assert pl.photo_independent(QueryProgram(program=law))
-    assert pl.photo_independent(QueryProgram(program=Verify(claim=law)))                 # a wrapper counts through it
-    assert not pl.photo_independent(QueryProgram(program=Verify(claim=Present(code="P.103a"))))
-    assert not pl.photo_independent(QueryProgram(program=Verify(claim=Permitted(action="enter", vehicle=V("car")))))
-    assert not pl.photo_independent(QueryProgram(program=AllOf(claims=[law, Present(code="P.102")])))
-    assert not pl.photo_independent(None)
-
-
 def test_phase54_refuses_a_non_road_photo_even_when_perception_saw_signs(tmp_path, photo):
     sdk = RoutedSDK(parser=[PROG], perception=[OTHER])
     p, a = run(tmp_path, photo, sdk, reply=SIGN_REPLY, **P54)
@@ -259,11 +248,12 @@ LAW = {"out_of_scope": False, "missing_slots": [],
        "program": {"intent": "rule_permitted", "action": "stop", "place": "tunnel", "stop_reason": "other"}}
 
 
-def test_phase54_answers_a_law_question_on_a_chart(tmp_path, photo):
-    sdk = RoutedSDK(parser=[LAW], perception=[CHART],
-                    writer=[{"verdict": "no", "answer": "Không.", "cited_signs": [], "cited_rules": []}])
+def test_phase54_gives_even_a_law_question_on_a_chart_the_chart_reply(tmp_path, photo):
+    """Owner, 2026-12-04: live, a general-law question on a chart was answered from the chart's signs."""
+    sdk = RoutedSDK(parser=[LAW], perception=[CHART])
     _, a = run(tmp_path, photo, sdk, reply=CHART_SIGNS, scene_fallback=False, scene_rerun=False, **P54)
-    assert a.answered_by == "rules" and a.verdict == "no" and a.trace["scope"]["kind"] == "sign_chart"
+    assert (a.answered_by, a.basis, a.text) == ("scope_check", ["sign_chart_image"], scope.CHART_TEXT)
+    assert "writer" not in sdk.roles()
 
 
 def test_phase54_keeps_the_backstop_when_the_check_says_road(tmp_path, photo):
