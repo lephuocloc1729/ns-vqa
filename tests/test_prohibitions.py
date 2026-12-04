@@ -194,3 +194,47 @@ def test_end_of_car_road_r404a_seen_with_r403a_is_unknown(engine):
     """Both visible: a still image can't show which side of R.404a we are on."""
     sc = scene(sign("s1", "R.403a"), sign("s2", "R.404a"))
     assert permitted(engine, sc, "enter", V("motorbike")).verdict == Verdict.unknown
+
+
+# ---------------------------------------------------------------- an entry ban covers going straight
+# owner, 2026-12-04: "Can cars go straight here?" under P.103a got "yes". Going straight in the sign's
+# direction enters the road it guards (QCVN 41 B.2 "đi vào theo chiều đặt biển", B.3 "đi qua"; train_202).
+
+def _proof_text(a) -> str:
+    return str(a.model_dump(mode="json"))
+
+
+def test_an_entry_ban_also_bans_going_straight_past_the_sign(engine):
+    for code, banned, allowed in (("P.103a", "passenger_car", "moped"), ("P.102", "truck", None),
+                                  ("P.104", "motorbike", "passenger_car"), ("P.106a", "truck", "passenger_car")):
+        sc = scene(sign("s1", code))
+        a = permitted(engine, sc, "go_straight", V(banned))
+        assert a.verdict == Verdict.no, code
+        assert "entry_ban_covers_straight" in _proof_text(a), code          # shown in the proof
+        if allowed:
+            assert permitted(engine, sc, "go_straight", V(allowed)).verdict == Verdict.yes, code
+
+
+def test_the_interpretation_is_not_counted_as_a_law_citation(engine):
+    a = permitted(engine, scene(sign("s1", "P.103a")), "go_straight", V("passenger_car"))
+    assert "B.3" in articles(a) and "entry_ban_covers_straight" not in articles(a)
+
+
+def test_an_entry_ban_still_leaves_turns_open(engine):
+    sc = scene(sign("s1", "P.103a"))
+    for action in ("turn_left", "turn_right"):
+        assert permitted(engine, sc, action, V("passenger_car")).verdict == Verdict.yes, action
+
+
+def test_a_sign_that_bans_going_straight_itself_is_not_counted_twice(engine):
+    a = permitted(engine, scene(sign("s1", "P.136")), "go_straight", V("passenger_car"))
+    assert a.verdict == Verdict.no and "entry_ban_covers_straight" not in _proof_text(a)
+
+
+def test_a_time_plate_on_an_entry_ban_applies_to_going_straight_too(engine):
+    from vqa.schemas import Plate, PlateKind, TimeWindow, When
+    sc = scene(sign("s1", "P.103a", plates=[Plate(kind=PlateKind.time,
+                                                  time_windows=[TimeWindow(start="06:00", end="22:00")])]))
+    night = permitted(engine, sc, "go_straight", V("passenger_car"), when=When(time="23:00"))
+    day = permitted(engine, sc, "go_straight", V("passenger_car"), when=When(time="08:00"))
+    assert (night.verdict, day.verdict) == (Verdict.yes, Verdict.no)

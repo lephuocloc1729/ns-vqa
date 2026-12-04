@@ -21,6 +21,9 @@ pytestmark = pytest.mark.skipif(not LAW.exists(), reason="local law corpus unava
 
 PREMISES = {
     "r_load_implies_gross": [(Q, "B.15", "trọng tải bản thân xe cộng với khối lượng người, hành lý và hàng hóa")],
+    # owner, 2026-12-04: an entry ban also bars going straight past the sign
+    "r_entry_ban_covers_straight": [(Q, "B.2", "đi vào theo chiều đặt biển"),
+                                    (Q, "B.3", "cấm các loại xe cơ giới kể cả xe máy 3 bánh có thùng đi qua")],
     "r_kb1_pass_side": [(Q, "D.2", "đi vòng chướng ngại vật theo hướng mũi tên")],
     "r_kb2_roundabout": [(Q, "D.3", "chạy vòng theo đảo an toàn theo hướng mũi tên"),
                           (L, "22", "phải nhường đường cho xe đi đến từ bên trái")],

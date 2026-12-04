@@ -136,4 +136,9 @@ def oracle_direction(code: str, action: str) -> str:
 @pytest.mark.parametrize("code,action", [(c, d) for c in MAN for d in DIRECTIONS])
 def test_mandatory_row_by_direction(engine, code, action):
     a = engine.answer(scene(code), Permitted(action=action, vehicle=Vehicle(**{"class": "motor_vehicle"})))
+    if action == "go_straight" and any(x.value == "enter" for pr in CAT.get(code).effect.prohibits for x in pr.actions):
+        # owner, 2026-12-04: an entry ban (e.g. R.403a's road for cars) also bans going straight past it
+        enter = engine.answer(scene(code), Permitted(action="enter", vehicle=Vehicle(**{"class": "motor_vehicle"})))
+        assert a.verdict == enter.verdict, (code, a.verdict.value, enter.verdict.value)
+        return
     assert a.verdict.value == oracle_direction(code, action), (code, action, a.verdict.value, a.note)
