@@ -20,6 +20,18 @@ forbids(Action, Veh, Ctx, S, T) :-
     cite(r_prohibition),
     applies(S, Code, Specs, Veh, Ctx, T).
 
+% A sign that bars entering a road also bars going straight past it: going straight in the
+% direction the sign faces is entering the road it guards (QCVN 41 B.2 "đi vào theo chiều đặt
+% biển", B.3 "đi qua"; train_202). Owner, 2026-12-04, after a live test ("Can cars go straight
+% here?" under P.103a got "yes"). An interpretation: it shows in the proof and isn't a law citation.
+forbids(go_straight, Veh, Ctx, S, T) :-
+    scene_sign(S, Code),
+    effective_prohibits(S, Code, enter, Specs),
+    \+ effective_prohibits(S, Code, go_straight, _),
+    cite(r_prohibition),
+    cite(r_entry_ban_covers_straight),
+    applies(S, Code, Specs, Veh, Ctx, T).
+
 % A mandatory-direction sign (R.301 family) forbids the directions it does not list.
 forbids(Action, Veh, Ctx, S, T) :-
     direction_action(Action),
@@ -72,6 +84,15 @@ clears(Action, Veh, Ctx, S, Why) :-
     assess(S, Code, Specs, Veh, Ctx, Checks),
     first_false(Checks, Why).
 
+clears(go_straight, Veh, Ctx, S, Why) :-       % the entry ban above, where it doesn't apply
+    scene_sign(S, Code),
+    effective_prohibits(S, Code, enter, Specs),
+    \+ effective_prohibits(S, Code, go_straight, _),
+    cite(r_prohibition),
+    cite(r_entry_ban_covers_straight),
+    assess(S, Code, Specs, Veh, Ctx, Checks),
+    first_false(Checks, Why).
+
 clears(Action, Veh, Ctx, S, Why) :-
     direction_action(Action),
     scene_sign(S, Code),
@@ -106,6 +127,7 @@ unrelated_sign(Action, S) :-
     catalog_sign(Code, Cat, _, _),
     restricting_category(Cat),
     \+ effective_prohibits(S, Code, Action, _),
+    \+ ( Action == go_straight, effective_prohibits(S, Code, enter, _) ),
     \+ ( direction_sign(Code), direction_action(Action) ).
 
 %!  effective_prohibits(+S, +Code, ?Action, -Specs) is nondet.

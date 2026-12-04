@@ -849,6 +849,12 @@ class Engine:
                 reasons += [r for r in a.reasons if r.truth == "true"]
             elif a.verdict is Verdict.unknown and any(r.truth == "unknown" and r.sign_id for r in a.reasons):
                 conditional.append(act.value)
+        # owner, 2026-12-04: an entry ban also bans going straight past the sign; where both come from the
+        # same signs, going straight is the same violation as entering and is listed once, as entering
+        enter_ids = next((b["sign_ids"] for b in banned if b["action"] == "enter"), None)
+        banned = [b for b in banned if not (b["action"] == "go_straight" and b["sign_ids"] == enter_ids)]
+        if "enter" in conditional and "go_straight" in conditional:
+            conditional.remove("go_straight")
         value = {"vehicle": p.vehicle.cls.value, "violations": banned, "conditional_actions": conditional}
         if not banned:
             return Answer(verdict=Verdict.unknown, value=value,

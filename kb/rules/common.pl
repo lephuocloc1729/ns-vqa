@@ -33,6 +33,8 @@ rule_source(r_sign_groups,         'QCVN 41:2024/BGTVT', '11').
 % Interpretations: our readings, not law text. Their law_id is `interpretation`, so a
 % proof shows them but they never count as a law citation (vqa.reasoning.explain).
 rule_source(r_load_implies_gross,  interpretation, load_implies_gross).
+% owner, 2026-12-04: a sign that bars entering a road bars going straight past it (B.2, B.3)
+rule_source(r_entry_ban_covers_straight, interpretation, entry_ban_covers_straight).
 % phase 4.5 stage A (owner, 2026-11-17): zones, conduct places, and their interpretations.
 rule_source(r_expressway_entry,    '36/2024/QH15', '25').    % 25.3: who may not use the expressway
 rule_source(r_expressway_stop,     '36/2024/QH15', '25').    % 25.2: stop / park only where allowed
