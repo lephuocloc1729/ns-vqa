@@ -281,3 +281,25 @@ def test_phase54_replies_to_a_non_road_photo_without_waiting_for_the_scene_read(
     assert a.answered_by == "scope_check" and a.seconds < 4 and "perception" in a.trace["unfinished"]
     gate.set()
     p._background.shutdown(wait=True)
+
+
+def test_phase54_replies_to_a_charts_driving_question_without_waiting_for_the_scene_read(tmp_path, photo):
+    import threading
+    gate = threading.Event()
+
+    class SlowSDK(RoutedSDK):
+        def create(self, **kw):
+            if self.role(kw) == "perception" and kw["system"][0]["text"].startswith("# Task"):
+                gate.wait(5)
+            return super().create(**kw)
+
+    sdk = SlowSDK(parser=[PROG], perception=[CHART, CHART_SIGNS])
+    cfg = pl.PipelineConfig(cache_dir=tmp_path / "cold", cache_only=False, max_spend=1.0, answer_fallback=False,
+                            scene_fallback=False, scene_rerun=False, **P54)
+    p = pl.Pipeline(cfg, sdk=sdk)
+    a = p.answer(photo, Q)
+    assert (a.answered_by, a.basis, a.text) == ("scope_check", ["sign_chart_image"], scope.CHART_TEXT)
+    assert a.seconds < 4 and "perception" in a.trace["unfinished"]
+    assert a.trace["parser"]["program"]["program"]["intent"] == "permitted"
+    gate.set()
+    p._background.shutdown(wait=True)

@@ -425,17 +425,26 @@ class Pipeline:
             kind = ex.submit(self._scope, image_path) if c.scope_check and c.scope_always else None
             pr = self.parser.parse(question)
             sc = kind.result() if kind is not None else None
+            # phase54 early returns (owner, 2026-12-04): a photo that isn't a road, and a driving question
+            # on a sign chart, get their fixed reply as soon as the parse and the road check are done (about
+            # 2 s), without waiting for the scene read (about 14 s on a road photo, about 60 s on a chart).
+            # That call was already sent, so it finishes in the background and is paid
+            # (logs/api_calls.jsonl), but its cost isn't in this answer's cost_usd.
+            early = None
             if sc is not None and sc.kind == "other":
-                # phase54 early return (owner, 2026-12-04): not a road photo, so the reply goes out as soon
-                # as the parse and the road check are done (about 2 s), without waiting for the scene read
-                # (about 14 s). That call was already sent, so it finishes in the background and is paid
-                # (logs/api_calls.jsonl), but its cost isn't in this answer's cost_usd.
+                early = (scope_check.not_road_text(sc.place), "not_road_image")
+            elif (sc is not None and sc.kind == "sign_chart" and pr.status == "ok"
+                  and driving_question(pr.query)):
+                early = (scope_check.CHART_TEXT, "sign_chart_image")
+                trace["parser"] = {"status": pr.status, "attempts": pr.attempts, "errors": pr.errors,
+                                   "cost_usd": pr.cost_usd,
+                                   "program": pr.query.model_dump(mode="json", by_alias=True, exclude_none=True)}
+            if early is not None:
                 trace["scope"] = self._scope_trace(sc)
                 trace["unfinished"] = ["perception"] if not seen.done() else []
                 self._background = ex
-                return PipelineAnswer(text=scope_check.not_road_text(sc.place), verdict=None,
-                                      answered_by="scope_check", basis=["not_road_image"], citations=[],
-                                      proof=None, trace=trace, cost_usd=sc.cost_usd + pr.cost_usd,
+                return PipelineAnswer(text=early[0], verdict=None, answered_by="scope_check", basis=[early[1]],
+                                      citations=[], proof=None, trace=trace, cost_usd=sc.cost_usd + pr.cost_usd,
                                       seconds=time.monotonic() - t0)
             res, trace["perception"] = seen.result()
         finally:
@@ -445,14 +454,6 @@ class Pipeline:
         if sc is not None:                              # phase54: every photo
             cost += sc.cost_usd
             trace["scope"] = self._scope_trace(sc)
-            if sc.kind == "sign_chart" and pr.status == "ok" and driving_question(pr.query):
-                cost += pr.cost_usd
-                trace["parser"] = {"status": pr.status, "attempts": pr.attempts, "errors": pr.errors,
-                                   "cost_usd": pr.cost_usd,
-                                   "program": pr.query.model_dump(mode="json", by_alias=True, exclude_none=True)}
-                return PipelineAnswer(text=scope_check.CHART_TEXT, verdict=None, answered_by="scope_check",
-                                      basis=["sign_chart_image"], citations=[], proof=None, trace=trace,
-                                      cost_usd=cost, seconds=time.monotonic() - t0)
 
         parse_status, program, engine_answer, engine_error = None, None, None, None
         if scene is None:
