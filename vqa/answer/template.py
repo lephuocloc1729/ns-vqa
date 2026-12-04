@@ -11,6 +11,8 @@ Every template answer passes the guard by construction (tests check this).
 
 from __future__ import annotations
 
+import re
+
 from typing import Any
 
 from vqa.answer.faithfulness import is_true_false
@@ -339,37 +341,63 @@ def _missing_question(digest: dict[str, Any]) -> str:
 
 # owner, 2026-12-04: "biển gì?" answers name each sign and say what its plates add, written here from the
 # rules' answer and the scene, so no plate is left out (phase54, `sign_meaning_template`)
+# owner, 2026-12-04: the plates in plain words, folded into the sentence ("Biển P.103a (Cấm xe ô tô) áp dụng
+# cho xe hợp đồng dưới 09 chỗ ngồi, từ 6:00 đến 21:00."); the times come from the structured windows and are
+# taken out of the plate's words. A plate read only as text (or a local plate) is quoted, not interpreted.
+_PLATE_TIMES = re.compile(
+    r"\(?\s*(?:từ\s*)?\d{1,2}\s*(?:[:hHgG]|giờ)\s*\d{0,2}\s*(?:giờ)?\s*(?:-|–|đến)\s*"
+    r"\d{1,2}\s*(?:[:hHgG]|giờ)?\s*\d{0,2}\s*(?:giờ)?\s*\)?")
+
+
+def _plate_words(text: str | None) -> str:
+    words = _PLATE_TIMES.sub(" ", text or "")
+    return " ".join(words.split()).strip(" ,;:-–").lower()
+
+
 def _plate_phrase(sign: Any) -> str:
-    texts: list[str] = []
-    said: list[str] = []
+    vehicles: list[str] = []
+    excepted: list[str] = []
     windows: list[str] = []
+    quoted: list[str] = []
     days = None
     for p in list(getattr(sign, "plates", []) or []):
-        if p.text and " ".join(p.text.split()) not in texts:
-            texts.append(" ".join(p.text.split()))
         kind = getattr(p.kind, "value", p.kind)
         for w in p.time_windows:
             if (t := f"từ {_clock(w.start)} đến {_clock(w.end)}") not in windows:
                 windows.append(t)
         days = days or (p.days.value if p.days else None)
-        if kind == "vehicle" and "chỉ áp dụng cho các xe ghi trên biển phụ" not in said:
-            said.append("chỉ áp dụng cho các xe ghi trên biển phụ")
-        elif kind == "exception" and "không áp dụng cho các xe ghi trên biển phụ" not in said:
-            said.append("không áp dụng cho các xe ghi trên biển phụ")
-        elif kind == "lane" and "chỉ áp dụng cho các làn ghi trên biển phụ" not in said:
-            said.append("chỉ áp dụng cho các làn ghi trên biển phụ")
+        words = _plate_words(p.text)
+        if kind == "vehicle" and p.vehicles:
+            w = words or _vehicles([v.cls.value for v in p.vehicles])
+            if w and w not in vehicles:
+                vehicles.append(w)
+        elif kind == "exception" and p.vehicles:
+            w = words or _vehicles([v.cls.value for v in p.vehicles])
+            w = w if w.startswith("trừ") else "trừ " + w
+            if w not in excepted:
+                excepted.append(w)
+        elif kind in ("time", "vehicle", "exception"):
+            pass                                             # its times are in `windows`
+        elif p.text and (q := " ".join(p.text.split())) not in quoted:
+            quoted.append(q)                                 # text, local, lane, distance: as written
     for g in list(getattr(sign, "rules", []) or []):
         for w in g.time_windows:
             if (t := f"từ {_clock(w.start)} đến {_clock(w.end)}") not in windows:
                 windows.append(t)
+    clauses: list[str] = []
+    if vehicles:
+        clauses.append("áp dụng cho " + _join(vehicles))
+    clauses += excepted
     if windows:
-        said.append(("áp dụng " if not said else "") + " và ".join(windows))
+        clauses.append(" và ".join(windows))
     if days:
-        said.append(f"vào {DAYS_VI.get(days, days)}")
-    if not texts and not said:
-        return ""
-    head = (" có biển phụ " + ", ".join(f"«{t}»" for t in texts)) if texts else ""
-    return head + ((": " + ", ".join(said)) if said else "")
+        clauses.append(f"vào {DAYS_VI.get(days, days)}")
+    if clauses and not vehicles and not excepted:
+        clauses[0] = "áp dụng " + clauses[0]
+    text = (" " + ", ".join(clauses)) if clauses else ""
+    if quoted:
+        text += (", kèm" if clauses else " kèm") + " biển phụ ghi " + ", ".join(f"«{q}»" for q in quoted)
+    return text
 
 
 def sign_meaning_answer(value: list[dict[str, Any]], scene: Any) -> str:
