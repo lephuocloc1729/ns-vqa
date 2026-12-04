@@ -21,29 +21,46 @@ def reply(sc, program, question="Xe có được đi vào không?"):
     return d, template_answer(d, question)
 
 
-# ---------------------------------------------------------------- the missing fact, named
+# ---------------------------------------------------------------- the missing fact, asked for (owner's wording)
 
-def test_a_time_plate_asks_for_the_time():
-    sc = scene(sign("s1", "P.106a", plates=[Plate(kind=PlateKind.time, text="6h - 22h",
-                                                  time_windows=[TimeWindow(start="06:00", end="22:00")])]))
-    d, text = reply(sc, Permitted(action="enter", vehicle=V("truck")))
-    assert d["open_checks"] == {"s1": ["time"]}
-    assert text.startswith("Chưa xác định được: câu trả lời còn tùy giờ đi (biển P.106a có biển phụ «6h - 22h»).")
+def ask(sc, program, action):
+    a = ENGINE.answer(sc, program)
+    return template_answer(build(a, sc, ENGINE.catalog, with_open_checks=True, action=action), "?")
 
 
-def test_a_weight_limit_asks_for_the_weight():
-    _, text = reply(scene(sign("s1", "P.115", value=10, unit="t")), Permitted(action="enter", vehicle=V("truck")))
-    assert "so với số 10 t ghi trên biển P.115" in text
+def plate(*windows):
+    return [Plate(kind=PlateKind.time, text="x", time_windows=[TimeWindow(start=s, end=e) for s, e in windows])]
+
+
+def test_a_time_plate_says_the_hours_and_asks_when():
+    sc = scene(sign("s1", "P.131a", plates=plate(("06:00", "22:00"))))
+    assert ask(sc, Permitted(action="park", vehicle=V("passenger_car")), "park") == \
+        "Biển P.131a chỉ cấm đỗ xe từ 6:00 đến 22:00. Bạn đỗ lúc mấy giờ?"
+    sc = scene(sign("s1", "P.106a", plates=plate(("06:00", "09:00"), ("16:30", "19:30"))))
+    assert ask(sc, Permitted(action="enter", vehicle=V("truck")), "enter") == \
+        "Biển P.106a chỉ cấm đi vào từ 6:00 đến 9:00 và từ 16:30 đến 19:30. Bạn đi vào lúc mấy giờ?"
 
 
 def test_a_day_parity_sign_asks_for_the_day():
-    _, text = reply(scene(sign("s1", "P.131b")), Permitted(action="park", vehicle=V("passenger_car")))
-    assert "ngày chẵn hay ngày lẻ (biển P.131b)" in text
+    assert ask(scene(sign("s1", "P.131b")), Permitted(action="park", vehicle=V("passenger_car")), "park") == \
+        "Biển P.131b chỉ cấm đỗ xe vào ngày lẻ. Hôm nay là ngày chẵn hay ngày lẻ?"
+
+
+def test_a_limit_sign_states_the_limit_and_asks_for_the_measure():
+    assert ask(scene(sign("s1", "P.115", value=10, unit="t")), Permitted(action="enter", vehicle=V("truck")),
+               "enter").endswith("trên 10 t. Xe của bạn nặng bao nhiêu (cả xe và hàng)?")
+    assert "trên 3,5 m. Xe của bạn (kể cả hàng) cao bao nhiêu?" in ask(
+        scene(sign("s1", "P.117", value=3.5, unit="m")), Permitted(action="enter", vehicle=V("truck")), "enter")
 
 
 def test_a_vehicle_of_unknown_kind_asks_for_the_kind():
-    _, text = reply(scene(sign("s1", "P.103a")), Permitted(action="enter", vehicle=V("vehicle")))
-    assert "loại xe cụ thể (biển P.103a" in text
+    assert ask(scene(sign("s1", "P.103a")), Permitted(action="enter", vehicle=V("vehicle")), "enter") == \
+        "Biển P.103a chỉ cấm một số loại xe. Bạn đi loại xe gì?"
+
+
+def test_without_an_action_the_question_says_đi():
+    sc = scene(sign("s1", "P.131a", plates=plate(("06:00", "22:00"))))
+    assert ask(sc, Permitted(action="park", vehicle=V("passenger_car")), None).endswith("Bạn đi lúc mấy giờ?")
 
 
 def test_the_writers_digest_is_unchanged():
@@ -70,3 +87,48 @@ def test_an_unparsed_question_asks_to_rephrase(tmp_path, photo):
     sdk = RoutedSDK(parser=["prose", "prose"])
     a = pipeline_off(tmp_path, sdk, warm(tmp_path, photo)).answer(photo, "?")
     assert (a.answered_by, a.text) == ("not_decided", pl.PARSE_FAILED_TEXT)
+
+
+# ---------------------------------------------------------------- "biển gì?": each sign with its plates (phase54)
+import json  # noqa: E402
+
+from vqa.answer.template import sign_meaning_answer  # noqa: E402
+from vqa.schemas import Meaning, Selector, VehicleSpec  # noqa: E402
+
+TWO_SIGNS = {"signs": [
+    {"code": "P.107b", "shape": "circle", "border": "red", "background": "white", "rank": 1, "side": "left",
+     "confidence": "high", "plates": [{"kind": "time", "text": "6:00-21:00",
+                                       "time_windows": [{"start": "06:00", "end": "21:00"}]}]},
+    {"code": "P.103a", "shape": "circle", "border": "red", "background": "white", "rank": 2, "side": "right",
+     "confidence": "high", "plates": [{"kind": "vehicle", "text": "XE HỢP ĐỒNG DƯỚI 09 CHỖ NGỒI",
+                                       "vehicles": [{"class": "passenger_car",
+                                                     "conditions": [{"attr": "seats", "op": "lt", "value": 9}]}]}]}],
+    "road": {"type": "urban"}, "vehicles": []}
+
+
+def test_each_sign_is_named_with_what_its_plates_add():
+    sc = scene(sign("s1", "P.107b", plates=plate(("06:00", "21:00"))),
+               sign("s2", "P.103a", plates=[Plate(kind=PlateKind.vehicle, text="XE HỢP ĐỒNG DƯỚI 09 CHỖ NGỒI",
+                                                  vehicles=[VehicleSpec.model_validate({"class": "passenger_car"})])]))
+    a = ENGINE.answer(sc, Meaning(sign=Selector(only=True)))
+    text = sign_meaning_answer(a.value, sc)
+    assert text.startswith("Trong ảnh có 2 biển. Biển P.107b (Cấm xe ô tô taxi) có biển phụ «x»: áp dụng từ 6:00 đến 21:00.")
+    assert "Biển P.103a (Cấm xe ô tô) có biển phụ «XE HỢP ĐỒNG DƯỚI 09 CHỖ NGỒI»: chỉ áp dụng cho các xe ghi trên biển phụ." in text
+
+
+def test_a_sign_with_a_number_and_no_plate():
+    sc = scene(sign("s1", "P.127", value=50, unit="km/h"))
+    a = ENGINE.answer(sc, Meaning(sign=Selector(only=True)))
+    assert sign_meaning_answer(a.value, sc) == "Biển P.127 (Tốc độ tối đa cho phép), ghi 50 km/h."
+
+
+def test_with_the_switch_the_pipeline_writes_the_meaning_itself(tmp_path, photo):
+    prog = {"program": {"intent": "meaning", "sign": {"only": True}}}
+    sdk = RoutedSDK(parser=[prog])                                 # no writer reply: the writer must not be called
+    p = pl.Pipeline(pl.PipelineConfig(cache_dir=warm(tmp_path, photo, json.dumps(TWO_SIGNS, ensure_ascii=False)),
+                                      cache_only=True, max_spend=1.0, answer_fallback=False,
+                                      sign_meaning_template=True), sdk=sdk)
+    a = p.answer(photo, "Biển báo này là biển báo gì?")
+    assert sdk.roles() == ["parser"] and a.answered_by == "rules" and a.trace["writer"]["status"].startswith("skipped")
+    assert "«XE HỢP ĐỒNG DƯỚI 09 CHỖ NGỒI»" in a.text and "từ 6:00 đến 21:00" in a.text
+    assert pl.PipelineConfig().sign_meaning_template is False          # off unless phase54 turns it on

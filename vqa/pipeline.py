@@ -88,6 +88,19 @@ PARSE_FAILED_TEXT = ("Hệ thống chưa hiểu câu hỏi này. Hãy hỏi lạ
                      "«Xe ô tô có được rẽ trái ở đây không?»")
 _NOT_DECIDED_TEXT = {"out_of_scope": OUT_OF_SCOPE_TEXT, "parse_failed": PARSE_FAILED_TEXT}
 
+def _asked_action(query: Any) -> str | None:
+    """The first action a parsed question names (permitted, forbidden, ...), for the undecided reply."""
+    def walk(x: Any) -> str | None:
+        if isinstance(x, dict):
+            if isinstance(x.get("action"), str):
+                return x["action"]
+            return next((a for v in x.values() if (a := walk(v))), None)
+        if isinstance(x, list):
+            return next((a for v in x if (a := walk(v))), None)
+        return None
+    return walk(query.model_dump(mode="json")) if query is not None else None
+
+
 NO_SIGNS_TEXT = ("Không thấy biển báo giao thông nào trong ảnh, nên không thể kết luận theo biển báo. "
                  "Hãy gửi ảnh có biển báo rõ hơn.")
 
@@ -143,6 +156,9 @@ class PipelineConfig:
     # `sign_chart` outcome). On a sign chart every question gets scope.CHART_TEXT (owner, 2026-12-04).
     scope_always: bool = False
     scope_version: str = "v1"
+    # owner, 2026-12-04: a "biển gì?" answer (meaning, aspect name) is written from the rules' answer and the
+    # scene, each sign with its plates, instead of by the writer model, which left plates out
+    sign_meaning_template: bool = False
 
 
 @dataclass
@@ -512,7 +528,8 @@ class Pipeline:
             trace["fallback"]["status"] = "off"
             if engine_answer is None:
                 engine_answer = Answer(verdict=Verdict.unknown, note=_NO_ANSWER.get(why or "") or None)
-            digest = build_digest(engine_answer, scene, self.engine.catalog, with_open_checks=True)
+            digest = build_digest(engine_answer, scene, self.engine.catalog, with_open_checks=True,
+                                  action=_asked_action(pr.query))
             text = _NOT_DECIDED_TEXT.get(why or "") or template_answer(digest, question)
             return PipelineAnswer(text=text, verdict=engine_answer.verdict.value,
                                   answered_by="not_decided", basis=["not_decided"], citations=[],
@@ -533,6 +550,16 @@ class Pipeline:
         # the rules' answer (or, after a failed fallback, P3: the engine's own answer)
         if engine_answer is None:
             engine_answer = Answer(verdict=Verdict.unknown, note=_NO_ANSWER.get(why or "") or None)
+        if (self.config.sign_meaning_template and engine_answer.verdict is Verdict.value and pr.query is not None
+                and getattr(pr.query.program, "intent", None) == "meaning"
+                and getattr(pr.query.program, "aspect", "name") == "name" and isinstance(engine_answer.value, list)):
+            from vqa.answer.template import sign_meaning_answer
+            trace["writer"] = {"status": "skipped: sign meaning template"}
+            digest = build_digest(engine_answer, scene, self.engine.catalog)
+            return PipelineAnswer(text=sign_meaning_answer(engine_answer.value, scene), verdict=engine_answer.verdict.value,
+                                  answered_by="rules", basis=["rules", *engine_answer.basis],
+                                  citations=digest["citations"], proof=engine_answer.model_dump(mode="json"),
+                                  trace=trace, cost_usd=cost, seconds=time.monotonic() - t0)
         w = self.writer.write(question, engine_answer, scene)
         cost += w.cost_usd
         trace["writer"] = {"status": w.status, "attempts": w.attempts, "errors": w.errors,

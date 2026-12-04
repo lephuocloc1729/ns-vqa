@@ -218,7 +218,9 @@ def test_fallback_off_makes_no_call_for_a_non_decided_question(tmp_path, photo):
     a = pipeline_off(tmp_path, sdk, warm(tmp_path, photo)).answer(photo, "Ô tô có được đi vào không?")
     assert sdk.roles() == ["parser"]                                 # no fallback, no writer
     assert (a.answered_by, a.verdict, a.basis, a.citations) == ("not_decided", "unknown", ["not_decided"], [])
-    assert a.trace["fallback"] == {"trigger": "unknown", "status": "off"} and a.text.startswith("Chưa xác định")
+    assert a.trace["fallback"] == {"trigger": "unknown", "status": "off"}
+    # owner, 2026-12-04: the undecided reply names the missing fact and asks for it
+    assert a.text == "Biển P.103a chỉ cấm đi vào từ 6:00 đến 22:00. Bạn đi vào lúc mấy giờ?"
 
 
 def test_fallback_off_out_of_scope_gets_an_unknown_that_says_why(tmp_path, photo):
