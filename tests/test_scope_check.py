@@ -155,14 +155,14 @@ ROAD = {"scene_kind": "road", "place": "đường phố"}
 PRESENT = {"program": {"intent": "present", "code": "P.103a"}}
 WRITER_NO = {"verdict": "no", "answer": "Không.", "cited_signs": ["s1"], "cited_rules": []}
 WRITER_YES = {"verdict": "yes", "answer": "Có, biển s1.", "cited_signs": ["s1"], "cited_rules": []}
-P54 = {"scope_check": True, "no_signs_direct": True, "scope_always": True, "scope_version": "v2"}
+P54 = {"scope_check": True, "no_signs_direct": True, "scope_always": True, "scope_version": "v3"}
 
 
 def test_phase54_is_phase53_plus_the_road_check_on_every_photo():
-    assert PROFILES["phase54"] == {**PROFILES["phase53"], "scope_always": True, "scope_version": "v2"}
+    assert PROFILES["phase54"] == {**PROFILES["phase53"], "scope_always": True, "scope_version": "v3"}
     c = pl.PipelineConfig()
     assert c.scope_always is False and c.scope_version == "v1"
-    assert scope.prompt_id() == scope.prompt_id("v1") and scope.prompt_id("v2").startswith("scope/v2@")
+    assert scope.prompt_id() == scope.prompt_id("v1") and scope.prompt_id("v3").startswith("scope/v3@")
 
 
 def test_the_v2_reply_has_three_kinds_and_doubt_is_a_road():

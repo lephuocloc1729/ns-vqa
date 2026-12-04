@@ -230,7 +230,7 @@ Status: **approved by the owner (2026-12-04: "Approve, build it").** Live server
 
 **Why.** The owner's test photos include a printed chart of the prohibitory signs: about 50 signs on a poster, not a road. Under `phase53` the road check runs only when perception finds nothing, so a chart is answered as a road photo. The engine's `sign_charts` switch (more than 20 signs → closed-world yes/no become unknown) has two gaps: it depends on perception counting more than 20 signs, and its "unknown" goes to the RAG fallback on the live server, which may invent an answer. The dataset itself has chart photos with sign questions ("Biển nào là biển cấm đỗ xe?"), so a chart must not be refused outright.
 
-### What changes (profile `phase54` = `phase53` + `scope_always`, road check prompt `prompts/scope/v2/`)
+### What changes (profile `phase54` = `phase53` + `scope_always`, road check prompt `prompts/scope/v2/`, then v3 after the first survey)
 
 1. **The road check runs on every photo,** in parallel with the parser, not only when the scene is empty. Cached per image like v1 (scene cache region record: image hash, model, effort, prompt version), so follow-up questions on the same photo cost nothing. System A: about $0.001 per new photo (Haiku).
 2. **Three outcomes** (`scene_kind`): `road`, `sign_chart` (a poster, textbook page, table or sheet of signs, not mounted by a road), or `other` (indoor rooms, people, animals, food, documents, screenshots, nature with no road). As in v1, **when unsure, `road`**, and a failed call is `road`, so a real road photo is never refused because of a doubtful check.
