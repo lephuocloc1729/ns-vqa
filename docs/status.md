@@ -142,7 +142,16 @@ The committee asked for three things. The plan is `docs/plans/committee-review-3
      | 27B → Claude parser and writer | +4.6 | [−1.4, +10.5] | 21 / 11 / 114 | +5.5 / +4.8 / +3.4 |
 
      **Why the self-hosted rows barely move (counts, by code):** the 27B runs at temperature 0 on llama.cpp, and B v2's three private runs stored the same parse for all 146 questions and the same scene reply for all 142 photos the three runs share; YOLO and the reader are deterministic too. So rows 1 and 2 repeat almost exactly (row 2's run 3 differs only through its stored failed reads: 1 in run 1, 2 in runs 2 and 3). Claude's outputs do vary: System A's parses differ from run 1's on 35 (run 2) and 36 (run 3) questions, and its scenes vary, which is where rows 3 and 4's spread comes from. B v2's official 1.3-point spread came from its failed reads and the YOLO backup, not from the model's replies. **Reading it:** the three runs confirm run 1's conclusions; only YOLO → Qwen excludes 0; Claude perception is level with the 27B's (+0.9); Claude's parser and writer are ahead by 4.6 points, with an interval that still includes 0, and are clearly more accurate on what they decide.
-   - **Next:** the train_dev row 3 grading (the owner, same prompt), then the thesis section and slides; a PR for `ablation/private-runs`.
+   - **train_dev row 3 (Claude's train_dev scenes, the 27B's parses and writer; one run):** graded blind with ChatGPT by the owner (2026-12-05), 0.5 allowed as in the earlier train_dev rounds: 23 new answers; the other 46 of its 69 decided answers are word for word answers already graded. On the 87 train_dev questions:
+
+     | Row | Decided | Right on decided | Overall (95% CI) |
+     |---|---|---|---|
+     | B-YOLO | 31 | 61.3% | 21.8% (14.5–31.6) |
+     | B-Qwen | 69 | 77.5% | 61.5% (51.0–71.0) |
+     | Claude scenes + 27B | 69 | 79.0% | 62.6% (52.1–72.1) |
+
+     Paired: Qwen − YOLO +39.7 [+28.7, +50.0]; Claude scenes − Qwen +1.1 [−4.6, +6.9] (6 better, 5 worse, 76 same). The same picture as on private: YOLO perception is the big loss, and Claude's scenes are level with the 27B's when the parser and writer are the same. The train_dev and private tables use different graders and scales (ChatGPT with 0.5 on train_dev; the owner's 1-or-0 on private) and are never mixed.
+   - **Next:** the thesis section and slides for the ablation.
 
 ## Where things stand (2026-11-25)
 
