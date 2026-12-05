@@ -1,0 +1,18 @@
+{
+  "what": "ablation row yolo, run 3, on the private test (owner, 2026-12-05: plan part 7); its existence blocks a second run 3 of this row",
+  "row": "yolo",
+  "run": 3,
+  "sources": {
+    "b2": "system-b2-47736314a201",
+    "a": "e243362cb98e"
+  },
+  "run_id": "ablation-yolo-r3-d9208711c2ee",
+  "started": "2026-12-05T05:54:30+00:00",
+  "git_commit": "a5043237b84e44303351cca1f6fab880e019d585",
+  "status": "finished",
+  "frozen_record_sha256": "6f0835a4338256c0833d1ff4af12a2799fe9b7e7fb462cf68e229d93ae0e75db",
+  "replay_dir": "private_run/ablation-yolo-r3-d9208711c2ee",
+  "finished": "2026-12-05T06:02:06+00:00",
+  "report": "private_ablation_aggregate_yolo_ablation-yolo-r3-d9208711c2ee.json",
+  "spent_usd": 0.0
+}
