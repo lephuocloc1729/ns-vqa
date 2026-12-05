@@ -1,0 +1,13 @@
+{
+  "what": "ablation row claude on the private test (owner, 2026-12-05: plan part 7); its existence blocks a second run of this row",
+  "row": "claude",
+  "run_id": "ablation-claude-8ecdc453ec3e",
+  "started": "2026-12-05T03:08:44+00:00",
+  "git_commit": "e9b5deedd99561610581ee3377b2925bd328014e",
+  "status": "finished",
+  "frozen_record_sha256": "59ef977f23f0490ad662bc40f1981e42d468ca5b56ea109820d7fd08e1e02185",
+  "replay_dir": "private_run/ablation-claude-8ecdc453ec3e",
+  "finished": "2026-12-05T03:11:04+00:00",
+  "report": "private_ablation_aggregate_claude_ablation-claude-8ecdc453ec3e.json",
+  "spent_usd": 0.0
+}
