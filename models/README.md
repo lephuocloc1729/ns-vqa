@@ -5,8 +5,8 @@ manifests are. Each manifest pins its file's sha256, and the code refuses any ot
 
 ## yolo26m_vtsdb100 (`yolo26m_vtsdb100.yaml`)
 
-The sign detector of `vqa/perception/yolo.py`: YOLO26m from the earlier project LexiSignVQA,
-trained on VTSDB100 + TT100K (92 classes). Copy it in place:
+The sign detector of `vqa/perception/yolo.py`: YOLO26m from the earlier project
+(`~/UNIVERSITY/Capstone/NeuroSymbolic`), trained on VTSDB100 + TT100K (92 classes). Copy it in place:
 
 ```bash
 mkdir -p models/yolo

@@ -7,7 +7,7 @@ Goal: the self-hosted models of System B (`docs/plans/committee-review-3.md`, pa
 | Parser, writer | Qwen3.5-9B Q4_K_M | llama.cpp `llama-server` | 18080 |
 | Vision (numbers, plates, scope check) | Qwen3-VL-8B Q4_K_M, or Gemma 3 12B | `llama-server` with `--mmproj`, or Ollama | 18081 |
 
-The setup follows the LexiSignVQA runbook (`~/UNIVERSITY/Capstone/NeuroSymbolic/docs/qwen3_5_9b_q4_public_intent_test.md`): the JSON schema is sent as `response_format`, which llama.cpp turns into a grammar, and the parser retries once with the validator's errors.
+The setup follows the earlier project's runbook (`~/UNIVERSITY/Capstone/NeuroSymbolic/docs/qwen3_5_9b_q4_public_intent_test.md`): the JSON schema is sent as `response_format`, which llama.cpp turns into a grammar, and the parser retries once with the validator's errors.
 
 **Cost.** Renting the GPU costs money (about $0.5–1 an hour for an RTX 5090). Get the owner's go-ahead on the hours first. Local calls don't count against the spend guard; GPU time is the only cost.
 
@@ -57,7 +57,7 @@ curl -fsSL https://ollama.com/install.sh | sh
 OLLAMA_HOST=127.0.0.1:18081 ollama serve &
 OLLAMA_HOST=127.0.0.1:18081 ollama pull gemma3:12b
 ```
-The model id is then `gemma3:12b`. LexiSignVQA's `scripts/serve_hf_gemma_openai.py` (BF16, Hugging Face transformers) serves `gemma-3-12b-it` on port 18989, if the unquantised model is wanted.
+The model id is then `gemma3:12b`. The earlier project's `scripts/serve_hf_gemma_openai.py` (BF16, Hugging Face transformers) serves `gemma-3-12b-it` on port 18989, if the unquantised model is wanted.
 
 ## 3. Connect from the Mac
 
