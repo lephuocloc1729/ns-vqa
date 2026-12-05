@@ -360,7 +360,7 @@ The committee prefers three runs. Run 1 (above) is kept; runs 2 and 3 repeat it 
 ### Decisions before the runs (owner, 2026-12-05)
 
 - **Blind grading, both models together:** per baseline, one shuffled sheet of its 9B and 27B public answers, identical answers merged, no labels; the owner grades it (1 / 0.5 / 0) and the rule compares the two scores from that sheet. The owner also writes down each baseline's earlier 9B public score before the runs.
-- **If LowCost's rebuild check fails:** LowCost's 27B is reported on public only; no private run.
+- **If LowCost's rebuild check fails (owner, 2026-12-05: option b):** the 9B is re-run on the rebuilt private retrieval too (BF16 Transformers, as its original run, with the server stopped while it runs), so the 9B and 27B private runs use the same examples; both are graded blind together.
 - **LowCost keeps its original training examples** (the earlier natural wording) in every run, so only the model changes; a run with the latest dataset's answers would be a separate configuration and is not planned.
 - **Table 4.5 shows both rows per baseline** (9B and 27B); every result is reported, a 27B public result that fails the rule and a 27B baseline above V2 included.
 - **GPU session 1 is capped at 6 hours;** if LexiSignVQA's environment takes too long, LowCost runs alone first.
