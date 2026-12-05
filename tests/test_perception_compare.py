@@ -54,7 +54,9 @@ def test_the_two_profiles_differ_from_system_b_and_b2_by_one_switch_each():
     assert c.read_plates is False and c.yolo_backup is True        # every frozen behaviour by default
     for p in ("phase52", "system_b", "system_b2"):
         assert {"read_plates", "yolo_backup"} <= set(fz.LATER_SWITCHES[p])
-    assert "system_b_yolo" not in fz.PROFILES and "system_b_qwen" not in fz.PROFILES   # not frozen
+    # part 7 (owner, 2026-12-05): frozen for the private ablation, equal to the API profiles
+    for p in ("system_b_yolo", "system_b_qwen"):
+        assert fz.pipeline_config(p) == pl.PipelineConfig(**PROFILES[p])
 
 
 # ---------------------------------------------------------------- the crop
@@ -329,3 +331,19 @@ def test_the_reader_check_writes_each_photos_signs_and_plates(tmp_path, monkeypa
     [r] = [json.loads(x) for x in out.read_text().splitlines()]
     assert r["signs"][0]["code"] == "P.127" and r["signs"][0]["value"] == 40
     assert r["signs"][0]["plates"][0]["kind"] == "time" and r["reader"]["calls"] == 1
+
+
+def test_claude_scenes_answers_from_system_as_stored_scene_and_reads_no_photo(photo, tmp_path, monkeypatch):
+    """Part 7's train_dev row: B-Qwen's pipeline with System A's stored scene in place of perception."""
+    from vqa.schemas import SceneGraph
+
+    monkeypatch.setenv("VQA_LOCAL_MODEL", MODEL_ID)
+    img = photo
+    scene = SceneGraph.model_validate({"scene_id": "s", "signs": [{"id": "s1", "code": "P.103a"}]})
+    pipe = cp._pipeline("claude_scenes", cache_dir=tmp_path / "c")
+    assert pipe.config.vlm_first and not pipe.config.yolo_backup              # B-Qwen's pipeline
+    cp.use_stored_scenes(pipe, {img.stem: scene.model_dump(mode="json")}, None)
+    res, info = pipe._perceive(img)
+    assert res.ok and res.scene.signs[0].code == "P.103a" and info["backend"] == "stored_claude_scenes"
+    with pytest.raises(KeyError, match="no stored Claude scene"):
+        pipe._perceive(tmp_path / "other.jpg")

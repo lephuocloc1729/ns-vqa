@@ -16,6 +16,7 @@ train_dev may be read question by question; records go to the gitignored `eval/r
     .venv/bin/python eval/compare_perception.py parse
     .venv/bin/python eval/compare_perception.py run --system system_b_yolo
     .venv/bin/python eval/compare_perception.py run --system system_b_qwen
+    .venv/bin/python eval/compare_perception.py run --system claude_scenes   # plan part 7: Claude's stored scenes
     .venv/bin/python eval/compare_perception.py estimate --runs RUN_A RUN_B
     .venv/bin/python eval/compare_perception.py judge --runs RUN_A RUN_B --max-spend 1
     .venv/bin/python eval/compare_perception.py report --runs RUN_A RUN_B
@@ -54,7 +55,11 @@ from eval.report import wilson_ci  # noqa: E402
 OUT = ROOT / "eval" / "runs" / "perception"
 PROGRAMS = OUT / "programs.jsonl"
 SCENE_CACHE = ROOT / "cache" / "scenes" / "system_b_dev"
-SYSTEMS = ("system_b_yolo", "system_b_qwen")
+SYSTEMS = ("system_b_yolo", "system_b_qwen", "claude_scenes")
+# claude_scenes (plan part 7, owner 2026-12-05): B-Qwen's pipeline with System A's own train_dev scenes, as
+# stored in its v18 dev run, in place of perception: Claude's perception with the 27B's parses and writer.
+CLAUDE_SCENES = ROOT / "eval" / "runs" / "e2e" / "dev_reparse_v18_916b52fcedf2.jsonl"
+PROFILE_OF = {"system_b_yolo": "system_b_yolo", "system_b_qwen": "system_b_qwen", "claude_scenes": "system_b_qwen"}
 DECIDED = ("yes", "no", "value")
 
 
@@ -93,7 +98,8 @@ def _pipeline(system: str, *, sdk=None, cache_dir: Path | None = None):
     from app.api.profiles import PROFILES
     from vqa.pipeline import Pipeline, PipelineConfig
 
-    cfg = PipelineConfig(**{**PROFILES[system], "cache_dir": cache_dir or SCENE_CACHE, "answer_fallback": False})
+    cfg = PipelineConfig(**{**PROFILES[PROFILE_OF[system]], "cache_dir": cache_dir or SCENE_CACHE,
+                            "answer_fallback": False})
     return Pipeline(cfg, sdk=sdk or NoClaude())
 
 
@@ -179,8 +185,39 @@ def record(q: dict, a, seconds: float, scene: Any = None) -> dict[str, Any]:
             "scope": tr.get("scope"), "seconds": round(seconds, 1)}
 
 
+def stored_claude_scenes(path: Path = CLAUDE_SCENES) -> dict[str, dict]:
+    """System A's scene for each train_dev image, as its v18 dev run answered from (model outputs)."""
+    out: dict[str, dict] = {}
+    for r in _jsonl(Path(path))[1:]:
+        if r.get("scene"):
+            out.setdefault(r["image_id"], r["scene"])
+    return out
+
+
+def use_stored_scenes(pipe, scenes: dict[str, dict], image_path) -> None:
+    """Perception becomes a lookup of the stored scene; a photo with none stops the answer."""
+    import hashlib
+
+    from vqa.perception.scene import PerceptionResult
+    from vqa.schemas import SceneGraph
+
+    def lookup(path, **kw):
+        image_id = Path(path).stem
+        if image_id not in scenes:
+            raise KeyError(f"no stored Claude scene for {image_id}")
+        res = PerceptionResult(scene=SceneGraph.model_validate(scenes[image_id]),
+                               image_sha256=hashlib.sha256(Path(path).read_bytes()).hexdigest(),
+                               model="claude (stored)", effort=None, prompt_id=f"stored:{CLAUDE_SCENES.stem}")
+        return res, {"ok": True, "error": None, "cache_hit": True, "image_sha256": res.image_sha256,
+                     "prompt_id": res.prompt_id, "scene_id": res.scene.scene_id, "cost_usd": 0.0,
+                     "backend": "stored_claude_scenes"}
+
+    pipe._perceive = lookup
+
+
 def run(system: str, *, programs: Path = PROGRAMS, out_dir: Path = OUT, questions: list[dict] | None = None,
-        sdk=None, image_path=None, threads: int = 3, git=freeze.git_state, cache_dir: Path | None = None) -> Path:
+        sdk=None, image_path=None, threads: int = 3, git=freeze.git_state, cache_dir: Path | None = None,
+        claude_scenes: Path = CLAUDE_SCENES) -> Path:
     if system not in SYSTEMS:
         raise SystemExit(f"--system must be one of {SYSTEMS}")
     g = git()
@@ -194,6 +231,8 @@ def run(system: str, *, programs: Path = PROGRAMS, out_dir: Path = OUT, question
     pipe = _pipeline(system, sdk=sdk, cache_dir=cache_dir)
     pipe.parser = StoredParser(progs)
     image_path = image_path or ed.ev.image_file
+    if system == "claude_scenes":
+        use_stored_scenes(pipe, stored_claude_scenes(claude_scenes), image_path)
     scenes: dict[str, Any] = {}                 # the scene each photo was answered from, for the report
     perceive = pipe._perceive
 
@@ -346,16 +385,17 @@ def paired(a: list[dict], b: list[dict], *, draws: int = 10000, seed: int = 2026
 
 
 def report(runs: list[Path], *, out_dir: Path = OUT) -> dict[str, Any]:
-    if len(runs) != 2:
-        raise SystemExit("report takes the two runs: B-YOLO's and B-Qwen's")
     heads = {_jsonl(p)[0]["system"]: p for p in runs}
-    if set(heads) != set(SYSTEMS):
-        raise SystemExit(f"report needs one run of each of {SYSTEMS}")
+    if len(heads) != len(runs) or not {"system_b_yolo", "system_b_qwen"} <= set(heads) <= set(SYSTEMS):
+        raise SystemExit("report takes one run each of B-YOLO and B-Qwen, and optionally claude_scenes (part 7)")
     qs = {q["id"]: q for q in ed.load_questions()}
     y, q = graded(heads["system_b_yolo"], out_dir=out_dir, questions=qs), \
         graded(heads["system_b_qwen"], out_dir=out_dir, questions=qs)
     rep = {"system_b_yolo": figures(y), "system_b_qwen": figures(q),
            "qwen_minus_yolo": paired(y, q), "runs": {k: str(v) for k, v in heads.items()}}
+    if "claude_scenes" in heads:
+        c = graded(heads["claude_scenes"], out_dir=out_dir, questions=qs)
+        rep.update(claude_scenes=figures(c), claude_scenes_minus_qwen=paired(q, c))
     print(json.dumps(rep, indent=1, ensure_ascii=False))
     return rep
 
