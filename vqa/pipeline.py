@@ -159,6 +159,8 @@ class PipelineConfig:
     # owner, 2026-12-04: a "biển gì?" answer (meaning, aspect name) is written from the rules' answer and the
     # scene, each sign with its plates, instead of by the writer model, which left plates out
     sign_meaning_template: bool = False
+    # owner, 2026-12-04: a plate the rules can't use makes the answer its sign decides unknown (Engine)
+    unread_plates: bool = False
 
 
 @dataclass
@@ -196,7 +198,7 @@ class Pipeline:
                  engine: Engine | None = None, guard: SpendGuard | None = None) -> None:
         self.config = c = config or PipelineConfig()
         self.guard = guard or SpendGuard(c.max_spend)
-        self.engine = engine or Engine(reading_policy=c.reading_policy)
+        self.engine = engine or Engine(reading_policy=c.reading_policy, unread_plates=c.unread_plates)
         self.cache = SceneCache(c.cache_dir)
 
         if c.perception_backend not in ("claude", "yolo"):
