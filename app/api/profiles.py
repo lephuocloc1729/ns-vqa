@@ -39,7 +39,8 @@ PROFILES["phase53"] = {**PROFILES["phase52"], "scope_check": True, "no_signs_dir
 # road check on every photo (prompt v2: road, sign_chart or other). A sign chart's driving questions get
 # a fixed reply; its sign questions are answered by the rules.
 PROFILES["phase54"] = {**PROFILES["phase53"], "scope_always": True, "scope_version": "v6",
-                       "sign_meaning_template": True}   # owner, 2026-12-04: "biển gì?" with its plates
+                       "sign_meaning_template": True,   # owner, 2026-12-04: "biển gì?" with its plates
+                       "unread_plates": True}           # owner, 2026-12-04: an unusable plate -> unknown
 # system_b (owner, 2026-12-01; docs/plans/committee-review-3.md parts 2-4): the committee's comparison
 # system. Same rules, parser prompt, writer prompt and switches as phase53; YOLO26 perception with a
 # local vision model reading numbers, and self-hosted models for every other call (VQA_LOCAL_*).

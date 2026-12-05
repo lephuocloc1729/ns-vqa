@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextvars
 import datetime as dt
 import itertools
+import re
 from pathlib import Path
 from typing import Any
 
@@ -204,7 +205,8 @@ class Engine:
     def __init__(self, catalog: Catalog | None = None, reading_policy: str = "all",
                  v6_fields_off: tuple[str, ...] | None = None, several_signs: bool | None = None,
                  confusable_pairs: bool | None = None, sign_charts: int | bool | None = None,
-                 one_sign_g1: bool | None = None, stated_exceptions: bool | None = None) -> None:
+                 one_sign_g1: bool | None = None, stated_exceptions: bool | None = None,
+                 unread_plates: bool = False) -> None:
         if reading_policy not in READING_POLICIES:
             raise ValueError(f"reading_policy must be one of {READING_POLICIES}")
         # phase 4.7: scene v6 fields switched off (kb/v6_fields_47.yaml unless given); their facts
@@ -231,6 +233,9 @@ class Engine:
         elif sign_charts is True:
             sign_charts = int(sw.get("sign_chart_signs", 20))
         self.sign_chart_n: int | None = int(sign_charts) if sign_charts else None
+        # owner, 2026-12-04 (phase54 only): a plate the rules can't use (read only as text, or a local or
+        # vehicle plate with nothing filled in) may narrow the sign, so an answer it decides is unknown
+        self.unread_plates = bool(unread_plates)
         self.one_sign_g1 = bool(sw.get("one_sign_g1", False)) if one_sign_g1 is None else one_sign_g1
         self.stated_exceptions = (bool(sw.get("stated_exceptions", False)) if stated_exceptions is None
                                   else stated_exceptions)
@@ -496,6 +501,37 @@ class Engine:
 
     _CLOSED_WORLD = {Permitted: Verdict.yes, SpeedOk: Verdict.yes,
                      Required: Verdict.no, ExistsViolation: Verdict.no}
+    # the verdicts a sign decides against the asker: the ones an unread plate could undo
+    _DECIDED_BY_A_SIGN = {Permitted: Verdict.no, SpeedOk: Verdict.no,
+                          Required: Verdict.yes, ExistsViolation: Verdict.yes}
+    UNREAD_PLATE_NOTE = "a plate under the sign could not be read into conditions; it may narrow the sign"
+
+    # a plate's text that reads like a condition on the sign: hours or another number (weight, seats,
+    # time), a vehicle word, or "trừ" / "chỉ" ... A slogan ("NGƯỜI CÓ VĂN HÓA GIAO THÔNG ...") has none
+    # (replay, 2026-12-05: a slogan under P.101 turned a correct "no" into unknown)
+    _CONDITION_WORDS = re.compile(r"\d|\bXE\b|\bTRỪ\b|\bCHỈ\b|NGOẠI\s*TRỪ|\bÁP\s*DỤNG\b|\bGIỜ\b|\bNGÀY\b",
+                                  re.IGNORECASE)
+
+    @classmethod
+    def unread_plates_of(cls, sign) -> list:
+        """The plates of a sign the rules can't use and that read like a condition: read only as text, or a
+        local or vehicle plate with nothing filled in that the rules could read either (no vehicles,
+        actions, times, days, groups, vehicle words or excepted days in its text), whose text has hours, a
+        number, a vehicle word or "trừ" / "chỉ"."""
+        from vqa.reasoning.facts import except_days, text_vehicles
+        out = []
+        for p in sign.plates:
+            if not p.text or except_days(p.text) or not cls._CONDITION_WORDS.search(p.text):
+                continue
+            kind = p.kind.value
+            if kind == "text":
+                out.append(p)
+            elif kind == "local" and not (p.vehicles or p.actions or p.time_windows or p.days or p.rules
+                                          or text_vehicles(p.text)):
+                out.append(p)
+            elif kind in ("vehicle", "exception") and not p.vehicles:
+                out.append(p)
+        return out
 
     # Committee Review 3 (owner, 2026-12-01, docs/plans/committee-review-3.md part 1): with no
     # sign, guide board or signal in the photo, "nothing forbids it" is vacuous. These verdicts
@@ -664,6 +700,16 @@ class Engine:
                 "verdict": Verdict.unknown,
                 "uncertain_signs": sorted(set(ans.uncertain_signs) | set(unread) | set(unmodelled)),
                 "note": note})
+        against = self._DECIDED_BY_A_SIGN.get(type(p))
+        if self.unread_plates and against is not None and ans.verdict == against:
+            deciding = {r.sign_id for r in ans.reasons if r.truth == "true" and r.sign_id}
+            plated = sorted(sid for sid in deciding if self.unread_plates_of(scene.sign(sid)))
+            if plated and plated == sorted(deciding):     # every deciding sign has a plate the rules can't use
+                ans = ans.model_copy(update={
+                    "verdict": Verdict.unknown,
+                    "uncertain_signs": sorted(set(ans.uncertain_signs) | set(plated)),
+                    "basis": sorted(set(ans.basis) | {"uninterpreted_plate"}),
+                    "note": self.UNREAD_PLATE_NOTE})
         return ans
 
     def _dispatch(self, scene: SceneGraph, p: Program) -> Answer:

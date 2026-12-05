@@ -214,7 +214,8 @@ for _p in LATER_SWITCHES:
 # phase54 (owner, 2026-12-04; plan part 6): the road check on every photo, live server only. Its defaults
 # (off, prompt v1) are every record's behaviour.
 for _p in LATER_SWITCHES:
-    LATER_SWITCHES[_p] = (*LATER_SWITCHES[_p], "scope_always", "scope_version", "sign_meaning_template")
+    LATER_SWITCHES[_p] = (*LATER_SWITCHES[_p], "scope_always", "scope_version", "sign_meaning_template",
+                                          "unread_plates")
 
 
 def system_b_identity(c) -> dict[str, Any]:

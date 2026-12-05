@@ -441,6 +441,15 @@ def template_answer(digest: dict[str, Any], question: str) -> str:
         return ("Chưa chắc chắn: biển " + _join(ids)
                 + " có thể đọc theo nhiều cách, và các cách đọc cho kết quả khác nhau.")
     if verdict == "unknown":
+        if "uninterpreted_plate" in (digest.get("basis") or []):     # owner, 2026-12-04 (Engine.unread_plates)
+            ids = set(digest.get("uncertain_signs") or [])
+            parts = [f"biển {s['code']} có biển phụ ghi " + ", ".join(f"«{' '.join(str(p).split())}»"
+                                                                         for p in s.get("plates", []))
+                     for s in digest.get("signs", []) if s["id"] in ids and s.get("plates")]
+            if parts:
+                text = "; ".join(parts)
+                return (text[:1].upper() + text[1:] + " mà hệ thống chưa hiểu được, nên chưa kết luận được. "
+                        "Bạn có thể cho biết loại xe và thời điểm, hoặc đối chiếu với nội dung biển phụ.")
         unread = [s for s in digest.get("signs", []) if not s.get("readable", True)]
         if unread or digest.get("uncertain_signs"):
             return "Chưa xác định được, vì có biển chưa đọc được." + _basis(digest)

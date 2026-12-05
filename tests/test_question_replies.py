@@ -150,3 +150,49 @@ def test_with_the_switch_the_pipeline_writes_the_meaning_itself(tmp_path, photo)
     assert "Biển P.103a (Cấm xe ô tô) áp dụng cho xe hợp đồng dưới 09 chỗ ngồi." in a.text
     assert "Biển P.107b (Cấm xe ô tô taxi) áp dụng từ 6:00 đến 21:00." in a.text
     assert pl.PipelineConfig().sign_meaning_template is False          # off unless phase54 turns it on
+
+
+# ---------------------------------------------------------------- a plate the rules can't use (phase54, unread_plates)
+
+def _contract_plate(kind=PlateKind.text):
+    return scene(sign("s1", "P.103a", plates=[Plate(kind=kind, text="XE HỢP ĐỒNG DƯỚI 09 CHỖ NGỒI 6:00 - 21:00")]))
+
+
+def test_off_by_default_an_unusable_plate_is_ignored_as_before():
+    assert Engine(reading_policy="higher_confidence").unread_plates is False
+    a = ENGINE.answer(_contract_plate(), Permitted(action="enter", vehicle=V("passenger_car")))
+    assert a.verdict.value == "no"
+    assert pl.PipelineConfig().unread_plates is False
+
+
+def test_on_an_unusable_plate_makes_the_signs_no_unknown_and_the_reply_names_it():
+    e = Engine(reading_policy="higher_confidence", unread_plates=True)
+    for kind in (PlateKind.text, PlateKind.local):
+        a = e.answer(_contract_plate(kind), Permitted(action="enter", vehicle=V("passenger_car")))
+        assert a.verdict.value == "unknown" and "uninterpreted_plate" in a.basis and a.uncertain_signs == ["s1"], kind
+    sc = _contract_plate()
+    a = e.answer(sc, Permitted(action="enter", vehicle=V("passenger_car")))
+    text = template_answer(build(a, sc, e.catalog, with_open_checks=True, action="enter"), "?")
+    assert text.startswith("Biển P.103a có biển phụ ghi «XE HỢP ĐỒNG DƯỚI 09 CHỖ NGỒI 6:00 - 21:00» "
+                           "mà hệ thống chưa hiểu được, nên chưa kết luận được.")
+
+
+def test_on_plates_the_rules_can_use_still_decide():
+    e = Engine(reading_policy="higher_confidence", unread_plates=True)
+    car = Permitted(action="enter", vehicle=V("passenger_car"))
+    assert e.answer(scene(sign("s1", "P.103a")), car).verdict.value == "no"                       # no plate
+    sun = scene(sign("s1", "P.103a", plates=[Plate(kind=PlateKind.text, text="TRỪ CHỦ NHẬT")]))  # excepted days
+    assert e.answer(sun, car).verdict.value != "unknown" or "uninterpreted_plate" not in e.answer(sun, car).basis
+    taxi = scene(sign("s1", "P.103a", plates=[Plate(kind=PlateKind.local, text="CẤM TAXI")]))   # vehicle words
+    assert "uninterpreted_plate" not in e.answer(taxi, Permitted(action="enter", vehicle=V("taxi"))).basis
+    # a yes isn't touched: the plate can only narrow the sign
+    assert e.answer(_contract_plate(), Permitted(action="enter", vehicle=V("moped"))).verdict.value == "yes"
+
+
+def test_a_slogan_plate_does_not_unsettle_the_sign():
+    """Replay, 2026-12-05: a civic slogan under P.101 isn't a condition; the "no" stands."""
+    e = Engine(reading_policy="higher_confidence", unread_plates=True)
+    sc = scene(sign("s1", "P.101", plates=[Plate(kind=PlateKind.local, text="NGƯỜI CÓ VĂN HÓA GIAO THÔNG KHÔNG RẼ "
+                                                 "TRÁI ĐI NGƯỢC CHIỀU VI PHẠM LUẬT GIAO THÔNG ĐƯỜNG BỘ")]))
+    a = e.answer(sc, Permitted(action="enter", vehicle=V("passenger_car")))
+    assert a.verdict.value == "no" and "uninterpreted_plate" not in a.basis
