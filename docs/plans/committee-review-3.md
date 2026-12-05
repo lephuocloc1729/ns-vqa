@@ -337,3 +337,30 @@ The committee prefers three runs. Run 1 (above) is kept; runs 2 and 3 repeat it 
 - Row 4 ran at the frozen phase52 commit and rows 1–3 at the current one; the engine check above gives the size of that difference.
 - Rows 1–3 run on phase53's base (the road check on an empty scene, with the 27B) and row 4 on phase52; this matters only on photos with no sign, board or signal.
 - Results go in `docs/status.md`, then the thesis section and slides. This is the last experiment before the defense.
+
+## 8. The baselines with the same model as the self-hosted rows (approved, 2026-12-05)
+
+**Why (owner, 2026-12-05).** The baselines ran with Qwen3.5-9B (BF16, Transformers), the ablation's self-hosted rows with Qwen3.5-27B (Q4_K_M, llama.cpp). A reviewer could say the baselines had the weaker model. They are re-run with the self-hosted rows' exact model file, so the comparison is on one model. The owner's own Q4_K_M against BF16 check (Table 4.9: 119 of 146 by hand for both) supports Q4.
+
+### What runs
+
+- **The model:** `Qwen3.5-27B-Q4_K_M.gguf` with `mmproj-F16.gguf` (sha256 as in part 5), one llama-server on an RTX 5090, temperature 0, thinking off: the ablation's server.
+- **Settings:** each baseline's already-chosen setting only (Table 4.5): LexiSignVQA top-k 1, LowCost 5 few-shot examples. Retrieval, prompts and few-shots are unchanged; only the model calls go to the server.
+- **LexiSignVQA:** its saved public and private inputs, detections and sign crops, and its 489-vector Qdrant cache; a drop-in client for the server in place of the Transformers one; runners for top-k 1 only.
+- **LowCost:** its feature and embedding cache was not kept, so its own pipeline rebuilds it (Owlv2 boxes, C-RADIOv2-B image features, Jina v3 text embeddings, Qdrant, `build_retrieval5.py`) for train, public and private. **The check:** the rebuilt public top-5 must match the 9B public 5-shot run's saved `fewshot_ids`; only then is the private retrieval trusted (and the 9B private result stands as the same procedure). If it doesn't match, stop and report; the fallback is to re-run the 9B on the rebuild too.
+
+### Order and rule
+
+1. GPU session 1: the server, the LowCost rebuild and its check, then both baselines on public (100 questions each).
+2. The owner grades the 200 public answers on the baselines' rubric (1 / 0.5 / 0).
+3. **The rule, fixed before any 27B result:** a baseline runs on private only if its 27B public score is at least its 9B public score.
+4. GPU session 2: the private runs, once per baseline, sanitized inputs only. The owner grades them.
+5. The 27B figures are reported next to the 9B ones.
+
+### Records and limits
+
+- Fresh output folders in the owner's `Baselines` folder, each with a manifest (model sha256, settings, input hashes, output counts). Nothing in the repo changes but this plan, `CLAUDE.md` and `docs/status.md`.
+- The assistant never opens `references.json`, grades or workbooks.
+- Image handling differs between Transformers and llama.cpp's projector; that is part of moving to the self-hosted rows' server.
+- Cost: about $0.5 an hour of GPU, about 6 hours in all; no Claude call.
+

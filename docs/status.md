@@ -152,6 +152,10 @@ The committee asked for three things. The plan is `docs/plans/committee-review-3
 
      Paired: Qwen − YOLO +39.7 [+28.7, +50.0]; Claude scenes − Qwen +1.1 [−4.6, +6.9] (6 better, 5 worse, 76 same). The same picture as on private: YOLO perception is the big loss, and Claude's scenes are level with the 27B's when the parser and writer are the same. The train_dev and private tables use different graders and scales (ChatGPT with 0.5 on train_dev; the owner's 1-or-0 on private) and are never mixed.
    - **Next:** the thesis section and slides for the ablation.
+6. **The baselines with the 27B (approved 2026-12-05; plan part 8):** LowCost (5 shots) and LexiSignVQA (top-k 1) re-run with `Qwen3.5-27B-Q4_K_M.gguf` on llama.cpp, the self-hosted rows' model, public first, private once only if the 27B's public score is at least the 9B's.
+   - **Prepared (no GPU, no spend; outside this repo, `~/UNIVERSITY/Capstone/Baselines/outputs/qwen27b_q4_rerun_20261205/`):** LowCost's upload bundle (the 2026-11-05 evidence's train rows, prompt and types; sanitized private questions; the 9B public 5-shot `fewshot_ids`; 498 images), its rebuild and check script and its 27B runner; LexiSignVQA's allowlisted upload (source snapshot, Qdrant and CLIP caches, sanitized inputs, detections and crops), a llama.cpp client and a top-k-1 runner derived from its private runner.
+   - **Found while preparing:** LowCost's feature cache and private retrieval were lost (two rerun archives named by an earlier session exist nowhere on the Mac); its saved train rows are an earlier natural version (440 of 530 in the multiple-choice wording), not today's dataset file, so the rebuild embeds the train questions both ways and keeps the wording that reproduces the 9B's public few-shot ids.
+   - **Next:** GPU session 1 (rebuild, check, both public runs), the owner's public grading, then the private runs that pass the rule.
 
 ## Where things stand (2026-11-25)
 
