@@ -109,7 +109,24 @@ The committee asked for three things. The plan is `docs/plans/committee-review-3
 5. **The ablation on private (approved 2026-12-05: "Approve, build it"; `docs/plans/committee-review-3.md` part 7; a new owner exception in `CLAUDE.md`):** one table where rows 1 → 3 change only the perception (B-YOLO live, B-Qwen from B v2 run 1's stored scenes, System A run 1's stored Claude scenes), all with B v2 run 1's stored 27B parses and a live 27B writer, and row 3 → 4 only the parser and writer (row 4: System A run 1's answers, graded again for pairing). No YOLO fine-tune (owner, 2026-12-05).
    - **Built (no GPU, no spend):** `eval/e2e_private_ablation.py` (`preflight`, `estimate`, `freeze`, `run --row yolo|qwen|claude|a`, `report`), freeze profiles `system_b_yolo` and `system_b_qwen` in `eval/freeze.py`, `compare_perception.py run --system claude_scenes` for the train_dev rehearsal, tests in `tests/test_e2e_private_ablation.py`.
    - **Free preflight on the stored private runs (counts only, code only):** 146 of 146 stored parses (131 parsed, 15 out of scope) and stored answers; all 104 Claude scenes found in a copy of run 1's cache; B v2 run 1's Qwen scenes found for 103 of 104 photos, the last a stored failed read (cut off, answered by v2's YOLO backup), which B-Qwen keeps as failed. **Engine check:** today's engine gives System A run 1's own verdict on all 124 questions run 1 sent to the engine, so the post-benchmark rule changes don't move row 4 against row 3.
-   - **Next:** the GPU session (freeze record, train_dev rehearsal, rows claude, qwen, yolo), then row a and the judge (at most $1.93, the owner's terminal), then `report`.
+   - **Graded by the owner by hand (owner, 2026-12-05), not the judge:** each row ran with `--no-judge` (no Claude call, $0; Yes/No by mapping), each sentinel committed before the next row (e9b5dee grading code; rows claude e2b26dd, qwen 787bc54, yolo e190ed2, a 30a1251). `blind-sheet` gave one sheet of 136 items (the rows' 187 decided Natural QA answers, merged and shuffled, no row label); the owner graded it (ChatGPT-assisted, own final grades, all 1 or 0) and `import-grades` wrote the report (`eval/runs/e2e/private_ablation_report_owner_20261205-045511.json`). The GPU instance is destroyed.
+   - **Results (146 private questions, one run per row; undecided counts as wrong; no fallback in any row):**
+
+     | Row | Perception | Parser + writer | Decided | Right on decided | Overall |
+     |---|---|---|---|---|---|
+     | 1 B-YOLO | YOLO + 27B reader | Qwen 27B | 66 (45%) | 69.7% | 31.5% |
+     | 2 B-Qwen | Qwen 27B | Qwen 27B | 104 (71%) | 69.2% | 49.3% |
+     | 3 | Claude (A run 1's scenes) | Qwen 27B | 98 (67%) | 73.5% | 49.3% |
+     | 4 System A run 1 | Claude | Claude | 96 (66%) | 83.3% | 54.8% |
+
+     | Step (one change) | Difference | 95% bootstrap | Better / worse / same |
+     |---|---|---|---|
+     | 1 → 2 (YOLO → Qwen perception) | +17.8 | [+8.9, +27.4] | 39 / 13 / 94 |
+     | 2 → 3 (Qwen → Claude perception) | 0.0 | [−6.2, +6.2] | 10 / 10 / 126 |
+     | 3 → 4 (27B → Claude parser and writer) | +5.5 | [−0.7, +11.6] | 14 / 6 / 126 |
+
+     Only step 1 → 2 has an interval that excludes 0. With the 27B parser and writer, Claude's scenes decide fewer questions than Qwen's (98 vs 104) but get more of them right (73.5% vs 69.2%), so the two come out level. Row 4's 54.8% is close to System A's official 3-run figure but not the same measure: here undecided answers score 0, with no fallback. Zoom-pass bound (free): at most about 7.5 points of step 2 → 3 could come from Claude's zoom pass.
+   - **Next:** the train_dev row 3 grading (the owner, same prompt), then the thesis section and slides; a PR for `ablation/private-runs`.
 
 ## Where things stand (2026-11-25)
 
