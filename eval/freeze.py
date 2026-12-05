@@ -222,6 +222,9 @@ for _p in LATER_SWITCHES:
 # B-Qwen as freeze profiles, equal to app/api/profiles.py's, so eval/e2e_private_ablation.py can pin them in
 # its one record (eval/frozen_ablation.json, written on the GPU session). Both switches are compared here.
 FROZEN_ABLATION = ROOT / "eval" / "frozen_ablation.json"
+# Runs 2 and 3 of every row (owner, 2026-12-05: "Approve, 3 runs"): the same configuration, with the
+# source runs 2 and 3 pinned; written once, before the first run 2.
+FROZEN_ABLATION_23 = ROOT / "eval" / "frozen_ablation_runs23.json"
 PROFILES["system_b_yolo"] = {**PROFILES["system_b"], "read_plates": True}
 PROFILES["system_b_qwen"] = {**PROFILES["system_b2"], "yolo_backup": False}
 for _p in ("system_b_yolo", "system_b_qwen"):

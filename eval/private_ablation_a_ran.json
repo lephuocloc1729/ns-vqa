@@ -1,0 +1,13 @@
+{
+  "what": "ablation row a on the private test (owner, 2026-12-05: plan part 7); its existence blocks a second run of this row",
+  "row": "a",
+  "run_id": "ablation-a-3747864999c9",
+  "started": "2026-12-05T03:22:23+00:00",
+  "git_commit": "e190ed26d3ac18f54294537ba42aabd280cdb31a",
+  "status": "finished",
+  "frozen_record_sha256": "59ef977f23f0490ad662bc40f1981e42d468ca5b56ea109820d7fd08e1e02185",
+  "replay_dir": "private_run/ablation-a-3747864999c9",
+  "finished": "2026-12-05T03:22:23+00:00",
+  "report": "private_ablation_aggregate_a_ablation-a-3747864999c9.json",
+  "spent_usd": 0.0
+}
