@@ -218,6 +218,22 @@ for _p in LATER_SWITCHES:
                                           "unread_plates")
 
 
+# The ablation on the private test (owner, 2026-12-05; docs/plans/committee-review-3.md part 7): B-YOLO and
+# B-Qwen as freeze profiles, equal to app/api/profiles.py's, so eval/e2e_private_ablation.py can pin them in
+# its one record (eval/frozen_ablation.json, written on the GPU session). Both switches are compared here.
+FROZEN_ABLATION = ROOT / "eval" / "frozen_ablation.json"
+PROFILES["system_b_yolo"] = {**PROFILES["system_b"], "read_plates": True}
+PROFILES["system_b_qwen"] = {**PROFILES["system_b2"], "yolo_backup": False}
+for _p in ("system_b_yolo", "system_b_qwen"):
+    EXCLUDED_SWITCHES[_p] = ("answer_fallback",)
+    LATER_SWITCHES[_p] = ("scope_always", "scope_version", "sign_meaning_template", "unread_plates")
+    CODE_HASHED_FROM.add(_p)
+    V6_SWITCH_FROM.add(_p)
+    SWITCHES48_FROM.add(_p)
+    SYSTEM_B_PROFILES.add(_p)
+WHAT["system_b_yolo"] = "B-YOLO (plan parts 5 and 7): YOLO decides every code, the 27B reads numbers and plates"
+WHAT["system_b_qwen"] = "B-Qwen (plan parts 5 and 7): the 27B reads the whole photo, no YOLO backup"
+
 def system_b_identity(c) -> dict[str, Any]:
     """What else fixes System B's answers: the YOLO weights, the reader and scope prompts, and
     which local model serves each role."""
@@ -230,6 +246,7 @@ def system_b_identity(c) -> dict[str, Any]:
     return {"yolo": {"manifest": str(yolo.MANIFEST_PATH.relative_to(ROOT)), "sha256": m["sha256"],
                      "classes": len(m["classes"])},
             "reader_prompt": yolo_reader.prompt_id(), "scope_prompt": scope.prompt_id(),
+            **({"text_reader_prompt": yolo_reader.prompt_id(yolo_reader.TEXT_VERSION)} if c.read_plates else {}),
             "local_models": {k: resolve_model(mod, role) if is_local(mod) else mod
                              for k, (mod, role) in roles.items()}}
 

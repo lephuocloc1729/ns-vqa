@@ -68,7 +68,7 @@ Code: a `vqa/llm/local_client.py` behind the same interface as `client.py`, chos
 
 | | System A: API | System B: YOLO + self-hosted |
 |---|---|---|
-| Perception | Claude (scene v5) | YOLO26 (LexiSignVQA checkpoint), with a local VLM or OCR for the numbers and plates |
+| Perception | Claude (scene v5) | YOLO26 (the earlier project's checkpoint), with a local VLM or OCR for the numbers and plates |
 | Parser | Claude (parser v18) | local LLM (Qwen3.5-9B, llama.cpp) |
 | Writer | Claude (writer v3) | local LLM, or template answers |
 | Rules | same Prolog KB and engine | same |
@@ -84,9 +84,9 @@ Both systems get the empty-scene fix from part 1, since it lives in the shared r
   - the **private test** only if you lift the 2026-11-25 "no more benchmark runs" rule for this comparison. Otherwise the private numbers stay the API version's only.
 - **Bug check:** a small set of non-road photos (ours, not from the dataset; for example 20 photos of rooms, food, animals). Every system should answer "no signs / not a road" and never yes.
 
-## Reuse from the earlier project (LexiSignVQA, `~/UNIVERSITY/Capstone/NeuroSymbolic`)
+## Reuse from the earlier project (`~/UNIVERSITY/Capstone/NeuroSymbolic`)
 
-Surveyed on 2026-12-01. LexiSignVQA is the project already reported as a baseline (78.1% on private). Its VTSDB100 dataset folder was deleted. The trained weights and their records are still on disk.
+Surveyed on 2026-12-01. The earlier project is the owner's own earlier capstone work. Its VTSDB100 dataset folder was deleted. The trained weights and their records are still on disk.
 
 **YOLO: ready to use, no new training needed.**
 - **Weights:** YOLO26 checkpoints trained on VTSDB100 + TT100K (92 classes) on an RTX 5090. Each has args, results.csv, a log and sha256 records. Test-split scores (`artifacts/yolo26m_min600_keepall_bs48/test_evaluation/four_models_comparison.csv`):
@@ -125,7 +125,7 @@ Surveyed on 2026-12-01. LexiSignVQA is the project already reported as a baselin
 **What this changes in the plan:**
 - **Part 2:** no labelling or training. The work becomes `vqa/perception/yolo.py`, which turns YOLO output into our `SceneGraph`, plus copying the chosen checkpoint into `models/` with a manifest. It saves about 2 days and the GPU training cost.
 - **Part 3:** one OpenAI-compatible `local_client.py` covers both llama.cpp and Ollama.
-- **Framing for the committee:** LexiSignVQA already is a "YOLO + self-hosted LLM" neuro-symbolic system, and the thesis compares it on private (78.1%). The new runs isolate each component inside one system: same rules, with YOLO or Claude perception, and a local or Claude parser and writer.
+- **Framing for the committee:** the new runs isolate each component inside one system: same rules, with YOLO or Claude perception, and a local or Claude parser and writer.
 
 ## Cost estimate (to be confirmed before any spend)
 
@@ -138,7 +138,7 @@ Surveyed on 2026-12-01. LexiSignVQA is the project already reported as a baselin
 
 1. Rules fix + tests + the non-road photo set (1 day). PR, deploy to signcite.xyz.
 2. Local LLM client and the fully local run (2–3 days).
-3. The YOLO adapter (reusing the LexiSignVQA checkpoint and class map) and the two YOLO systems (1 day).
+3. The YOLO adapter (reusing the earlier project's checkpoint and class map) and the two YOLO systems (1 day).
 4. Comparison table, thesis section (Chapter 4 / 5) and slides (1–2 days).
 
 ## The GPU session for System B's private runs (added 2026-12-01)
@@ -222,7 +222,7 @@ System A is the reference, with its existing train_dev figure (69.0%) and its pr
 ### Not done
 
 - A YOLO-only row (no reader): it can't read numbers or plates, so the thesis covers it in one sentence.
-- Claude's scenes with the 27B parser, which would split System A's lead into perception and parsing. It can be added later at no Claude cost, from the cached scenes, if the committee asks.
+- Claude's scenes with the 27B parser, which would split System A's lead into perception and parsing. Proposed as part 7 (2026-12-05).
 
 ## 6. phase54: the road check on every photo, with sign charts (approved, 2026-12-04)
 
@@ -249,3 +249,64 @@ Status: **approved by the owner (2026-12-04: "Approve, build it").** Live server
 2. **The non-road check** (`eval/nonroad_check.py`, switched to `phase54`, folders `not_road/`, `chart/` and `road/`, three driving questions and one sign question) on the owner's photos in `~/nonroad_photos/`: about 20 non-road photos, at least one sign chart, the 7 demo road photos, and about 5 road photos with no signs (an empty road, a car park, a petrol station). Target: every `other` photo gets the fixed reply on every question; on a chart, driving questions get the chart reply and a sign question is answered; no road photo is refused. About $0.30.
 
 A prompt fix found by either measurement is a new version (v3) and both are re-run. Then the API and demo server move to `phase54` (a deploy, with the owner's go-ahead), and the results table goes in the thesis.
+
+## 7. The ablation on the private test: YOLO, Qwen and Claude perception with the same self-hosted language side (approved, 2026-12-05)
+
+Status: **approved by the owner (2026-12-05: "Approve, build it").** It is **a new owner exception to "no more private runs"** (owner, 2026-12-05: "Private"), recorded in `CLAUDE.md`. One run per new row, nothing tuned before or between them, and nothing changes on the live server. System A's 3 frozen runs and System B v1's and v2's private figures stay the official results; this table explains them. It replaces part 5's "Not done" item (Claude's scenes with the 27B parser) and, for this table only, the 2026-12-01 decision "no hybrid": the hybrid row is a measurement, never a system run elsewhere.
+
+**Why (owner, 2026-12-05).** The committee asked "YOLO against the Claude API" and "a self-hosted LLM against the Claude API". Today each is answered by systems that differ in several things at once. One table, one change per step, answers both. **Private, not train_dev or public (owner, 2026-12-05):** nothing was tuned on private, while B-Qwen's perception was developed on train_dev and System A was tuned on public_dev; private has the most questions (146); and the table sits next to the official private table, with the same judge.
+
+| # | Perception | Parser + writer | Source of each part |
+|---|---|---|---|
+| 1 | YOLO (+ the 27B reading numbers and plates, reader v3) | Qwen3.5-27B | YOLO read live; programs stored |
+| 2 | Qwen3.5-27B, whole photo, no YOLO backup | Qwen3.5-27B | scenes and programs stored |
+| 3 | Claude (System A's scenes) | Qwen3.5-27B | scenes and programs stored |
+| 4 | Claude | Claude | System A's run 1 answers, stored |
+
+- **Rows 1 → 2 → 3:** only the perception changes. **Row 3 → 4:** only the parser and writer change, with the same scenes.
+- **The same programs for rows 1–3:** the 27B's parses from System B v2's private run 1 (`system-b2-f5d2fdda3b4c`), as part 5 used one parse for both systems.
+- **Row 2 is B-Qwen:** B v2 run 1's own vision-model scenes, with the YOLO backup off (B v2's backup ran on 1 of 104 photos, where the 27B's read was cut off, `LLMTruncated`; with no backup that photo keeps its failed read, as B-Qwen does). Its official figure (B v2, 3 runs, 50.6%) stays as reported.
+- **Row 3 is new:** System A's run 1 scenes (`a51605785ace`) with the 27B's programs and writer.
+- **Row 4 is System A's run 1** as answered (55.1% is the 3-run mean); its answers are graded again in the same judging session (below), so the four rows are graded alike.
+- The thesis tells it in this order (YOLO, Qwen, Claude); its development section says that System A was built first. Names stay as they are (B-YOLO, B-Qwen, System A); row 3 is "Claude perception + Qwen".
+
+**Free check already made, on train_dev (2026-12-05, engine only, no model call):** with System A's scenes and the 27B's programs the rules decide 69 of 87 questions (System A: 74; the 27B's parser marks 6 out of scope that Claude's parses); with Claude's parses, YOLO's scenes decide 38, Qwen's 75 and Claude's 74. This is the reason for the table, not a result: every train_dev question is Natural QA, so the score needs the writer.
+
+### Reading the stored private records (code only)
+
+- The new runner reads two existing replay folders **in memory, by code only**, as the private runners already read their own: the programs and scene cache of `cache/private_run/system-b2-f5d2fdda3b4c/`, and the scene cache and answers of `cache/private_run/a51605785ace/`. Only model outputs are taken from them (scenes, programs, answer texts). Their owner sheets are never opened, by the code or the assistant.
+- The private gold answers are read only by the scoring code, in memory, as before. Nothing is printed per question; the outputs are aggregates.
+- **Before any call:** every one of the 146 questions has a stored program (or a stored out-of-scope or failed parse, which stays so), and rows 2 and 3 find every scene in their cache (`cache_only`). A missing one stops the run. Counts only.
+
+### Code (no GPU)
+
+1. **`eval/e2e_private_ablation.py`** (scoring code, built on `eval/e2e_private_system_b.py` and `eval/e2e_private.py`): `run --row yolo|qwen|claude|a --confirm-frozen --max-spend …`, plus `preflight`, `estimate`, `freeze` and `report`.
+   - **Rows 1–3:** the `system_b_yolo` or `system_b_qwen` pipeline at the current commit, the stored parser (B v2 run 1's programs), answer fallback off. Row 2 reads B v2 run 1's scenes `cache_only` (no vision call); row 3 replaces perception with System A's run 1 scenes, read `cache_only` with phase52's perception settings, and makes **no Claude call** (a client that refuses every call); row 1 runs YOLO and the reader live.
+   - **Row 4:** no pipeline: run 1's stored answer texts are graded by the judge.
+   - **Guards,** as the System B runner: a clean tree, `--confirm-frozen` against a new freeze record `eval/frozen_ablation.json` (written once on the GPU session: the profiles, prompt ids, engine code, YOLO manifest sha256, the local model id and the two source run ids), the local server serving the 27B, and git ignoring the replay folder.
+   - **Its own names,** so no benchmark record is touched: sentinels `eval/private_ablation_<row>_ran.json` (one run each, written before the first call), run ids `ablation-<row>-…`, replay folders `cache/private_run/ablation-<row>-<id>/`, owner sheets `owner_grading_ablation_<row>.csv` (the owner's only, as before), aggregates `eval/runs/e2e/private_ablation_aggregate_<row>_<id>.json`.
+2. **The paired report** (`report`): the scoring code joins the four rows' grades by question id in memory and writes only aggregates: each row's decided, right on decided and overall; the causes of undecided answers; and paired differences with 95% bootstrap intervals for row 1 vs 2, row 2 vs 3 and row 3 vs 4.
+3. **An engine check, counts only:** how many of System A's run 1 questions get a different engine answer from its own scenes and programs at the current commit (the post-benchmark rule fixes and phase53's no-signs rule), so the row 3 → 4 step isn't confounded by engine changes. On train_dev and public the same replay changed none of 287.
+4. **Tests** with fake clients and fake private data, as for the System B runner: each guard, the stored parser, `cache_only` misses stopping the run, row 3 never calling Claude, row 4 calling only the judge, and nothing per question in the aggregate.
+5. **`CLAUDE.md`:** the exception, its file names and "one run per row".
+
+### GPU session (about 2 hours, about $2)
+
+1. Start the 27B as in `docs/runbooks/local-llm.md` 4b (the part 5 files and sha256) and forward port 18082; YOLO, the runner, the judge and the private data stay on the Mac, as for System B.
+2. Write `eval/frozen_ablation.json`.
+3. **Rehearsal on train_dev first:** row 3 on the 87 train_dev questions (`eval/compare_perception.py run --system claude_scenes`, the same code path), so the train_dev table has its row 3 too and the owner can grade it.
+4. Private: rows 3, 2, 1 (row 1 last: it is the slowest, with the reader's crops).
+5. Destroy the instance.
+
+### Spend (the owner approves the estimate first; run in the owner's terminal)
+
+- The judge (Claude Opus) on the Natural QA answers of 4 rows: at most $0.48 a row (76 Natural QA answers), **at most about $1.9 in all**, behind the spend guard. Yes/No answers are graded by mapping.
+- No other Claude call: row 3 reads Claude's stored scenes.
+
+### Reading it fairly
+
+- One run per new row: B v2's 3 private runs varied by 1.3 points overall. Row 4's 3-run spread is given next to it.
+- 146 questions: a step of 3–5 points has a 95% interval of roughly ±7 points; the thesis claims a step only where its interval excludes 0.
+- Row 4 ran at the frozen phase52 commit and rows 1–3 at the current one; the engine check above gives the size of that difference.
+- Rows 1–3 run on phase53's base (the road check on an empty scene, with the 27B) and row 4 on phase52; this matters only on photos with no sign, board or signal.
+- Results go in `docs/status.md`, then the thesis section and slides. This is the last experiment before the defense.

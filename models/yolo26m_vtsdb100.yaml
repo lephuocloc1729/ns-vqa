@@ -12,7 +12,7 @@ path: models/yolo/yolo26m_vtsdb100_best.pt
 sha256: 3750a9ecec127485d4c4c520fe98ee12317cd1da14707a3d3419fc76390f6e94
 size_bytes: 44282969
 source:
-  project: LexiSignVQA (~/UNIVERSITY/Capstone/NeuroSymbolic)
+  project: the earlier project (~/UNIVERSITY/Capstone/NeuroSymbolic)
   file: artifacts/yolo26m_original_dataset_bs48/best.pt
   training: YOLO26m from pretrained yolo26m.pt on VTSDB100_TT100K_merged (35,054 train images, 92 classes); imgsz 640, batch
     48, 50 epochs, seed 42, RTX 5090; best epoch 40

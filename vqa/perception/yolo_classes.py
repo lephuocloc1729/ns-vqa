@@ -1,7 +1,7 @@
 """The YOLO26 detector's 92 classes, mapped to our sign codes (System B,
 docs/plans/committee-review-3.md, part 2 and "Reuse from the earlier project").
 
-Adapted from the earlier project's class map (LexiSignVQA,
+Adapted from the earlier project's class map (`~/UNIVERSITY/Capstone/NeuroSymbolic`,
 `src/deps/detection/yolo26s.py`, `_EXACT_CLASSES`, `_AMBIGUOUS_CLASSES`,
 `_FAMILY_CLASSES`), which follows the owner-reviewed VTSDB100 workbook. The QCVN
 code and article of every class are kept as that project had them; what is new

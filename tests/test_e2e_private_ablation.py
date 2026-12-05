@@ -1,0 +1,232 @@
+"""The ablation on the private test (eval/e2e_private_ablation.py; plan part 7, owner 2026-12-05): its freeze
+record, the stored parses and scenes, each row once, no Claude call but the judge, aggregate and paired report
+only. Fake source runs, a fake local server, a fake detector and a fake judge: no API call, no GPU, no dataset."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+import eval.e2e_private_ablation as ab
+import eval.freeze as fz
+from app.api.profiles import PROFILES
+from vqa.perception.yolo import Detection
+from vqa.schemas import QueryProgram
+
+from tests.test_e2e_eval import RoutedSDK, fake_set  # noqa: F401  (fake_set is a fixture)
+from tests.test_e2e_private_system_b import CLEAN, P104_SCENE, SECRET_QS, TWO, writer_reply
+from tests.test_perception_compare import READER2
+from tests.test_system_b import MODEL_ID, SCENE, SCOPE, WRITER, FakeDetector, KeyedServer
+
+PROGRAMS = [{"intent": "forbidden", "action": "enter", "vehicle": {"class": "motorbike"}},
+            {"intent": "meaning", "sign": {"only": True}}]
+
+
+def stored_program(p):
+    q = QueryProgram.model_validate({"program": p, "out_of_scope": False, "missing_slots": []})
+    return json.loads(json.dumps(q.model_dump(mode="json", by_alias=True, exclude_none=True)))
+
+
+def write_records(folder, rows):
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "records.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
+
+
+class Env:
+    pass
+
+
+@pytest.fixture
+def env(fake_set, monkeypatch):
+    """Two fake source runs (B2_RUN with the 27B's parses and a scene cache filled by the fake server,
+    A_RUN with answers), and the ablation's freeze record written from them."""
+    from eval.compare_perception import NoClaude
+    from vqa.pipeline import Pipeline
+
+    server = KeyedServer({WRITER: writer_reply, SCENE: P104_SCENE, SCOPE: {"road_scene": True, "place": "đường"},
+                          READER2: {"value": None, "plates": []}})
+    monkeypatch.setenv("VQA_LOCAL_BASE_URL", server.url)
+    monkeypatch.setenv("VQA_LOCAL_MODEL", MODEL_ID)
+    e = Env()
+    e.root, e.server, e.replay = fake_set, server, fake_set / "private_run"
+    e.image = lambda i: fake_set / f"{i}.jpg"
+    progs = [stored_program(p) for p in PROGRAMS]
+    write_records(e.replay / ab.B2_RUN, [
+        {"id": q["id"], "image_id": q["image_id"], "text": "b2 answer",
+         "trace": {"parser": {"status": "ok", "attempts": 1, "errors": [], "program": progs[k]},
+                   "perception": {"backend": "vlm_first", "vlm": {"ok": True}}}}
+        for k, q in enumerate(SECRET_QS)])
+    # B2_RUN's scene cache: the fake 27B reads each photo once
+    b2 = Pipeline(fz.pipeline_config("system_b_qwen", cache_dir=e.replay / ab.B2_RUN / "scenes",
+                                     answer_fallback=False), sdk=NoClaude())
+    e.claude = {str(e.image(q["image_id"])): b2._perceive(e.image(q["image_id"])) for q in SECRET_QS}
+    write_records(e.replay / ab.A_RUN, [
+        {"id": q["id"], "image_id": q["image_id"], "question_type": q["question_type"],
+         "text": ["Có. Biển P.104 cấm xe máy.", "Cấm xe máy."][k], "verdict": ["yes", "value"][k],
+         "answered_by": "rules", "trigger": None, "engine_verdict": ["no", "value"][k], "parse_status": "ok",
+         "trace": {"parser": {"status": "ok", "program": progs[k]}}}
+        for k, q in enumerate(SECRET_QS)])
+    (e.replay / ab.A_RUN / "scenes").mkdir()
+    e.frozen = ab.write_frozen(fake_set / "frozen_ablation.json", e.replay)
+    server.requests.clear()
+    yield e
+    server.close()
+
+
+def stub_claude(e):
+    def scenes(images, cache_dir):
+        assert cache_dir.is_dir() and ab.A_RUN not in str(cache_dir)     # a copy, never the source folder
+        return e.claude, 0
+    return scenes
+
+
+def _run(e, row, **kw):
+    sdk = kw.pop("sdk", None) or RoutedSDK(judge=[{"label": "correct", "reason": "same meaning"}] * 3)
+    args = dict(confirm_frozen=True, sdk=sdk, questions=SECRET_QS, out_dir=e.root / "agg", image_path=e.image,
+                sentinel_dir=e.root, frozen=e.frozen, replay_root=e.replay, git=CLEAN, ignored=lambda p: True,
+                expected=TWO, detector=FakeDetector([Detection("No_motorcycles", 0.95, (100, 40, 160, 100))]),
+                scenes_for_claude=stub_claude(e))
+    args.update(kw)
+    return ab.run_row(row, 1.0, **args), sdk
+
+
+# ---------------------------------------------------------------- the record and the names
+
+def test_the_frozen_profiles_are_the_api_profiles():
+    from vqa.pipeline import PipelineConfig
+    for p in ("system_b_yolo", "system_b_qwen"):
+        assert fz.pipeline_config(p) == PipelineConfig(**PROFILES[p])
+    assert ab.PROFILE == {"yolo": "system_b_yolo", "qwen": "system_b_qwen", "claude": "system_b_qwen"}
+
+
+def test_the_record_pins_both_profiles_and_both_source_runs(env):
+    rec = json.loads(env.frozen.read_text())
+    assert rec["profile"] == "ablation" and set(rec["rows"]) == {"yolo", "qwen"}
+    assert rec["rows"]["yolo"]["system_b"]["text_reader_prompt"].startswith("yolo-reader/v3@")
+    assert rec["rows"]["qwen"]["pipeline_config"]["yolo_backup"] is False
+    assert set(rec["sources"]) == {ab.B2_RUN, ab.A_RUN}
+    assert ab.check_frozen(env.frozen, env.replay) == []
+    with open(env.replay / ab.A_RUN / "records.jsonl", "a") as f:     # a changed source run is refused
+        f.write("\n")
+    assert any("records_sha256" in d for d in ab.check_frozen(env.frozen, env.replay))
+    with pytest.raises(SystemExit, match="exists"):
+        ab.write_frozen(env.frozen, env.replay)
+
+
+def test_its_names_never_meet_the_benchmark_records():
+    for row in ab.ROWS:
+        s = ab.sentinel_for(row).name
+        assert s.startswith("private_ablation_") and s not in {"private_ran.json", "private_system_b_ran.json",
+                                                                "private_system_b2_ran.json"}
+    assert not ab.AGGREGATE_PREFIX.startswith(("private_aggregate_", "private_system_b"))
+    assert ab.RUN_PREFIX == "ablation-"
+
+
+def test_the_estimate_reads_no_private_file():
+    est = ab.estimate()
+    assert est["api_usd_all_rows_at_most"] <= 2.0 and est["rows"] == ["yolo", "qwen", "claude", "a"]
+
+
+def test_it_refuses_without_confirm_frozen_or_an_unknown_row(env):
+    with pytest.raises(SystemExit, match="confirm-frozen"):
+        _run(env, "qwen", confirm_frozen=False)
+    with pytest.raises(SystemExit, match="--row"):
+        _run(env, "b3")
+
+
+def test_a_dirty_tree_is_refused_before_the_sentinel(env):
+    with pytest.raises(SystemExit, match="not clean"):
+        _run(env, "qwen", git=lambda: {"commit": "x", "clean": False, "dirty": ["M a.py"]})
+    assert not ab.sentinel_for("qwen", env.root).exists()
+
+
+# ---------------------------------------------------------------- the stored parses and scenes
+
+def test_the_parser_returns_each_questions_own_stored_parse_even_for_the_same_text():
+    p = ab.IdParser({"a": {"status": "ok", "attempts": 1, "errors": [], "query": stored_program(PROGRAMS[0])},
+                     "b": {"status": "out_of_scope", "attempts": 1, "errors": [], "query": None}})
+    p.current = "a"
+    assert p.parse("same text").query.program.intent == "forbidden"
+    p.current = "b"
+    r = p.parse("same text")
+    assert r.status == "out_of_scope" and r.query is None
+
+
+def test_a_question_without_a_stored_parse_stops_before_the_sentinel(env):
+    rows = [json.loads(line) for line in (env.replay / ab.B2_RUN / "records.jsonl").read_text().splitlines()]
+    del rows[0]["trace"]["parser"]["program"]
+    write_records(env.replay / ab.B2_RUN, rows)
+    with pytest.raises(SystemExit, match="no stored parse"):
+        _run(env, "qwen", frozen=ab.write_frozen(env.root / "frozen2.json", env.replay))
+    assert not ab.sentinel_for("qwen", env.root).exists()
+
+
+def test_a_missing_qwen_scene_stops_before_the_sentinel_and_leaves_no_folder(env):
+    import shutil
+    shutil.rmtree(env.replay / ab.B2_RUN / "scenes")
+    (env.replay / ab.B2_RUN / "scenes").mkdir()
+    with pytest.raises(SystemExit, match="no stored scene"):
+        _run(env, "qwen")
+    assert not ab.sentinel_for("qwen", env.root).exists()
+    assert not list(env.replay.glob("ablation-*"))
+    assert SCENE not in env.server.requests                    # no photo was read again
+
+
+def test_a_read_the_source_run_recorded_as_failed_stays_failed(env):
+    import shutil
+    from eval.compare_perception import NoClaude
+    from vqa.pipeline import Pipeline
+
+    shutil.rmtree(env.replay / ab.B2_RUN / "scenes")
+    (env.replay / ab.B2_RUN / "scenes").mkdir()
+    pipe = Pipeline(fz.pipeline_config("system_b_qwen", cache_dir=env.replay / ab.B2_RUN / "scenes",
+                                       answer_fallback=False), sdk=NoClaude())
+    images = {q["image_id"]: env.image(q["image_id"]) for q in SECRET_QS}
+    scenes, missing = ab.qwen_scenes(pipe, images, failed_reads=set(images))
+    assert missing == 0 and all(not r.ok and i["stored_failed_read"] for r, i in scenes.values())
+    _, missing = ab.qwen_scenes(pipe, images, failed_reads=set())
+    assert missing == 2
+
+
+# ---------------------------------------------------------------- the four rows and the report
+
+def test_four_rows_once_each_no_claude_call_but_the_judge_then_the_paired_report(env):
+    out_q, sdk = _run(env, "qwen")
+    assert set(sdk.created) <= {"judge"}
+    assert SCENE not in env.server.requests and WRITER in env.server.requests   # stored scenes, live writer
+    env.server.requests.clear()
+    out_c, sdk = _run(env, "claude")
+    assert set(sdk.created) <= {"judge"} and SCENE not in env.server.requests
+    rep_c = json.loads(out_c.read_text())
+    assert rep_c["sources"]["scenes"] == ab.A_RUN and "engine_check" in rep_c
+    out_y, _ = _run(env, "yolo")
+    assert READER2 in env.server.requests                                      # YOLO read live, the reader read
+    env.server.requests.clear()
+    out_a, sdk = _run(env, "a")
+    assert env.server.requests == [] and set(sdk.created) <= {"judge"}         # row a: the judge only
+    for row, out in (("qwen", out_q), ("claude", out_c), ("yolo", out_y), ("a", out_a)):
+        text = out.read_text()
+        assert out.name.startswith(f"{ab.AGGREGATE_PREFIX}{row}_ablation-{row}-")
+        assert "secret-gold" not in text and "private_secret" not in text
+        mark = json.loads(ab.sentinel_for(row, env.root).read_text())
+        assert mark["status"] == "finished"
+        folder = env.replay / mark["run_id"]
+        assert (folder / ab.owner_sheet(row)).exists() and (folder / ab.GRADES).exists()
+        assert "secret-gold" not in (folder / ab.GRADES).read_text()
+        with pytest.raises(SystemExit, match="already run"):
+            _run(env, row)
+    assert (env.replay / ab.B2_RUN / "scenes").exists()                        # the sources are untouched
+    out = ab.report(sentinel_dir=env.root, replay_root=env.replay, out_dir=env.root / "agg")
+    rep = json.loads(out.read_text())
+    assert rep["questions"] == 2 and set(rep["steps"]) == {"yolo->qwen", "qwen->claude", "claude->a"}
+    assert "private_secret" not in out.read_text() and "secret-gold" not in out.read_text()
+    for s in rep["steps"].values():
+        lo, hi = s["ci95_bootstrap"]
+        assert lo <= s["difference"] <= hi and s["better"] + s["worse"] + s["same"] == 2
+
+
+def test_the_report_needs_every_row(env):
+    _run(env, "a")
+    with pytest.raises(SystemExit, match="hasn't run"):
+        ab.report(sentinel_dir=env.root, replay_root=env.replay, out_dir=env.root / "agg")
