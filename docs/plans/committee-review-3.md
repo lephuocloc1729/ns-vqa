@@ -309,6 +309,23 @@ The owner: "use chatgpt assistant to judge all of them", "But I will manually gr
 
 The owner sheets per row (`owner_grading_ablation_<row>.csv`) are still written, as for the other private runs. The train_dev row 3 answers are graded the same way, by the owner.
 
+### Three runs per row (owner, 2026-12-05: "Approve, 3 runs")
+
+The committee prefers three runs. Run 1 (above) is kept; runs 2 and 3 repeat it with run k of every source, so each repeat varies perception and parsing, not only the writer's wording:
+
+| Row | Run 2 | Run 3 |
+|---|---|---|
+| yolo | B v2 run 2's parses (`system-b2-66e9b25a313b`) | B v2 run 3's (`system-b2-47736314a201`) |
+| qwen | B v2 run 2's scenes and parses | B v2 run 3's |
+| claude | System A run 2's scenes (`3163188d23b7`) + B v2 run 2's parses | A run 3's (`e243362cb98e`) + B v2 run 3's |
+| a | System A run 2's answers | System A run 3's answers |
+
+- **Freeze:** `eval/frozen_ablation_runs23.json`, written once before the first run 2: run 1's configuration (checked equal to `eval/frozen_ablation.json`) with the four source runs' record hashes. It can be written on the Mac with the local model ids set; no GPU is needed for it.
+- **Order:** row a runs 2 and 3 first (no GPU), then one GPU session for rows claude, qwen and yolo, runs 2 and 3. Each sentinel is committed before the next run.
+- **Grading:** `blind-sheet --runs 2,3` lists only decided Natural QA answers whose text the owner hasn't graded for the same question in run 1; those keep their run-1 grade (by code). Same rules as run 1's sheet: merged, shuffled, no row or run label, key read by code only.
+- **Report** (`import-grades --runs 2,3`, or `report --runs 1,2,3`): each row's figures per run, mean and sample sd; the paired steps on each question's mean score over the 3 runs, with bootstrap intervals over questions, and each run's own step difference.
+- **Reading it:** three runs show run-to-run stability; the intervals stay wide because they come mostly from the 146 questions.
+
 ### Spend
 
 - None: no Claude call in any row (row 3 reads Claude's stored scenes; row 4 regrades stored answers). The GPU time for rows 1 and 2.

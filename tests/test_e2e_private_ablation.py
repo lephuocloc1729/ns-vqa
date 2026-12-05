@@ -307,3 +307,105 @@ def test_a_no_judge_row_makes_no_claude_call_and_leaves_natural_qa_ungraded(env)
     mark = json.loads(ab.sentinel_for("a", env.root).read_text())
     graded = [json.loads(x) for x in (env.replay / mark["run_id"] / ab.GRADES).read_text().splitlines()]
     assert all((g["correct"] is None) == (g["question_type"] == "Natural QA") for g in graded)
+
+
+# ---------------------------------------------------------------- runs 2 and 3 (owner, 2026-12-05: "Approve, 3 runs")
+
+def _later_sources(e):
+    """Source runs 2 and 3: copies of run 1's, with System A's answers reworded per run."""
+    import shutil
+    for k in (2, 3):
+        for kind in ("b2", "a"):
+            src, dst = e.replay / ab.SOURCES[1][kind], e.replay / ab.SOURCES[k][kind]
+            shutil.copytree(src, dst)
+        recs = [json.loads(x) for x in (e.replay / ab.SOURCES[k]["a"] / "records.jsonl").read_text().splitlines()]
+        for r in recs:
+            r["text"] = f"{r['text']} (run {k})"
+        (e.replay / ab.SOURCES[k]["a"] / "records.jsonl").write_text("".join(json.dumps(r) + "\n" for r in recs))
+    return ab.write_frozen(e.root / "frozen_ablation_runs23.json", e.replay, runs=(2, 3), run1_record=e.frozen)
+
+
+def test_runs_2_and_3_take_their_own_sources_sentinels_and_names(env):
+    f23 = _later_sources(env)
+    rec = json.loads(f23.read_text())
+    assert set(rec["sources"]) == {ab.SOURCES[k][s] for k in (2, 3) for s in ("b2", "a")}
+    out, sdk = _run(env, "a", run=2, frozen=f23, run1_record=env.frozen, judge=False, sdk=RoutedSDK())
+    assert ab.sentinel_for("a", env.root, 2).name == "private_ablation_a_ran_2.json"
+    mark = json.loads(ab.sentinel_for("a", env.root, 2).read_text())
+    assert mark["run"] == 2 and mark["run_id"].startswith("ablation-a-r2-") and mark["sources"] == ab.SOURCES[2]
+    texts = [json.loads(x)["text"] for x in (env.replay / mark["run_id"] / "records.jsonl").read_text().splitlines()]
+    assert all(t.endswith("(run 2)") for t in texts)
+    assert not ab.sentinel_for("a", env.root).exists()                      # run 1 is untouched and still open
+    _run(env, "a", judge=False, sdk=RoutedSDK())                             # run 1's name isn't taken by run 2's
+    with pytest.raises(SystemExit, match="already run"):
+        _run(env, "a", run=2, frozen=f23, run1_record=env.frozen, judge=False, sdk=RoutedSDK())
+    assert sdk.created == []
+
+
+def test_runs_2_and_3_must_repeat_run_1s_configuration(env):
+    rec = json.loads(env.frozen.read_text())
+    rec["row_claude_perception"]["scene"] = "scene/v4@0000"
+    other = env.root / "other_run1.json"
+    other.write_text(json.dumps(rec))
+    for k in (2, 3):
+        for kind in ("b2", "a"):
+            import shutil
+            shutil.copytree(env.replay / ab.SOURCES[1][kind], env.replay / ab.SOURCES[k][kind])
+    with pytest.raises(SystemExit, match="not run 1's"):
+        ab.write_frozen(env.root / "f23.json", env.replay, runs=(2, 3), run1_record=other)
+
+
+def _fake_row_runs(root, replay, run, texts):
+    for row, (t0, t1, t2) in texts.items():
+        run_id = f"{ab.run_tag(row, run)}{'0' * 12}"
+        ab.sentinel_for(row, root, run).write_text(json.dumps({"status": "finished", "run_id": run_id}))
+        folder = replay / run_id
+        folder.mkdir(parents=True)
+        recs = [{"id": "q0", "text": t0}, {"id": "q1", "text": t1}, {"id": "q2", "text": t2 or ""}]
+        (folder / "records.jsonl").write_text("".join(json.dumps(r) + "\n" for r in recs))
+        grades = [{"id": "q0", "question_type": "Yes/No", "correct": t0 == "Có", "decided": True},
+                  {"id": "q1", "question_type": "Natural QA", "correct": None, "decided": True},
+                  {"id": "q2", "question_type": "Natural QA", "correct": None, "decided": t2 is not None}]
+        (folder / ab.GRADES).write_text("".join(json.dumps(g) + "\n" for g in grades))
+
+
+def _fill(sheet, grade):
+    import csv
+    with open(sheet, encoding="utf-8") as f:
+        items = list(csv.DictReader(f))
+    for i in items:
+        i["grade"] = grade[i["system_answer"]]
+    with open(sheet, "w", encoding="utf-8", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=ab.SHEET_FIELDS)
+        w.writeheader()
+        w.writerows(items)
+    return items
+
+
+def test_the_runs_2_and_3_sheet_carries_run_1_grades_and_the_3_run_report(tmp_path, capsys):
+    replay = tmp_path / "replay"
+    qs = _fake_rows(tmp_path, replay)                                       # run 1: texts A, B, C, D
+    sheet1 = ab.blind_sheet(questions=qs, sentinel_dir=tmp_path, replay_root=replay)
+    _fill(sheet1, {"A": "1", "C": "0", "B": "0.5", "D": "1"})
+    ab.import_grades(sheet1, sentinel_dir=tmp_path, replay_root=replay, out_dir=tmp_path / "agg")
+    same = {"yolo": ("Có", "A", None), "qwen": ("Có", "A", "B"), "claude": ("Không", "C", "B"), "a": ("Có", "A", "D")}
+    _fake_row_runs(tmp_path, replay, 2, same)                               # run 2: every answer seen in run 1
+    _fake_row_runs(tmp_path, replay, 3, {**same, "a": ("Có", "E", "D"), "yolo": ("Có", "E", None)})  # E is new
+    capsys.readouterr()
+    sheet = ab.blind_sheet_23(questions=qs, sentinel_dir=tmp_path, replay_root=replay)
+    printed = capsys.readouterr().out
+    assert "gold-" not in printed and "Q1?" not in printed
+    items = _fill(sheet, {"E": "0"})
+    assert [(i["question"], i["system_answer"]) for i in items] == [("Q1?", "E")]   # only the new text
+    out = ab.import_grades_23(sentinel_dir=tmp_path, replay_root=replay, out_dir=tmp_path / "agg")
+    rep = json.loads(out.read_text())
+    assert set(rep["runs"]) == {"1", "2", "3"} and rep["questions"] == 3
+    yolo = rep["rows"]["yolo"]
+    assert yolo["per_run"]["1"]["overall_non_decided_wrong"] == pytest.approx(2 / 3)
+    assert yolo["per_run"]["3"]["overall_non_decided_wrong"] == pytest.approx(1 / 3)  # E graded 0
+    assert yolo["overall"]["mean"] == pytest.approx((2 / 3 + 2 / 3 + 1 / 3) / 3) and yolo["overall"]["sd"] > 0
+    assert rep["rows"]["qwen"]["overall"]["sd"] == 0
+    s = rep["steps_on_mean_scores"]["yolo->qwen"]
+    lo, hi = s["ci95_bootstrap"]
+    assert lo <= s["difference"] <= hi and set(s["per_run_difference"]) == {"1", "2", "3"}
+    assert "gold-" not in out.read_text() and "Q1?" not in out.read_text()
