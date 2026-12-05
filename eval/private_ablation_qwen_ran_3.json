@@ -1,0 +1,18 @@
+{
+  "what": "ablation row qwen, run 3, on the private test (owner, 2026-12-05: plan part 7); its existence blocks a second run 3 of this row",
+  "row": "qwen",
+  "run": 3,
+  "sources": {
+    "b2": "system-b2-47736314a201",
+    "a": "e243362cb98e"
+  },
+  "run_id": "ablation-qwen-r3-1d31f033507f",
+  "started": "2026-12-05T05:44:21+00:00",
+  "git_commit": "0da54ef6ef89b53bfbaced590dd2769b8175fab2",
+  "status": "finished",
+  "frozen_record_sha256": "6f0835a4338256c0833d1ff4af12a2799fe9b7e7fb462cf68e229d93ae0e75db",
+  "replay_dir": "private_run/ablation-qwen-r3-1d31f033507f",
+  "finished": "2026-12-05T05:46:42+00:00",
+  "report": "private_ablation_aggregate_qwen_ablation-qwen-r3-1d31f033507f.json",
+  "spent_usd": 0.0
+}
