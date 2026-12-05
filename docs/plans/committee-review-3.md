@@ -357,6 +357,14 @@ The committee prefers three runs. Run 1 (above) is kept; runs 2 and 3 repeat it 
 4. GPU session 2: the private runs, once per baseline, sanitized inputs only. The owner grades them.
 5. The 27B figures are reported next to the 9B ones.
 
+### Decisions before the runs (owner, 2026-12-05)
+
+- **Blind grading, both models together:** per baseline, one shuffled sheet of its 9B and 27B public answers, identical answers merged, no labels; the owner grades it (1 / 0.5 / 0) and the rule compares the two scores from that sheet. The owner also writes down each baseline's earlier 9B public score before the runs.
+- **If LowCost's rebuild check fails:** LowCost's 27B is reported on public only; no private run.
+- **LowCost keeps its original training examples** (the earlier natural wording) in every run, so only the model changes; a run with the latest dataset's answers would be a separate configuration and is not planned.
+- **Table 4.5 shows both rows per baseline** (9B and 27B); every result is reported, a 27B public result that fails the rule and a 27B baseline above V2 included.
+- **GPU session 1 is capped at 6 hours;** if LexiSignVQA's environment takes too long, LowCost runs alone first.
+
 ### Records and limits
 
 - Fresh output folders in the owner's `Baselines` folder, each with a manifest (model sha256, settings, input hashes, output counts). Nothing in the repo changes but this plan, `CLAUDE.md` and `docs/status.md`.
