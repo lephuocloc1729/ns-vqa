@@ -5,6 +5,7 @@ only. Fake source runs, a fake local server, a fake detector and a fake judge: n
 from __future__ import annotations
 
 import json
+import sys
 
 import pytest
 
@@ -217,7 +218,7 @@ def test_four_rows_once_each_no_claude_call_but_the_judge_then_the_paired_report
         with pytest.raises(SystemExit, match="already run"):
             _run(env, row)
     assert (env.replay / ab.B2_RUN / "scenes").exists()                        # the sources are untouched
-    out = ab.report(sentinel_dir=env.root, replay_root=env.replay, out_dir=env.root / "agg")
+    out = ab.report(sentinel_dir=env.root, replay_root=env.replay, out_dir=env.root / "agg", grades="judge")
     rep = json.loads(out.read_text())
     assert rep["questions"] == 2 and set(rep["steps"]) == {"yolo->qwen", "qwen->claude", "claude->a"}
     assert "private_secret" not in out.read_text() and "secret-gold" not in out.read_text()
@@ -230,3 +231,79 @@ def test_the_report_needs_every_row(env):
     _run(env, "a")
     with pytest.raises(SystemExit, match="hasn't run"):
         ab.report(sentinel_dir=env.root, replay_root=env.replay, out_dir=env.root / "agg")
+
+
+# ---------------------------------------------------------------- the owner's blind grading (owner, 2026-12-05)
+
+def _fake_rows(root, replay):
+    """Four finished rows on three questions: q0 Yes/No, q1 and q2 Natural QA."""
+    qs = [{"id": "q0", "question": "Q0?", "answer": "Có", "question_type": "Yes/No"},
+          {"id": "q1", "question": "Q1?", "answer": "gold-1", "question_type": "Natural QA"},
+          {"id": "q2", "question": "Q2?", "answer": "gold-2", "question_type": "Natural QA"}]
+    texts = {"yolo": ("Có", "A", None), "qwen": ("Có", "A", "B"), "claude": ("Không", "C", "B"), "a": ("Có", "A", "D")}
+    for row, (t0, t1, t2) in texts.items():
+        run_id = f"ablation-{row}-x"
+        ab.sentinel_for(row, root).write_text(json.dumps({"status": "finished", "run_id": run_id}))
+        folder = replay / run_id
+        folder.mkdir(parents=True)
+        recs = [{"id": "q0", "text": t0}, {"id": "q1", "text": t1}, {"id": "q2", "text": t2 or ""}]
+        (folder / "records.jsonl").write_text("".join(json.dumps(r) + "\n" for r in recs))
+        grades = [{"id": "q0", "question_type": "Yes/No", "correct": t0 == "Có", "decided": True},
+                  {"id": "q1", "question_type": "Natural QA", "correct": None, "decided": True},
+                  {"id": "q2", "question_type": "Natural QA", "correct": None, "decided": t2 is not None}]
+        (folder / ab.GRADES).write_text("".join(json.dumps(g) + "\n" for g in grades))
+    return qs
+
+
+def test_no_judge_runs_need_no_spend_flag_but_judged_ones_do(monkeypatch):
+    called = {}
+    monkeypatch.setattr(ab, "run_row", lambda row, spend, **kw: called.update(row=row, spend=spend, **kw))
+    monkeypatch.setattr(sys, "argv", ["x", "run", "--row", "claude", "--confirm-frozen", "--no-judge"])
+    ab.main()
+    assert called["judge"] is False and called["spend"] == 0.0
+    monkeypatch.setattr(sys, "argv", ["x", "run", "--row", "claude", "--confirm-frozen"])
+    with pytest.raises(SystemExit, match="max-spend"):
+        ab.main()
+
+
+def test_the_blind_sheet_merges_and_hides_rows_and_the_import_maps_grades_back(tmp_path, capsys):
+    import csv
+    replay = tmp_path / "replay"
+    qs = _fake_rows(tmp_path, replay)
+    sheet = ab.blind_sheet(questions=qs, sentinel_dir=tmp_path, replay_root=replay)
+    printed = capsys.readouterr().out
+    assert "gold-" not in printed and "Q1?" not in printed                     # counts only
+    with open(sheet, encoding="utf-8") as f:
+        items = list(csv.DictReader(f))
+    assert tuple(items[0]) == ab.SHEET_FIELDS and not any("row" in k for k in items[0])
+    # q1: A (yolo, qwen, a) and C (claude); q2: B (qwen, claude) and D (a); yolo's q2 undecided
+    assert sorted((i["question"], i["system_answer"]) for i in items) == [
+        ("Q1?", "A"), ("Q1?", "C"), ("Q2?", "B"), ("Q2?", "D")]
+    with pytest.raises(SystemExit, match="written once"):
+        ab.blind_sheet(questions=qs, sentinel_dir=tmp_path, replay_root=replay)
+    with pytest.raises(SystemExit, match="no grade"):
+        ab.import_grades(sentinel_dir=tmp_path, replay_root=replay, out_dir=tmp_path / "agg")
+    grade = {"A": "1", "C": "0", "B": "0.5", "D": "1"}
+    for i in items:
+        i["grade"] = grade[i["system_answer"]]
+    with open(sheet, "w", encoding="utf-8", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=ab.SHEET_FIELDS)
+        w.writeheader()
+        w.writerows(items)
+    out = ab.import_grades(sentinel_dir=tmp_path, replay_root=replay, out_dir=tmp_path / "agg")
+    rep = json.loads(out.read_text())
+    assert rep["grades"] == "owner" and rep["questions"] == 3
+    overall = {r: v["overall_non_decided_wrong"] for r, v in rep["rows"].items()}
+    assert overall == pytest.approx({"yolo": 2 / 3, "qwen": 2.5 / 3, "claude": 0.5 / 3, "a": 1.0})
+    assert rep["rows"]["yolo"]["decided"] == 2 and rep["rows"]["a"]["accuracy_on_decided"] == 1.0
+    assert "gold-" not in out.read_text() and "Q1?" not in out.read_text()
+
+
+def test_a_no_judge_row_makes_no_claude_call_and_leaves_natural_qa_ungraded(env):
+    out, sdk = _run(env, "a", judge=False, sdk=RoutedSDK())
+    assert sdk.created == [] and env.server.requests == []
+    rep = json.loads(out.read_text())
+    assert rep["grading"].startswith("Yes/No by mapping") and rep["spent_usd"] == 0
+    mark = json.loads(ab.sentinel_for("a", env.root).read_text())
+    graded = [json.loads(x) for x in (env.replay / mark["run_id"] / ab.GRADES).read_text().splitlines()]
+    assert all((g["correct"] is None) == (g["question_type"] == "Natural QA") for g in graded)

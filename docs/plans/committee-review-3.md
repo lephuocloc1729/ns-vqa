@@ -254,7 +254,7 @@ A prompt fix found by either measurement is a new version (v3) and both are re-r
 
 Status: **approved by the owner (2026-12-05: "Approve, build it").** It is **a new owner exception to "no more private runs"** (owner, 2026-12-05: "Private"), recorded in `CLAUDE.md`. One run per new row, nothing tuned before or between them, and nothing changes on the live server. System A's 3 frozen runs and System B v1's and v2's private figures stay the official results; this table explains them. It replaces part 5's "Not done" item (Claude's scenes with the 27B parser) and, for this table only, the 2026-12-01 decision "no hybrid": the hybrid row is a measurement, never a system run elsewhere.
 
-**Why (owner, 2026-12-05).** The committee asked "YOLO against the Claude API" and "a self-hosted LLM against the Claude API". Today each is answered by systems that differ in several things at once. One table, one change per step, answers both. **Private, not train_dev or public (owner, 2026-12-05):** nothing was tuned on private, while B-Qwen's perception was developed on train_dev and System A was tuned on public_dev; private has the most questions (146); and the table sits next to the official private table, with the same judge.
+**Why (owner, 2026-12-05).** The committee asked "YOLO against the Claude API" and "a self-hosted LLM against the Claude API". Today each is answered by systems that differ in several things at once. One table, one change per step, answers both. **Private, not train_dev or public (owner, 2026-12-05):** nothing was tuned on private, while B-Qwen's perception was developed on train_dev and System A was tuned on public_dev; private has the most questions (146); and the table sits next to the official private table.
 
 | # | Perception | Parser + writer | Source of each part |
 |---|---|---|---|
@@ -267,7 +267,7 @@ Status: **approved by the owner (2026-12-05: "Approve, build it").** It is **a n
 - **The same programs for rows 1–3:** the 27B's parses from System B v2's private run 1 (`system-b2-f5d2fdda3b4c`), as part 5 used one parse for both systems.
 - **Row 2 is B-Qwen:** B v2 run 1's own vision-model scenes, with the YOLO backup off (B v2's backup ran on 1 of 104 photos, where the 27B's read was cut off, `LLMTruncated`; with no backup that photo keeps its failed read, as B-Qwen does). Its official figure (B v2, 3 runs, 50.6%) stays as reported.
 - **Row 3 is new:** System A's run 1 scenes (`a51605785ace`) with the 27B's programs and writer.
-- **Row 4 is System A's run 1** as answered (55.1% is the 3-run mean); its answers are graded again in the same judging session (below), so the four rows are graded alike.
+- **Row 4 is System A's run 1** as answered (55.1% is the 3-run mean); its answers are graded again with the other rows' (below, by the owner by hand), so the four rows are graded alike.
 - The thesis tells it in this order (YOLO, Qwen, Claude); its development section says that System A was built first. Names stay as they are (B-YOLO, B-Qwen, System A); row 3 is "Claude perception + Qwen".
 
 **Free check already made, on train_dev (2026-12-05, engine only, no model call):** with System A's scenes and the 27B's programs the rules decide 69 of 87 questions (System A: 74; the 27B's parser marks 6 out of scope that Claude's parses); with Claude's parses, YOLO's scenes decide 38, Qwen's 75 and Claude's 74. This is the reason for the table, not a result: every train_dev question is Natural QA, so the score needs the writer.
@@ -282,7 +282,7 @@ Status: **approved by the owner (2026-12-05: "Approve, build it").** It is **a n
 
 1. **`eval/e2e_private_ablation.py`** (scoring code, built on `eval/e2e_private_system_b.py` and `eval/e2e_private.py`): `run --row yolo|qwen|claude|a --confirm-frozen --max-spend …`, plus `preflight`, `estimate`, `freeze` and `report`.
    - **Rows 1–3:** the `system_b_yolo` or `system_b_qwen` pipeline at the current commit, the stored parser (B v2 run 1's programs), answer fallback off. Row 2 reads B v2 run 1's scenes `cache_only` (no vision call); row 3 replaces perception with System A's run 1 scenes, read `cache_only` with phase52's perception settings, and makes **no Claude call** (a client that refuses every call); row 1 runs YOLO and the reader live.
-   - **Row 4:** no pipeline: run 1's stored answer texts are graded by the judge.
+   - **Row 4:** no pipeline: run 1's stored answer texts are graded again (by the owner, below).
    - **Guards,** as the System B runner: a clean tree, `--confirm-frozen` against a new freeze record `eval/frozen_ablation.json` (written once on the GPU session: the profiles, prompt ids, engine code, YOLO manifest sha256, the local model id and the two source run ids), the local server serving the 27B, and git ignoring the replay folder.
    - **Its own names,** so no benchmark record is touched: sentinels `eval/private_ablation_<row>_ran.json` (one run each, written before the first call), run ids `ablation-<row>-…`, replay folders `cache/private_run/ablation-<row>-<id>/`, owner sheets `owner_grading_ablation_<row>.csv` (the owner's only, as before), aggregates `eval/runs/e2e/private_ablation_aggregate_<row>_<id>.json`.
 2. **The paired report** (`report`): the scoring code joins the four rows' grades by question id in memory and writes only aggregates: each row's decided, right on decided and overall; the causes of undecided answers; and paired differences with 95% bootstrap intervals for row 1 vs 2, row 2 vs 3 and row 3 vs 4.
@@ -298,10 +298,20 @@ Status: **approved by the owner (2026-12-05: "Approve, build it").** It is **a n
 4. Private: rows 3, 2, 1 (row 1 last: it is the slowest, with the reader's crops).
 5. Destroy the instance.
 
-### Spend (the owner approves the estimate first; run in the owner's terminal)
+### Grading: the owner, by hand (owner, 2026-12-05, replaces the judge)
 
-- The judge (Claude Opus) on the Natural QA answers of 4 rows: at most $0.48 a row (76 Natural QA answers), **at most about $1.9 in all**, behind the spend guard. Yes/No answers are graded by mapping.
-- No other Claude call: row 3 reads Claude's stored scenes.
+The owner: "use chatgpt assistant to judge all of them", "But I will manually grade all of them again, so they are on the same scale". So no row is graded by the Claude judge:
+
+1. Every row runs with `--no-judge`: no Claude call at all. Yes/No answers are graded by mapping, as before; Natural QA answers are left ungraded. Each row's sentinel and automatic aggregate are committed before the next row, so every automatic score on private is recorded before the owner reads private answers (the P6 rule).
+2. **`blind-sheet`** (after all four rows): one sheet, `cache/private_run/ablation_blind/blind_sheet.csv` (item, question, gold answer, system answer, grade, note), of every row's decided Natural QA answers. No row label; identical answers to the same question are merged into one item; shuffled with a fixed seed. The key (item to rows and question ids) is a separate `key.json`, read only by code. Undecided answers count as wrong and aren't graded. Only counts are printed.
+3. The owner grades each item 1, 0.5 or 0 (with ChatGPT's help, then checked by hand). The assistant never opens the sheet, the key or the grades.
+4. **`import-grades`** checks every item has a valid grade, writes each row's `owner_grades.jsonl` and the paired report (`report --grades owner`), aggregates only.
+
+The owner sheets per row (`owner_grading_ablation_<row>.csv`) are still written, as for the other private runs. The train_dev row 3 answers are graded the same way, by the owner.
+
+### Spend
+
+- None: no Claude call in any row (row 3 reads Claude's stored scenes; row 4 regrades stored answers). The GPU time for rows 1 and 2.
 
 ### Reading it fairly
 

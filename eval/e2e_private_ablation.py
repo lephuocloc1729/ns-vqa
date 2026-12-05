@@ -326,9 +326,12 @@ def check_local(pipe, *, yolo: bool) -> dict[str, Any]:
 def run_row(row: str, max_spend: float, *, confirm_frozen: bool = False, sdk=None, questions: list[dict] | None = None,
             out_dir: Path = OUT, image_path: Callable[[str], Path] | None = None, sentinel_dir: Path = SENTINEL_DIR,
             frozen: Path = FROZEN, replay_root: Path = REPLAY, git=freeze.git_state, ignored=ep.git_ignores,
-            expected: dict | None = ep.EXPECTED, detector: Any = None, scenes_for_claude=claude_scenes) -> Path:
+            expected: dict | None = ep.EXPECTED, detector: Any = None, scenes_for_claude=claude_scenes,
+            judge: bool = True) -> Path:
     """`sdk` serves the judge only (the pipeline gets a client that refuses every Claude call);
-    `detector` and `scenes_for_claude` replace YOLO and row claude's cache reader (tests only)."""
+    `detector` and `scenes_for_claude` replace YOLO and row claude's cache reader (tests only).
+    `judge=False` (owner, 2026-12-05: the owner grades every row by hand): no Claude call at all; Yes/No
+    answers are graded by mapping, Natural QA answers are left for `blind-sheet` and `import-grades`."""
     if not confirm_frozen:
         raise SystemExit("the ablation uses its frozen configuration: pass --confirm-frozen")
     g = guards(row, frozen=frozen, sentinel_dir=sentinel_dir, replay_root=replay_root, out_dir=out_dir, git=git,
@@ -394,7 +397,7 @@ def run_row(row: str, max_spend: float, *, confirm_frozen: bool = False, sdk=Non
     sentinel = sentinel_for(row, sentinel_dir)
     sentinel.write_text(json.dumps(mark, indent=2) + "\n", encoding="utf-8")
 
-    judge = Judge(llm=LLMClient(model="claude-opus-5-5", guard=guard, sdk=sdk))
+    judge_ = Judge(llm=LLMClient(model="claude-opus-5-5", guard=guard, sdk=sdk)) if judge else None
     system = f"ablation_{row}"
     records: list[dict] = []
     sheet_f, sheet = ep.open_owner_sheet(replay / owner_sheet(row))
@@ -427,11 +430,12 @@ def run_row(row: str, max_spend: float, *, confirm_frozen: bool = False, sdk=Non
                               and rec["engine_verdict"] in ep.DECIDED)
             if rec["answered_by"] == "scope_check":
                 rec["trigger"] = "scope_check"
-            grade = ee.grade(q, rec["text"], judge)
+            grade = ee.grade(q, rec["text"], judge_)
             rec.update(grade)
             sheet.writerow(ep.owner_sheet_row(q, system, rec["text"], rec["answered_by"], rec["trigger"], grade))
             sheet_f.flush()
-            gf.write(json.dumps({"id": q["id"], "correct": rec.get("correct"), "decided": rec["decided"]}) + "\n")
+            gf.write(json.dumps({"id": q["id"], "question_type": q["question_type"], "correct": rec.get("correct"),
+                                 "decided": rec["decided"]}) + "\n")
             gf.flush()
             records.append({k: rec.get(k) for k in ep._KEEP})
             del rec
@@ -442,6 +446,8 @@ def run_row(row: str, max_spend: float, *, confirm_frozen: bool = False, sdk=Non
               "sources": {"parses": B2_RUN if row != "a" else None,
                           "scenes": {"qwen": B2_RUN, "claude": A_RUN}.get(row), "answers": A_RUN if row == "a" else None},
               "frozen_record_sha256": mark["frozen_record_sha256"], **extra,
+              "grading": ("Claude judge" if judge else
+                          "Yes/No by mapping; Natural QA by the owner's hand (blind-sheet, import-grades)"),
               "spent_usd": round(guard.spent, 4), **ep.aggregate(records)}
     records.clear()
     Path(out_dir).mkdir(parents=True, exist_ok=True)
@@ -462,10 +468,11 @@ def _bootstrap(diffs: list[float], n: int = BOOTSTRAP, seed: int = SEED) -> list
     return [means[int(0.025 * n)], means[int(0.975 * n) - 1]]
 
 
-def report(*, sentinel_dir: Path = SENTINEL_DIR, replay_root: Path = REPLAY, out_dir: Path = OUT) -> Path:
-    """Pairs the four rows by question, in memory; writes aggregates only. A question's score is its
-    grade when the rules decided it, else 0 (undecided counts as wrong), as the private table."""
-    scores: dict[str, dict[str, float]] = {}
+OWNER_GRADES = "owner_grades.jsonl"
+BLIND = "ablation_blind"                    # cache/private_run/ablation_blind/: the owner's blind sheet and its key
+
+
+def finished_runs(sentinel_dir: Path = SENTINEL_DIR) -> dict[str, str]:
     runs: dict[str, str] = {}
     for row in ORDER:
         s = sentinel_for(row, sentinel_dir)
@@ -475,15 +482,43 @@ def report(*, sentinel_dir: Path = SENTINEL_DIR, replay_root: Path = REPLAY, out
         if mark.get("status") != "finished":
             raise SystemExit(f"ablation row {row} didn't finish")
         runs[row] = mark["run_id"]
-        rows = [json.loads(line) for line in (Path(replay_root) / mark["run_id"] / GRADES)
-                .read_text(encoding="utf-8").splitlines() if line.strip()]
-        scores[row] = {r["id"]: float(r["correct"] or 0.0) if r["decided"] else 0.0 for r in rows}
+    return runs
+
+
+def _jsonl(path: Path) -> list[dict]:
+    return [json.loads(line) for line in Path(path).read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def report(*, sentinel_dir: Path = SENTINEL_DIR, replay_root: Path = REPLAY, out_dir: Path = OUT,
+           grades: str = "owner") -> Path:
+    """Pairs the four rows by question, in memory; writes aggregates only. A question's score is its
+    grade when the rules decided it, else 0 (undecided counts as wrong), as the private table.
+    `grades`: "owner" (the owner's hand grades, after `import-grades`) or "judge" (the Claude judge's)."""
+    runs = finished_runs(sentinel_dir)
+    graded: dict[str, list[dict]] = {}
+    for row, run_id in runs.items():
+        path = Path(replay_root) / run_id / (OWNER_GRADES if grades == "owner" else GRADES)
+        if not path.exists():
+            raise SystemExit(f"row {row} has no {path.name}: run import-grades first")
+        graded[row] = _jsonl(path)
+        if any(r["decided"] and r["correct"] is None for r in graded[row]):
+            raise SystemExit(f"row {row} has decided answers without a grade in {path.name}")
+    scores = {row: {r["id"]: float(r["correct"]) if r["decided"] else 0.0 for r in rs} for row, rs in graded.items()}
     ids = sorted(set.intersection(*(set(v) for v in scores.values())))
     if any(len(v) != len(ids) for v in scores.values()):
         raise SystemExit("the rows were not run on the same questions")
+
+    def figs(rs: list[dict]) -> dict[str, Any]:
+        dec = [r for r in rs if r["decided"]]
+        right = sum(float(r["correct"]) for r in dec)
+        return {"questions": len(rs), "decided": len(dec), "accuracy_on_decided": right / len(dec) if dec else None,
+                "overall_non_decided_wrong": right / len(rs) if rs else None}
+
     rep: dict[str, Any] = {"what": "the ablation on the private test, paired by question, aggregate only (plan part 7)",
-                           "runs": runs, "questions": len(ids),
-                           "rows": {r: {"label": LABEL[r], "overall_non_decided_wrong": sum(scores[r].values()) / len(ids)}
+                           "grades": grades, "runs": runs, "questions": len(ids),
+                           "rows": {r: {"label": LABEL[r], **figs(graded[r]),
+                                        "by_question_type": {t: figs([x for x in graded[r] if x["question_type"] == t])
+                                                             for t in sorted({x["question_type"] for x in graded[r]})}}
                                     for r in ORDER},
                            "steps": {}}
     for x, y in STEPS:
@@ -492,11 +527,93 @@ def report(*, sentinel_dir: Path = SENTINEL_DIR, replay_root: Path = REPLAY, out
                                      "better": sum(v > 0 for v in d), "worse": sum(v < 0 for v in d),
                                      "same": sum(v == 0 for v in d)}
     Path(out_dir).mkdir(parents=True, exist_ok=True)
-    out = Path(out_dir) / f"{REPORT_PREFIX}{dt.datetime.now(dt.timezone.utc).strftime('%Y%m%d-%H%M%S')}.json"
+    out = Path(out_dir) / f"{REPORT_PREFIX}{grades}_{dt.datetime.now(dt.timezone.utc).strftime('%Y%m%d-%H%M%S')}.json"
     out.write_text(json.dumps(rep, indent=2), encoding="utf-8")
     print(json.dumps(rep, indent=1))
     print("->", out)
     return out
+
+
+# ---------------------------------------------------------------- the owner's blind grading (owner, 2026-12-05)
+
+SHEET_FIELDS = ("item", "question", "gold_answer", "system_answer", "grade", "note")
+GRADE_VALUES = {"1": 1.0, "1.0": 1.0, "0.5": 0.5, ".5": 0.5, "0": 0.0, "0.0": 0.0}
+
+
+def blind_sheet(*, questions: list[dict] | None = None, sentinel_dir: Path = SENTINEL_DIR,
+                replay_root: Path = REPLAY) -> Path:
+    """One sheet for the owner's hand grading of every row's decided Natural QA answers: no row label,
+    identical answers to the same question merged, shuffled (seeded). The key (sheet item -> rows and
+    question ids) is a separate file read only by `import-grades`. Both stay in the gitignored replay
+    folder; nothing per question is printed. Undecided answers count as wrong and are not graded;
+    Yes/No answers are graded by mapping."""
+    import csv
+
+    runs = finished_runs(sentinel_dir)
+    folder = Path(replay_root) / BLIND
+    if folder.exists():
+        raise SystemExit(f"{folder} exists: the blind sheet is written once")
+    qs = {q["id"]: q for q in (questions if questions is not None else ep.load_questions())}
+    merged: dict[tuple[str, str], list[str]] = {}
+    for row, run_id in runs.items():
+        texts = {r["id"]: r.get("text") or "" for r in _jsonl(Path(replay_root) / run_id / "records.jsonl")}
+        for g in _jsonl(Path(replay_root) / run_id / GRADES):
+            if g["decided"] and g["question_type"] == "Natural QA":
+                merged.setdefault((g["id"], texts[g["id"]].strip()), []).append(row)
+    keys = sorted(merged)
+    random.Random(SEED).shuffle(keys)
+    folder.mkdir(parents=True)
+    with open(folder / "blind_sheet.csv", "w", encoding="utf-8", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=SHEET_FIELDS)
+        w.writeheader()
+        for n, (qid, text) in enumerate(keys, 1):
+            w.writerow({"item": n, "question": qs[qid]["question"], "gold_answer": qs[qid]["answer"],
+                        "system_answer": text, "grade": "", "note": ""})
+    (folder / "key.json").write_text(json.dumps({str(n): {"id": qid, "rows": merged[(qid, text)]}
+                                                 for n, (qid, text) in enumerate(keys, 1)}), encoding="utf-8")
+    per_row = Counter(r for v in merged.values() for r in v)
+    print(json.dumps({"items_to_grade": len(keys), "answers_covered": sum(per_row.values()),
+                      "per_row": dict(per_row)}, indent=1))
+    print("->", folder / "blind_sheet.csv", "(the owner's only: grade 1, 0.5 or 0)")
+    return folder / "blind_sheet.csv"
+
+
+def import_grades(sheet: Path | None = None, *, sentinel_dir: Path = SENTINEL_DIR, replay_root: Path = REPLAY,
+                  out_dir: Path = OUT) -> Path:
+    """Reads the owner's filled blind sheet by code, maps each grade back to its rows through the key, and
+    writes each row's `owner_grades.jsonl` (id, type, grade, decided), then the paired report."""
+    import csv
+
+    runs = finished_runs(sentinel_dir)
+    folder = Path(replay_root) / BLIND
+    sheet = Path(sheet) if sheet else folder / "blind_sheet.csv"
+    key = json.loads((folder / "key.json").read_text(encoding="utf-8"))
+    with open(sheet, encoding="utf-8", newline="") as f:
+        rows = list(csv.DictReader(f))
+    if {r["item"] for r in rows} != set(key):
+        raise SystemExit(f"the sheet has {len(rows)} items, the key {len(key)}: is it the blind sheet, complete?")
+    bad = sum(1 for r in rows if (r.get("grade") or "").strip() not in GRADE_VALUES)
+    if bad:
+        raise SystemExit(f"{bad} items have no grade or a grade other than 1, 0.5 or 0")
+    owner: dict[tuple[str, str], float] = {}
+    for r in rows:
+        k = key[r["item"]]
+        for row in k["rows"]:
+            owner[(row, k["id"])] = GRADE_VALUES[r["grade"].strip()]
+    for row, run_id in runs.items():
+        out = []
+        for g in _jsonl(Path(replay_root) / run_id / GRADES):
+            if not g["decided"]:
+                c = None
+            elif g["question_type"] == "Natural QA":
+                c = owner[(row, g["id"])]
+            else:
+                c = g["correct"]                    # Yes/No: by mapping
+            out.append({"id": g["id"], "question_type": g["question_type"], "correct": c, "decided": g["decided"]})
+        (Path(replay_root) / run_id / OWNER_GRADES).write_text("".join(json.dumps(x) + "\n" for x in out),
+                                                                encoding="utf-8")
+    print(f"owner grades imported for {len(runs)} rows ({len(rows)} sheet items)")
+    return report(sentinel_dir=sentinel_dir, replay_root=replay_root, out_dir=out_dir, grades="owner")
 
 
 # ---------------------------------------------------------------- free checks
@@ -538,11 +655,17 @@ def main() -> None:
     sub.add_parser("preflight")
     sub.add_parser("estimate")
     sub.add_parser("freeze")
-    sub.add_parser("report")
+    rp = sub.add_parser("report")
+    rp.add_argument("--grades", choices=["owner", "judge"], default="owner")
+    sub.add_parser("blind-sheet")
+    ig = sub.add_parser("import-grades")
+    ig.add_argument("--sheet", type=Path, help="the filled blind sheet (default: the one blind-sheet wrote)")
     r = sub.add_parser("run")
     r.add_argument("--row", required=True, choices=ROWS)
     r.add_argument("--confirm-frozen", action="store_true")
-    r.add_argument("--max-spend", type=float, required=True)
+    r.add_argument("--max-spend", type=float, default=0.0)
+    r.add_argument("--no-judge", action="store_true",
+                   help="no Claude call: the owner grades Natural QA by hand (owner, 2026-12-05)")
     a = ap.parse_args()
     if a.cmd == "preflight":
         preflight()
@@ -551,9 +674,15 @@ def main() -> None:
     elif a.cmd == "freeze":
         write_frozen()
     elif a.cmd == "report":
-        report()
+        report(grades=a.grades)
+    elif a.cmd == "blind-sheet":
+        blind_sheet()
+    elif a.cmd == "import-grades":
+        import_grades(a.sheet)
     else:
-        run_row(a.row, a.max_spend, confirm_frozen=a.confirm_frozen)
+        if not a.no_judge and a.max_spend <= 0:
+            raise SystemExit("with the judge, run needs --max-spend (the owner approves the estimate first)")
+        run_row(a.row, a.max_spend, confirm_frozen=a.confirm_frozen, judge=not a.no_judge)
 
 
 if __name__ == "__main__":
