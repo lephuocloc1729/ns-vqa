@@ -399,3 +399,34 @@ def test_agree_counts_matching_answers_signs_and_times(tmp_path):
     assert rep["questions"] == 2 and rep["missing_in_new"] == ["c"]
     assert rep["same_verdict"] == 1 and rep["same_text"] == 1 and rep["same_signs"] == 1 and rep["same_decided"] == 2
     assert rep["verdict_changes"] == ["b: no -> yes"] and rep["seconds_median"] == {"new": 17.0, "old": 15.0}
+
+
+def test_engine_calls_never_overlap_when_questions_run_in_threads():
+    """janus has one Prolog per process: the script serializes every engine call, the parser's included."""
+    import threading
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    class Engine:
+        def __init__(self):
+            self.busy, self.overlaps, self.calls = False, 0, 0
+
+        def answer(self, scene, program):
+            if self.busy:
+                self.overlaps += 1
+            self.busy = True
+            time.sleep(0.005)
+            self.busy, self.calls = False, self.calls + 1
+            return scene
+
+    eng = Engine()
+    pipe = type("P", (), {})()
+    pipe.engine = eng
+    pipe.parser = type("Q", (), {"engine": eng})()            # the parser shares the pipeline's engine
+    cp.serialize_prolog(pipe)
+    cp.serialize_prolog(pipe)                                   # idempotent: wrapped once
+    with ThreadPoolExecutor(6) as ex:
+        out = list(ex.map(lambda i: pipe.engine.answer(i, None), range(30)))
+    assert out == list(range(30)) and eng.calls == 30 and eng.overlaps == 0
+    assert pipe.parser.engine.answer is pipe.engine.answer
+    assert isinstance(cp._PROLOG, type(threading.Lock()))
