@@ -52,12 +52,17 @@ services:
       VQA_SITE_SHARED_USER: ${BASIC_AUTH_USER:-}
       VQA_SITE_SHARED_PASSWORD: ${BASIC_AUTH_PASSWORD:-}
       VQA_GPU_DIR: /run/signcite-gpu      # the GPU tunnel's target and state (docker/rag-tunnel/tunnel.sh)
+      # the system switch (app/api/compare.py): B-Qwen and B-YOLO call the RAG's own Qwen3.5-27B through
+      # its pass-through route; B-YOLO's weights are mounted from models/yolo (models/README.md)
+      VQA_LOCAL_BASE_URL: ${VQA_LOCAL_BASE_URL:-http://rag-tunnel:8100/llm/v1}
+      VQA_LOCAL_MODEL: ${VQA_LOCAL_MODEL:-qwen3.5-27b-q4_k_m}
     volumes:
       - siteauth:/run/signcite-auth       # the web server's password file (tester accounts)
       - gpu:/run/signcite-gpu             # the GPU tunnel: the API writes its target and reads its state
       - uploads:/app/var                # uploads, and the RAG answer cache (var/rag_cache)
       - scenes:/app/cache/scenes        # the scene cache (model outputs only)
       - apilogs:/app/logs               # the Claude usage log (tokens, cost)
+      - ./models/yolo:/app/models/yolo:ro   # B-YOLO's weights (gitignored; copied by hand, models/README.md)
     depends_on:
       postgres: { condition: service_healthy }
     restart: unless-stopped

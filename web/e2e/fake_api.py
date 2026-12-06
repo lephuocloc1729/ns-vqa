@@ -142,14 +142,39 @@ class FakePipeline:
             cost_usd=0.002, seconds=round(time.monotonic() - t0, 2))
 
 
+class FakeSystemPipeline(FakePipeline):
+    """B-Qwen or B-YOLO, faked (the system switch): its answer names the system."""
+
+    def __init__(self, label: str) -> None:
+        super().__init__()
+        self.label = label
+
+    def _write(self, question, verdict):
+        text = f"{self.label}: Không. Biển P.103a cấm xe ô tô đi vào."
+        stream(self.writer.on_event, [f"{self.label}: ", "Không. ", "Biển P.103a cấm xe ô tô đi vào."])
+        return SimpleNamespace(text=text)
+
+
 def make_app():
-    """The app for one server process (uvicorn calls this in each worker)."""
+    """The app for one server process (uvicorn calls this in each worker).
+
+    FAKE_COMPARE=1 also offers the system switch (app/api/compare.py) with fake B-Qwen and B-YOLO
+    pipelines and turns comparison mode on, for trying the switch in a browser; the e2e tests run
+    without it."""
     settings = dataclasses.replace(
         Settings.from_env(), profile="fake-e2e", answer_fallback="off",
         database_url=os.environ["VQA_DATABASE_URL"], upload_dir=Path(os.environ["VQA_UPLOAD_DIR"]),
         heartbeat_s=1.0)
     pipe = FakePipeline()
-    return create_app(settings, pipeline_factory=lambda: pipe, followup_llm=lambda: FakeFollowup())
+    if os.environ.get("FAKE_COMPARE") != "1":
+        return create_app(settings, pipeline_factory=lambda: pipe, followup_llm=lambda: FakeFollowup())
+    qwen, yolo = FakeSystemPipeline("B-Qwen"), FakeSystemPipeline("B-YOLO")
+    app = create_app(settings, pipeline_factory=lambda: pipe, followup_llm=lambda: FakeFollowup(),
+                     system_factories={"b_qwen": lambda: qwen, "b_yolo": lambda: yolo},
+                     local_probe=lambda: (True, "sẵn sàng"), yolo_check=lambda: True)
+    from app.api.compare import COMPARE_KEY
+    app.state.store.set_overrides({COMPARE_KEY: "on"})
+    return app
 
 
 class FakeFollowup:

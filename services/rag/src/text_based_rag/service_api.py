@@ -7,6 +7,12 @@
 - POST /answer/stream   the same as server-sent events: `caption`, `retrieval`, `token` (the
                         final_answer text as it is generated), then `answer` and `done` (or `error`)
 - GET  /health, GET /version
+- GET  /llm/v1/models, POST /llm/v1/chat/completions
+                        the warm Qwen3.5-27B server itself, for ns-vqa's system switch (plan part 10:
+                        B-Qwen and B-YOLO call the same model through the GPU tunnel). It runs on the
+                        same RAG_WORKERS threads as /answer, so with one worker a model call and a RAG
+                        answer take turns and the server still answers one request at a time. The RAG's
+                        answers, configuration and version are unchanged.
 
 Requests run on RAG_WORKERS threads (default 1: one question at a time). With more, give the
 llama-servers as many slots (RAG_LLAMA_PARALLEL, service.py) so the GPU batches them.
@@ -31,6 +37,8 @@ from fastapi.responses import StreamingResponse
 from text_based_rag.service import CONFIG_C, CONFIG_VERSION, RagEngine
 
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
+LLM_ALIAS = os.environ.get("RAG_LLM_ALIAS", "qwen3.5-27b-q4_k_m")   # the id ns-vqa's B profiles ask for
+LLM_TIMEOUT_S = 900
 
 
 def create_app(engine_factory: Callable[[], RagEngine] | None = None, start: bool = True) -> FastAPI:
@@ -97,6 +105,40 @@ def create_app(engine_factory: Callable[[], RagEngine] | None = None, start: boo
         from text_based_rag.service import llama_parallel
         return {"config_version": CONFIG_VERSION, "config": CONFIG_C, "llama_parallel": llama_parallel(),
                 "workers": max(1, int(os.environ.get("RAG_WORKERS", "1")))}
+
+    def llm_url() -> str:
+        server = getattr(engine(), "answer_server", None)
+        url = getattr(server, "url", None)
+        if not url:
+            raise HTTPException(503, "the model server is not running")
+        return url
+
+    @app.get("/llm/v1/models")
+    def llm_models() -> dict[str, Any]:
+        llm_url()
+        return {"object": "list", "data": [{"id": LLM_ALIAS, "object": "model", "owned_by": "rag-service"}]}
+
+    @app.post("/llm/v1/chat/completions")
+    async def llm_chat(body: dict[str, Any]) -> dict[str, Any]:
+        url = llm_url()
+        if body.get("stream"):
+            raise HTTPException(400, "streaming is not supported here")
+        payload = {**body, "model": LLM_ALIAS}
+
+        def call() -> dict[str, Any]:
+            import requests
+            r = requests.post(url + "/v1/chat/completions", json=payload, timeout=(10, LLM_TIMEOUT_S))
+            if r.status_code != 200:
+                raise HTTPException(r.status_code, r.text[:500])
+            r.encoding = "utf-8"            # llama-server sends no charset
+            return r.json()
+
+        try:
+            return await asyncio.get_running_loop().run_in_executor(executor, call)
+        except HTTPException:
+            raise
+        except Exception as e:
+            raise HTTPException(502, f"{type(e).__name__}: {e}")
 
     @app.post("/answer")
     async def answer(image: UploadFile = File(...), question: str = Form(...)) -> dict[str, Any]:

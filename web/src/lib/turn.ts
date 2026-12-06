@@ -16,6 +16,7 @@ export interface TurnState {
   phase: Phase;
   question: string;
   understoodAs: string | null; // a follow-up, rewritten by the API ("Hiểu câu hỏi là: …")
+  system: string; // which system answers (the system switch); "signcite" by default
   imageUrl: string | null;
   turnId: string | null;
   sessionId: string | null;
@@ -36,9 +37,9 @@ export type TurnAction =
   | { type: "loaded"; turn: TurnOut } // a stored turn (history, or recovery after a drop)
   | { type: "feedback"; feedback: Feedback };
 
-export function newTurn(key: string, question: string, imageUrl: string | null): TurnState {
+export function newTurn(key: string, question: string, imageUrl: string | null, system = "signcite"): TurnState {
   return {
-    key, phase: "streaming", question, understoodAs: null, imageUrl, turnId: null, sessionId: null, imageSha: null,
+    key, phase: "streaming", question, understoodAs: null, system, imageUrl, turnId: null, sessionId: null, imageSha: null,
     imageSize: null, stages: [], signs: [], streamText: "", result: null, error: null, feedback: [],
   };
 }
@@ -77,6 +78,7 @@ function onEvent(s: TurnState, event: string, d: Record<string, unknown>): TurnS
       sessionId: (d.session_id as string) ?? s.sessionId,
       imageSha: (d.image_sha256 as string) ?? s.imageSha,
       understoodAs: (d.understood_as as string | null | undefined) ?? s.understoodAs,
+      system: (d.system as string | undefined) ?? s.system,
     };
   }
   if (STAGE_EVENTS.has(event)) {
@@ -105,6 +107,7 @@ function fromStored(s: TurnState, t: TurnOut): TurnState {
     imageSha: t.image_sha256,
     question: t.question || s.question,
     understoodAs: t.understood_as ?? s.understoodAs,
+    system: t.system ?? s.system,
     signs: t.signs && t.signs.length ? t.signs : s.signs,
     feedback: t.feedback ?? s.feedback,
   };

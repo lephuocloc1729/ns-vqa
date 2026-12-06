@@ -6,7 +6,9 @@ Endpoints:
 - POST /v1/sessions                      start a conversation
 - POST /v1/ask                           image + question -> answer (JSON)
   (with a session_id, a follow-up such as "Còn xe khách thì sao?" is first rewritten into a complete
-   question from the previous one about the same photo, app/api/followup.py; `understood_as` has it)
+   question from the previous one about the same photo, app/api/followup.py; `understood_as` has it;
+   `rewrite=false` skips that, for a question already complete. `system` picks another system when
+   comparison mode is on, app/api/compare.py: signcite (default), b_qwen, b_yolo)
 - POST /v1/ask/stream                    the same, as server-sent events: one event per pipeline stage,
                                          the writer's text as it is written (`token`; `token_reset`
                                          withdraws it before a retry or the template answer), then
@@ -16,6 +18,7 @@ Endpoints:
 - POST /v1/turns/{id}/feedback           thumbs up/down, a corrected answer, a note
 - GET  /v1/images/{sha256}               an uploaded image
 - GET  /v1/demo                          the demo photos to try, when the admin site has them on (app/api/demo.py)
+- GET  /v1/systems                       the systems a visitor may pick (app/api/compare.py)
 - GET  /health, GET /version, GET /metrics (Prometheus)
 - /v1/admin/...                          the admin site (app/api/admin.py): its own login, live settings,
                                          site accounts, stored answers and feedback
@@ -42,6 +45,7 @@ from vqa.llm.spend import SpendLimitExceeded
 
 from app.api import followup as followup_mod
 from app.api import proof_view
+from app.api import compare as compare_mod
 from app.api import live as live_mod
 from app.api.admin import admin_router, sync_users
 from app.api.demo import demo_router
@@ -78,6 +82,7 @@ class TurnOut(BaseModel):
     status: str
     question: str
     understood_as: str | None = None          # a follow-up, rewritten into the question that was answered
+    system: str = compare_mod.DEFAULT_SYSTEM  # which system answered (the system switch)
     image_sha256: str
     answer: str | None = None
     verdict: str | None = None
@@ -98,6 +103,7 @@ class TurnOut(BaseModel):
 def turn_out(t: Turn) -> TurnOut:
     return TurnOut(turn_id=t.id, session_id=t.session_id, status=t.status, question=t.question,
                    understood_as=getattr(t, "understood_as", None),
+                   system=getattr(t, "system", None) or compare_mod.DEFAULT_SYSTEM,
                    image_sha256=t.image_sha256, answer=t.answer_text, verdict=t.verdict,
                    answered_by=t.answered_by, basis=t.basis or [], citations=t.citations or [],
                    signs=t.signs or [], retrieved=t.retrieved or [], proof=t.proof,
@@ -174,7 +180,10 @@ class Metrics:
 
 # ---------------------------------------------------------------------- the app
 def create_app(settings: Settings | None = None, pipeline_factory: Callable[[], Any] | None = None,
-               followup_llm: Callable[[], Any] | None = None) -> FastAPI:
+               followup_llm: Callable[[], Any] | None = None,
+               system_factories: dict[str, Callable[[], Any]] | None = None,
+               local_probe: Callable[[], tuple[bool, str]] | None = None,
+               yolo_check: Callable[[], bool] | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
     store = Store(settings.database_url)
     settings.upload_dir.mkdir(parents=True, exist_ok=True)
@@ -231,8 +240,20 @@ def create_app(settings: Settings | None = None, pipeline_factory: Callable[[], 
                 from vqa.llm.spend import default_limit
                 guard.limit = want.spend_limit if want.spend_limit is not None else default_limit()
 
+    def system_factory(profile: str) -> Callable[[], Any]:
+        def build() -> Any:
+            from vqa.pipeline import Pipeline
+            return Pipeline(pipeline_config(settings, profile, answer_fallback=False))
+        return build
+
     applier = LiveApplier()
-    runner = PipelineRunner(pipeline_factory or default_factory, slots=settings.answer_slots, prepare=applier)
+    if system_factories is None:
+        system_factories = {} if pipeline_factory is not None else {
+            s.id: system_factory(s.profile) for s in compare_mod.SYSTEMS.values() if s.profile}
+    runner = PipelineRunner(pipeline_factory or default_factory, slots=settings.answer_slots, prepare=applier,
+                            factories=system_factories)
+    probe = local_probe or compare_mod.LocalProbe()
+    has_yolo = yolo_check or compare_mod.yolo_available
 
     llm_box: dict[str, Any] = {}
 
@@ -260,6 +281,7 @@ def create_app(settings: Settings | None = None, pipeline_factory: Callable[[], 
     app.state.settings, app.state.store, app.state.runner, app.state.metrics = settings, store, runner, metrics
     app.include_router(admin_router(settings, store, live_now, runner, lambda: settings.rag_cache_dir))
     app.include_router(demo_router(settings, store))
+    app.include_router(compare_mod.compare_router(settings, store, probe, has_yolo))
 
     # ------------------------------------------------------------------ helpers
     async def save_upload(image: UploadFile) -> tuple[str, Path]:
@@ -297,9 +319,23 @@ def create_app(settings: Settings | None = None, pipeline_factory: Callable[[], 
             record = {}
         return [*result.basis, "rag"], list(record.get("retrieved") or [])
 
-    async def understand(given_session: str | None, sid: str, sha: str, q: str) -> tuple[str, followup_mod.Rewrite | None]:
+    def pick_system(system: str | None) -> tuple[str | None, str | None]:
+        """(runner key, stored value) for the requested system; refuses one not available now."""
+        sid_ = (system or compare_mod.DEFAULT_SYSTEM).strip().lower()
+        s = compare_mod.SYSTEMS.get(sid_)
+        if s is None:
+            raise HTTPException(400, f"unknown system {sid_!r}; one of {sorted(compare_mod.SYSTEMS)}")
+        if s.profile is None:
+            return None, None
+        ok, why = compare_mod.availability(s, compare_mod.compare_enabled(store), probe, has_yolo)
+        if not ok or s.id not in runner.systems:
+            raise HTTPException(409, f"{s.label} chưa dùng được: {why}")
+        return s.id, s.id
+
+    async def understand(given_session: str | None, sid: str, sha: str, q: str,
+                         rewrite: bool = True) -> tuple[str, followup_mod.Rewrite | None]:
         """The question to answer: a follow-up rewritten from the previous question on this photo."""
-        if not given_session or not live_now().followup:
+        if not rewrite or not given_session or not live_now().followup:
             return q, None
         previous = store.previous_question(sid, sha)
         if previous is None:
@@ -394,12 +430,15 @@ def create_app(settings: Settings | None = None, pipeline_factory: Callable[[], 
 
     @app.post("/v1/ask", response_model=TurnOut)
     async def ask(request: Request, image: UploadFile = File(...), question: str = Form(...),
-                  session_id: str | None = Form(None)) -> TurnOut:
+                  session_id: str | None = Form(None), system: str | None = Form(None),
+                  rewrite: bool = Form(True)) -> TurnOut:
         q = check_question(question)
+        key, stored = pick_system(system)
         sid = session_for(session_id)
         sha, path = await save_upload(image)
-        asked, rw = await understand(session_id, sid, sha, q)
-        turn = store.start_turn(sid, q, sha, account_of(request), understood_as=asked if asked != q else None)
+        asked, rw = await understand(session_id, sid, sha, q, rewrite)
+        turn = store.start_turn(sid, q, sha, account_of(request), understood_as=asked if asked != q else None,
+                                system=stored)
         signs: list[dict[str, Any]] = []
 
         def emit(name: str, payload: dict[str, Any]) -> None:
@@ -407,7 +446,7 @@ def create_app(settings: Settings | None = None, pipeline_factory: Callable[[], 
                 signs[:] = payload.get("signs", [])
 
         try:
-            result = await asyncio.wrap_future(runner.submit(path, asked, emit))
+            result = await asyncio.wrap_future(runner.submit(path, asked, emit, key))
         except Exception as e:
             t = fail(turn.id, e)
             metrics.requests.labels("ask", "error").inc()
@@ -417,13 +456,15 @@ def create_app(settings: Settings | None = None, pipeline_factory: Callable[[], 
 
     @app.post("/v1/ask/stream")
     async def ask_stream(request: Request, image: UploadFile = File(...), question: str = Form(...),
-                         session_id: str | None = Form(None)) -> StreamingResponse:
+                         session_id: str | None = Form(None), system: str | None = Form(None),
+                         rewrite: bool = Form(True)) -> StreamingResponse:
         q = check_question(question)
+        key, stored = pick_system(system)
         sid = session_for(session_id)
         sha, path = await save_upload(image)
-        asked, rw = await understand(session_id, sid, sha, q)
+        asked, rw = await understand(session_id, sid, sha, q, rewrite)
         understood = asked if asked != q else None
-        turn = store.start_turn(sid, q, sha, account_of(request), understood_as=understood)
+        turn = store.start_turn(sid, q, sha, account_of(request), understood_as=understood, system=stored)
         loop = asyncio.get_running_loop()
         queue: asyncio.Queue[tuple[str, dict[str, Any]]] = asyncio.Queue(maxsize=8192)
         signs: list[dict[str, Any]] = []
@@ -440,7 +481,7 @@ def create_app(settings: Settings | None = None, pipeline_factory: Callable[[], 
             metrics.stage.labels(name).observe(payload.get("t", 0.0))
             loop.call_soon_threadsafe(put, name, payload)
 
-        future = runner.submit(path, asked, emit)
+        future = runner.submit(path, asked, emit, key)
 
         def store_result(f: Any) -> None:       # runs even if the client has gone away
             try:
@@ -458,7 +499,7 @@ def create_app(settings: Settings | None = None, pipeline_factory: Callable[[], 
 
         async def events() -> AsyncIterator[str]:
             yield sse("turn", {"turn_id": turn.id, "session_id": sid, "image_sha256": sha,
-                               "understood_as": understood})
+                               "understood_as": understood, "system": stored or compare_mod.DEFAULT_SYSTEM})
             while True:
                 if await request.is_disconnected():
                     return                      # the answer is still stored; GET /v1/turns/{id} has it

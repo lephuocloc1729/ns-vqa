@@ -380,3 +380,51 @@ def test_the_service_bundle_holds_no_test_split_file():
     service, evaluation = mb.members("service"), mb.members("eval")
     assert service and not [p for p in service if any(w in p.lower() for w in ("private", "public", "test"))]
     assert evaluation and all("public" in p for p in evaluation) and not [p for p in evaluation if "private" in p]
+
+
+# ---------------------------------------------------------------------- the model pass-through (ns-vqa plan part 10)
+class _FakeLlama(BaseHTTPRequestHandler):
+    seen: list = []
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        _FakeLlama.seen.append((self.path, body))
+        out = json.dumps({"choices": [{"message": {"content": "{\"ok\": true} – đúng"}}]}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")      # no charset, as llama-server
+        self.end_headers()
+        self.wfile.write(out)
+
+    def log_message(self, *a):
+        pass
+
+
+def test_the_model_pass_through_forwards_to_the_warm_server():
+    from fastapi.testclient import TestClient
+    from text_based_rag.service_api import LLM_ALIAS, create_app
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _FakeLlama)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    class WithServer(FakeEngine):
+        answer_server = SimpleNamespace(url=f"http://127.0.0.1:{server.server_address[1]}")
+    try:
+        with TestClient(create_app(lambda: WithServer(), start=False)) as c:
+            assert c.get("/llm/v1/models").json()["data"][0]["id"] == LLM_ALIAS
+            r = c.post("/llm/v1/chat/completions", json={"model": "anything", "messages": [{"role": "user", "content": "x"}]})
+            assert r.status_code == 200 and r.json()["choices"][0]["message"]["content"].endswith("đúng")
+            path, body = _FakeLlama.seen[-1]
+            assert path == "/v1/chat/completions" and body["model"] == LLM_ALIAS and body["messages"][0]["content"] == "x"
+            assert c.post("/llm/v1/chat/completions", json={"stream": True}).status_code == 400
+            assert c.post("/answer", files={"image": ("a.png", png(), "image/png")},
+                          data={"question": "Biển gì?"}).status_code == 200          # the RAG is unchanged
+    finally:
+        server.shutdown()
+
+
+def test_the_model_pass_through_needs_a_running_server():
+    from fastapi.testclient import TestClient
+    from text_based_rag.service_api import create_app
+    with TestClient(create_app(lambda: FakeEngine(), start=False)) as c:
+        assert c.get("/llm/v1/models").status_code == 503
+        assert c.post("/llm/v1/chat/completions", json={"messages": []}).status_code == 503
