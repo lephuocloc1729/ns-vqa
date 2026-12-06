@@ -1388,7 +1388,7 @@ def main():
     parser.add_argument('--split', choices=('validation', 'public_test', 'private_test', 'train'), default='validation')
     parser.add_argument('--output-dir', type=Path, help='Default: artifacts/experiments/text_based_rag/natural_qa/<embedding-model>/')
     parser.add_argument('--embedding-model', choices=tuple(EMBEDDERS), default='bge-m3')
-    answer_models = ('qwen3.5-9b-gguf', 'qwen3.5-9b-gguf-bf16',
+    answer_models = ('qwen3.5-9b-gguf', 'qwen3.5-9b-gguf-bf16', 'qwen3.5-27b-gguf',
                      'gemma-3-12b-it-gguf-f16', *TransformerAnswerer.MODELS)
     parser.add_argument('--answer-model', choices=answer_models, default='qwen3.5-9b-gguf',
                         help='Answer generator: Qwen/Gemma GGUF via llama.cpp or a full Transformers checkpoint.')
@@ -1463,8 +1463,15 @@ def main():
     from text_based_rag.query_retrieval import retrieve_user_query, TOP_K
 
     qwen_gguf_models = ('qwen3.5-9b-gguf', 'qwen3.5-9b-gguf-bf16')
-    llama_cpp_gguf_models = (*qwen_gguf_models, 'gemma-3-12b-it-gguf-f16')
+    llama_cpp_gguf_models = (*qwen_gguf_models, 'qwen3.5-27b-gguf', 'gemma-3-12b-it-gguf-f16')
     qwen_bf16_gguf = qa.ROOT / 'models/huggingface/Qwen3.5-9B-GGUF/Qwen3.5-9B-BF16.gguf'
+    # the self-hosted rows' and the baselines' model (2026-12-05): answers only; captions and retrieval unchanged
+    qwen27_gguf = qa.ROOT / 'models/huggingface/Qwen3.5-27B-GGUF/Qwen3.5-27B-Q4_K_M.gguf'
+    qwen27_mmproj = qwen27_gguf.with_name('mmproj-F16.gguf')
+    if args.answer_model == 'qwen3.5-27b-gguf':
+        for model_file in (qwen27_gguf, qwen27_mmproj):
+            if not model_file.is_file():
+                parser.error(f'Qwen3.5-27B Q4_K_M GGUF or its projector is missing: {model_file}')
     gemma_f16_gguf = qa.ROOT / 'models/huggingface/Gemma-3-12B-IT-GGUF/gemma-3-12b-it-f16.gguf'
     gemma_f16_mmproj = qa.ROOT / 'models/huggingface/Gemma-3-12B-IT-GGUF/mmproj-model-f16.gguf'
     if args.answer_model == 'qwen3.5-9b-gguf-bf16' and not qwen_bf16_gguf.is_file():
@@ -1510,6 +1517,8 @@ def main():
         server = Server(qwen_bf16_gguf, cap.PROJECTOR)
     elif args.answer_model == 'gemma-3-12b-it-gguf-f16':
         server = Server(gemma_f16_gguf, gemma_f16_mmproj)
+    elif args.answer_model == 'qwen3.5-27b-gguf':
+        server = Server(qwen27_gguf, qwen27_mmproj)
     else:
         server = Server()
     captioner = None
@@ -1644,6 +1653,7 @@ def main():
                                 if args.answer_model in TransformerAnswerer.MODELS else
                                 'Qwen/Qwen3.5-9B (BF16 GGUF)' if args.answer_model == 'qwen3.5-9b-gguf-bf16'
                                 else 'google/gemma-3-12b-it (F16 GGUF)' if args.answer_model == 'gemma-3-12b-it-gguf-f16'
+                                else 'unsloth/Qwen3.5-27B-GGUF Q4_K_M' if args.answer_model == 'qwen3.5-27b-gguf'
                                 else 'Qwen/Qwen3.5-9B-Q4_K_M GGUF'),
             'answer_dtype': (args.answer_dtype if args.answer_model in TransformerAnswerer.MODELS else
                              'BF16' if args.answer_model == 'qwen3.5-9b-gguf-bf16' else

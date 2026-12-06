@@ -365,6 +365,12 @@ The committee prefers three runs. Run 1 (above) is kept; runs 2 and 3 repeat it 
 - **Table 4.5 shows both rows per baseline** (9B and 27B); every result is reported, a 27B public result that fails the rule and a 27B baseline above V2 included.
 - **GPU session 1 is capped at 6 hours;** if LexiSignVQA's environment takes too long, LowCost runs alone first.
 
+### After the public grading (owner, 2026-12-05, before any private result was read)
+
+- **Public, blind-graded by the owner (one sheet per baseline, 9B and 27B mixed):** LowCost 9B 73.0%, 27B 82.0%; LexiSignVQA 9B 87.0%, 27B 89.0%. Both pass the rule, so each runs once on private with the 27B.
+- **LowCost's rebuild check:** the saved training wording gave the 9B's exact public top-5 on 92 of 100 questions (top-1 on 100; 492 of the 500 examples in common; each of the 8 differs by one example). The MCQ wording gave 76. The saved wording is the rebuild.
+- **The private comparison is 27B only (owner: "we don't need to compare the 9B and 27B on private test, 27B win on public test so we just use it for the report").** The public test chose the baselines' model; only that model runs on private. Option (b) and any 9B private re-run or regrading are dropped, so the gate above no longer bears on any result: LowCost's 27B private run uses `retrieval5_private_saved.json`. Table 4.5 shows the 27B row per baseline only, and the thesis does not mention the 9B runs (owner, 2026-12-05: "just report the 27B for both baselines, don't need to mention 9B"). This replaces "Table 4.5 shows both rows per baseline" above. The 9B runs and their figures stay in the owner's `Baselines` folder and this plan.
+
 ### Records and limits
 
 - Fresh output folders in the owner's `Baselines` folder, each with a manifest (model sha256, settings, input hashes, output counts). Nothing in the repo changes but this plan, `CLAUDE.md` and `docs/status.md`.
@@ -372,3 +378,23 @@ The committee prefers three runs. Run 1 (above) is kept; runs 2 and 3 repeat it 
 - Image handling differs between Transformers and llama.cpp's projector; that is part of moving to the self-hosted rows' server.
 - Cost: about $0.5 an hour of GPU, about 6 hours in all; no Claude call.
 
+
+## 9. V2's fallback with the 27B (owner, 2026-12-05: "option (a), replace")
+
+### Why
+
+The RAG fallback ran on Qwen3.5-9B Q4_K_M. With only the answer model swapped to `Qwen3.5-27B-Q4_K_M.gguf` (configuration C, same captions, retrieval and few-shots; `natural_qa_runner.py --answer-model qwen3.5-27b-gguf`), the owner's blind public grades (one sheet, 9B and 27B mixed) gave 81.5% (9B) and 89.0% (27B). The fallback model is chosen on public, as for the baselines (part 8).
+
+### Decided before any private result
+
+- **Replace:** the 27B becomes V2's fallback model. Table 4.5's V2 and RAG-alone rows are the 27B versions. The 9B figures (V2 82.2%, RAG alone 81.5%) stay in `docs/status.md` and the earlier records, unchanged; whether the thesis names them is the owner's call.
+- **One private pass, deterministic:** the 27B RAG answers all 146 private questions once (configuration C, `RAG_LLAMA_PARALLEL=1`), with the private questions captioned and embedded live, as the earlier live RAG run. The GPU gets the private images and sanitized questions only (id, image id, question). No other private run.
+- **No Claude call:** V2's rule parts are System A's three stored private runs (phase52, unchanged). In each run, V2 = the stored rule answer where the rules decided, the 27B RAG answer where they did not (the same split as the benchmarked V2). Three runs, mean and spread.
+- **Grading:** the owner grades the 146 27B RAG answers in one blind sheet, on the same scale as the earlier V2 and RAG-alone hand grading (1 / 0.5 / 0). RAG alone = those grades. V2 = per run, the owner's existing grades for the rule-decided answers plus the new grades for the fallback answers; a script the owner runs combines them and prints the mean and spread only. The assistant never opens the private answers, the owner's sheets or the grades.
+- **Thesis:** the fallback model was changed after the benchmark, chosen on public, with one private pass; the Claude parts of V2 are unchanged.
+
+### Results and reporting (owner, 2026-12-06)
+
+- **Private, the owner's hand grades** (`rag_private.py import`, run by the owner; aggregates only): RAG alone (27B) **84.9%**; V2 with the 27B fallback **84.7% (sd 0.8)**, runs 84.2 / 84.2 / 85.6 (rules decided 96 / 99 / 98, fallback 50 / 47 / 48). Check: the same workbook gives the benchmarked 9B V2 as 82.2% (runs 82.9 / 80.1 / 83.6), as recorded.
+- **The thesis reports the 27B versions only (owner, 2026-12-06: "Don't report 9B version of both V2 and RAG alone").** The 9B V2 and RAG-alone figures stay in `docs/status.md` and this plan, not in the thesis.
+- With the 27B, V2 and RAG alone are tied (84.7% vs 84.9%); the case for V2 is the proof and citations on the rule-decided questions, not a higher score.
