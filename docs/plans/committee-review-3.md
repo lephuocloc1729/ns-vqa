@@ -383,7 +383,7 @@ The committee prefers three runs. Run 1 (above) is kept; runs 2 and 3 repeat it 
 
 ### Why
 
-The RAG fallback ran on Qwen3.5-9B Q4_K_M. With only the answer model swapped to `Qwen3.5-27B-Q4_K_M.gguf` (configuration C, same captions, retrieval and few-shots; `natural_qa_runner.py --answer-model qwen3.5-27b-gguf`), the owner's blind public grades (one sheet, 9B and 27B mixed) gave 81.5% (9B) and 89.0% (27B). The fallback model is chosen on public, as for the baselines (part 8).
+The RAG fallback ran on Qwen3.5-9B Q4_K_M. With only the answer model swapped to `Qwen3.5-27B-Q4_K_M.gguf` (configuration C, same captions, retrieval and few-shots; `natural_qa_runner.py --answer-model qwen3.5-27b-gguf`), the owner's blind public grades (one sheet, 9B and 27B mixed) gave 81.5% (9B) and 89.0% (27B); after the owner resolved the sheet's 15 half grades to 1 or 0 (2026-12-06), 82.0% and 91.0%. The fallback model is chosen on public, as for the baselines (part 8).
 
 ### Decided before any private result
 
