@@ -21,6 +21,14 @@ train_dev may be read question by question; records go to the gitignored `eval/r
     .venv/bin/python eval/compare_perception.py judge --runs RUN_A RUN_B --max-spend 1
     .venv/bin/python eval/compare_perception.py report --runs RUN_A RUN_B
 
+The GPU check of the system switch (owner, 2026-12-06; plan part 10): the B systems on the RAG
+service's shared 27B (`/llm/v1`, one slot, build b11624) against the stored runs above (own server,
+build b12900, three slots). Not a measurement and nothing is graded: it reports agreement.
+
+    .venv/bin/python eval/compare_perception.py parse-check --limit 20
+    .venv/bin/python eval/compare_perception.py run --system system_b_qwen --cache-dir cache/scenes/gpu_check --threads 1
+    .venv/bin/python eval/compare_perception.py agree --runs NEW_RUN STORED_RUN
+
 `reader-check` runs B-YOLO's perception alone on the reader's development photos
 (`data/splits/reader_dev.json`, train images apart from train_dev) and writes each scene for a look by
 eye; reader v2's prompt is fixed there, before train_dev. `reader-check`, `parse` and `run` make no Claude call (every model is local, `VQA_LOCAL_*`). `judge` grades the
@@ -169,6 +177,50 @@ def parse(*, out: Path = PROGRAMS, questions: list[dict] | None = None, sdk=None
     return out
 
 
+def parse_check(*, limit: int = 20, programs: Path = PROGRAMS, out_dir: Path = OUT,
+                questions: list[dict] | None = None, sdk=None, threads: int = 1) -> dict[str, Any]:
+    """Parse the first `limit` train_dev questions again with the configured local server and compare
+    them with the stored programs. Writes nothing to `programs`; the records go to their own file."""
+    stored = load_programs(programs)
+    qs = (questions if questions is not None else ed.load_questions(with_answers=False))[:limit]
+    pipe = _pipeline("system_b_qwen", sdk=sdk)
+
+    def one(q):
+        t = time.monotonic()
+        try:
+            r = pipe.parser.parse(q["question"])
+            new = {"status": r.status, "attempts": r.attempts, "errors": r.errors,
+                   "query": r.query.model_dump(mode="json", by_alias=True) if r.query is not None else None}
+        except Exception as e:      # a context overflow or a server error is the finding
+            new = {"status": "error", "attempts": 0, "errors": [f"{type(e).__name__}: {e}"], "query": None}
+        old = stored.get(q["id"]) or {}
+        return {"id": q["id"], **new, "seconds": round(time.monotonic() - t, 1),
+                "same_status": new["status"] == old.get("status"),
+                "same_program": new["query"] == old.get("query")}
+
+    with ThreadPoolExecutor(threads) as ex:
+        recs = list(ex.map(one, qs))
+    rep = {"questions": len(recs), "same_status": sum(r["same_status"] for r in recs),
+           "same_program": sum(r["same_program"] for r in recs),
+           "errors": [r["id"] for r in recs if r["status"] == "error"],
+           "different": [r["id"] for r in recs if not r["same_program"] and r["status"] != "error"],
+           "seconds_median": _median([r["seconds"] for r in recs]),
+           "parser_model": getattr(pipe.parser.llm, "model", pipe.config.parser_model)}
+    out = out_dir / f"parse_check_{uuid.uuid4().hex[:12]}.jsonl"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in [rep, *recs]), encoding="utf-8")
+    print(json.dumps(rep, ensure_ascii=False, indent=1), f"-> {out}", sep="\n")
+    return rep
+
+
+def _median(xs: list[float]) -> float | None:
+    xs = sorted(x for x in xs if x is not None)
+    if not xs:
+        return None
+    m = len(xs) // 2
+    return xs[m] if len(xs) % 2 else round((xs[m - 1] + xs[m]) / 2, 1)
+
+
 # ---------------------------------------------------------------- run one system
 
 def record(q: dict, a, seconds: float, scene: Any = None) -> dict[str, Any]:
@@ -272,6 +324,39 @@ def run(system: str, *, programs: Path = PROGRAMS, out_dir: Path = OUT, question
     print(f"{system}: {sum(r['decided'] for r in recs)} / {len(recs)} decided, "
           f"{sum('error' in r for r in recs)} errors -> {out}")
     return out
+
+
+# ---------------------------------------------------------------- agreement (the GPU check)
+
+def _codes(rec: dict) -> list[str] | None:
+    scene = rec.get("scene")
+    return sorted(s.get("code", "?") for s in scene.get("signs") or []) if isinstance(scene, dict) else None
+
+
+def agree(new: Path, old: Path) -> dict[str, Any]:
+    """Per question, whether a new run decided, answered and read the photo as a stored run did."""
+    a = {r["id"]: r for r in _jsonl(Path(new))[1:]}
+    b = {r["id"]: r for r in _jsonl(Path(old))[1:]}
+    ids = [i for i in b if i in a]
+    rows = []
+    for i in ids:
+        x, y = a[i], b[i]
+        rows.append({"id": i, "same_decided": x.get("decided") == y.get("decided"),
+                     "same_verdict": x.get("verdict") == y.get("verdict"),
+                     "same_text": (x.get("text") or "").strip() == (y.get("text") or "").strip(),
+                     "same_signs": _codes(x) == _codes(y),
+                     "new": x.get("verdict") or x.get("trigger"), "old": y.get("verdict") or y.get("trigger")})
+    n = len(rows)
+    rep = {"new": str(new), "old": str(old), "questions": n, "missing_in_new": sorted(set(b) - set(a)),
+           **{k: sum(r[k] for r in rows) for k in ("same_decided", "same_verdict", "same_text", "same_signs")},
+           "decided": {"new": sum(bool(a[i].get("decided")) for i in ids),
+                       "old": sum(bool(b[i].get("decided")) for i in ids)},
+           "errors_new": sum("error" in a[i] for i in ids),
+           "seconds_median": {"new": _median([a[i].get("seconds") for i in ids]),
+                              "old": _median([b[i].get("seconds") for i in ids])},
+           "verdict_changes": [f"{r['id']}: {r['old']} -> {r['new']}" for r in rows if not r["same_verdict"]]}
+    print(json.dumps(rep, ensure_ascii=False, indent=1))
+    return rep
 
 
 # ---------------------------------------------------------------- grading
@@ -402,11 +487,14 @@ def report(runs: list[Path], *, out_dir: Path = OUT) -> dict[str, Any]:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("cmd", choices=["reader-check", "parse", "run", "estimate", "judge", "report"])
+    ap.add_argument("cmd", choices=["reader-check", "parse", "parse-check", "run", "agree", "estimate",
+                                        "judge", "report"])
     ap.add_argument("--system", choices=SYSTEMS)
     ap.add_argument("--runs", nargs="+", type=Path, default=[])
     ap.add_argument("--max-spend", type=float)
     ap.add_argument("--threads", type=int, default=3)
+    ap.add_argument("--cache-dir", type=Path, help="run: a fresh scene cache, so every photo is read again")
+    ap.add_argument("--limit", type=int, default=20, help="parse-check: how many train_dev questions")
     a = ap.parse_args()
     if a.cmd == "reader-check":
         reader_check()
@@ -415,7 +503,13 @@ def main() -> None:
     elif a.cmd == "run":
         if not a.system:
             raise SystemExit("run needs --system")
-        run(a.system, threads=a.threads)
+        run(a.system, threads=a.threads, cache_dir=a.cache_dir.resolve() if a.cache_dir else None)
+    elif a.cmd == "parse-check":
+        parse_check(limit=a.limit)
+    elif a.cmd == "agree":
+        if len(a.runs) != 2:
+            raise SystemExit("agree needs --runs NEW_RUN STORED_RUN")
+        agree(*a.runs)
     elif a.cmd == "estimate":
         estimate(a.runs)
     elif a.cmd == "judge":

@@ -347,3 +347,55 @@ def test_claude_scenes_answers_from_system_as_stored_scene_and_reads_no_photo(ph
     assert res.ok and res.scene.signs[0].code == "P.103a" and info["backend"] == "stored_claude_scenes"
     with pytest.raises(KeyError, match="no stored Claude scene"):
         pipe._perceive(tmp_path / "other.jpg")
+
+
+# ---------------------------------------------------------------- the GPU check of the system switch
+
+def test_parse_check_compares_with_the_stored_programs_and_never_overwrites_them(tmp_path, monkeypatch):
+    from vqa.parsing.claude_parser import ParseResult
+    from vqa.schemas import QueryProgram
+    prog = {"program": {"intent": "permitted", "action": "enter", "vehicle": {"class": "car"}},
+            "out_of_scope": False, "missing_slots": []}
+    q = QueryProgram.model_validate(prog)
+    stored_q = json.loads(json.dumps(q.model_dump(mode="json", by_alias=True)))
+    programs = tmp_path / "programs.jsonl"
+    rows = [{"what": "x"}, {"id": "a", "question": "qa?", "status": "ok", "query": stored_q},
+            {"id": "b", "question": "qb?", "status": "ok", "query": stored_q},
+            {"id": "c", "question": "qc?", "status": "ok", "query": stored_q}]
+    programs.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    before = programs.read_text()
+
+    class Parser:
+        llm = type("L", (), {"model": "qwen3.5-27b-q4_k_m"})()
+
+        def parse(self, question):
+            if question == "qc?":
+                raise RuntimeError("context overflow")
+            return ParseResult(status="ok" if question == "qa?" else "out_of_scope",
+                               query=q if question == "qa?" else None, errors=[], attempts=1)
+
+    class Pipe:
+        parser, config = Parser(), type("C", (), {"parser_model": "local"})()
+
+    monkeypatch.setattr(cp, "_pipeline", lambda *a, **k: Pipe())
+    qs = [{"id": i, "question": f"q{i}?"} for i in "abcd"]
+    rep = cp.parse_check(limit=3, programs=programs, out_dir=tmp_path, questions=qs)
+    assert rep["questions"] == 3 and rep["same_program"] == 1 and rep["same_status"] == 1
+    assert rep["errors"] == ["c"] and rep["different"] == ["b"] and rep["parser_model"] == "qwen3.5-27b-q4_k_m"
+    assert programs.read_text() == before
+
+
+def test_agree_counts_matching_answers_signs_and_times(tmp_path):
+    def rec(i, verdict, text, codes, s, decided=True):
+        return {"id": i, "verdict": verdict, "text": text, "decided": decided, "seconds": s,
+                "scene": {"signs": [{"code": c} for c in codes]}}
+
+    old = write_run(tmp_path / "old.jsonl", "system_b_qwen",
+                    [rec("a", "yes", "Có.", ["P.102"], 10), rec("b", "no", "Không.", ["P.127"], 20),
+                     rec("c", "unknown", "", [], 30, False)])
+    new = write_run(tmp_path / "new.jsonl", "system_b_qwen",
+                    [rec("a", "yes", "Có. ", ["P.102"], 12), rec("b", "yes", "Có.", ["P.127", "P.102"], 22)])
+    rep = cp.agree(new, old)
+    assert rep["questions"] == 2 and rep["missing_in_new"] == ["c"]
+    assert rep["same_verdict"] == 1 and rep["same_text"] == 1 and rep["same_signs"] == 1 and rep["same_decided"] == 2
+    assert rep["verdict_changes"] == ["b: no -> yes"] and rep["seconds_median"] == {"new": 17.0, "old": 15.0}
