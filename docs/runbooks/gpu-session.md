@@ -121,3 +121,14 @@ The same card shows the server's public key, to add to vast.ai once.
 - **Streaming against non-streaming:** the same answers.
 - **Speed and memory for the thesis:** latency per stage and peak VRAM; Q4 vs BF16.
 - **End to end:** undecided questions through the ns-vqa API.
+- **The system switch's GPU check (owner, 2026-12-06; plan part 10).** Not a measurement and nothing is graded: it checks that the B systems give the stored train_dev answers through the shared 27B, how long a question takes, and that the demo server holds B-YOLO in memory. No Claude call on the Mac side; a few SignCite questions on signcite.xyz (cents). With the tunnel open (step 3), on the Mac:
+  ```bash
+  export VQA_LOCAL_BASE_URL=http://127.0.0.1:8100/llm/v1 VQA_LOCAL_MODEL=qwen3.5-27b-q4_k_m
+  curl -s localhost:8100/llm/v1/models
+  .venv/bin/python eval/compare_perception.py parse-check --limit 20
+  .venv/bin/python eval/compare_perception.py run --system system_b_qwen --cache-dir cache/scenes/gpu_check --threads 1
+  .venv/bin/python eval/compare_perception.py run --system system_b_yolo --cache-dir cache/scenes/gpu_check --threads 1
+  .venv/bin/python eval/compare_perception.py agree --runs eval/runs/perception/system_b_qwen_<new>.jsonl eval/runs/perception/system_b_qwen_6fd47f87acb5.jsonl
+  .venv/bin/python eval/compare_perception.py agree --runs eval/runs/perception/system_b_yolo_<new>.jsonl eval/runs/perception/system_b_yolo_cb2b3eda19dd.jsonl
+  ```
+  `parse-check` parses 20 train_dev questions again and compares them with `programs.jsonl` (an error there usually means the parser prompt doesn't fit the server's context). The stored runs used their own server (llama.cpp b12900, three slots), so expect agreement, not identity. Then on signcite.xyz: B-YOLO's weights in `/opt/signcite/models/yolo/`, connect the GPU, comparison mode on, one demo photo asked with each system, and `docker stats --no-stream` on the API container before and after the first B-YOLO question. Record the results in `docs/status.md`, item 8.
