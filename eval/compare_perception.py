@@ -44,6 +44,7 @@ import datetime as dt
 import json
 import random
 import sys
+import threading
 import time
 import uuid
 from collections import Counter
@@ -102,13 +103,39 @@ class StoredParser:
                            attempts=p.get("attempts", 0))
 
 
+_PROLOG = threading.Lock()
+
+
+def serialize_prolog(pipe) -> None:
+    """Run every engine call of `pipe` (its answers and the parser's dry runs) under one lock.
+
+    janus keeps one Prolog per process and a scene's facts are global in it, so two questions
+    answered at once in threads could mix their scenes (the API locks the same way, app/api/runner.py).
+    Before 2026-12-06 this script had no lock: the 2 December train_dev runs (3 threads) each have one
+    answer that a one-at-a-time replay on their own code does not give (docs/status.md)."""
+    engines = {id(e): e for e in (getattr(pipe, "engine", None), getattr(getattr(pipe, "parser", None), "engine", None))
+               if e is not None}
+    for eng in engines.values():
+        if getattr(eng.answer, "_prolog_locked", False):
+            continue
+        answer = eng.answer
+
+        def locked(*a, _answer=answer, **kw):
+            with _PROLOG:
+                return _answer(*a, **kw)
+        locked._prolog_locked = True
+        eng.answer = locked
+
+
 def _pipeline(system: str, *, sdk=None, cache_dir: Path | None = None):
     from app.api.profiles import PROFILES
     from vqa.pipeline import Pipeline, PipelineConfig
 
     cfg = PipelineConfig(**{**PROFILES[PROFILE_OF[system]], "cache_dir": cache_dir or SCENE_CACHE,
                             "answer_fallback": False})
-    return Pipeline(cfg, sdk=sdk or NoClaude())
+    pipe = Pipeline(cfg, sdk=sdk or NoClaude())
+    serialize_prolog(pipe)
+    return pipe
 
 
 def _jsonl(path: Path) -> list[dict]:
