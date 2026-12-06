@@ -1,7 +1,9 @@
 """Download services/rag's pinned files (assets_manifest.json "downloads"), checked by sha256.
 
     python scripts/fetch.py llama            # llama.cpp b11624 (+ CUDA runtime), unpacked for the runner
-    python scripts/fetch.py models [--bf16]  # Qwen3.5-9B Q4_K_M + mmproj (and the BF16 file)
+    python scripts/fetch.py models [--bf16]  # Qwen3.5-27B Q4_K_M + mmproj (the service's model since
+                                             # 2026-12-06), Qwen3.5-9B Q4_K_M + mmproj (the batch
+                                             # runner's default), and with --bf16 the 9B BF16 file
 
 Large files are fetched over several connections at once (some hosts limit each connection
 to ~100 KB/s from GitHub), and a partial download resumes. A file whose sha256 differs from

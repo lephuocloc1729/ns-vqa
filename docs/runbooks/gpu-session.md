@@ -1,5 +1,7 @@
 # GPU session runbook (RAG service)
 
+**Model (2026-12-06, ns-vqa plan part 9):** the service runs Qwen3.5-27B Q4_K_M (with its projector) for both the captions and the answers, one llama-server, about 24 GB on an RTX 5090. The setup downloads it beside the 9B (about 18 GB more), so allow a few more minutes.
+
 Goal: a rented GPU running the RAG service a few minutes after it boots, with nothing to type on the machine and nothing uploaded from the Mac. Measured on 2026-11-21: about 2–3 minutes (see `docs/results/gpu-session-2026-11-21.md`).
 
 ## Once
@@ -18,7 +20,7 @@ Goal: a rented GPU running the RAG service a few minutes after it boots, with no
    | Launch mode | SSH |
    | Docker options | `-p 8100:8100 -e HF_TOKEN=<the read-only token>` |
    | On-start script | `bash /app/scripts/onstart.sh` |
-   | Disk | 40 GB, or 60 GB to also run BF16 (then add `-e RAG_SETUP_ARGS=--bf16`) |
+   | Disk | 60 GB (the 27B and the 9B; since 2026-12-06), or 80 GB to also run the 9B BF16 (then add `-e RAG_SETUP_ARGS=--bf16`) |
 
    - vast.ai can also keep the token as an account-level environment variable (Account → Environment Variables), instead of in the template.
    - The token stays in vast.ai, never in this repo. Revoke it on Hugging Face if it ever leaks.
