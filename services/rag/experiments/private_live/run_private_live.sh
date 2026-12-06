@@ -18,6 +18,8 @@ IDS=$(realpath "$1")
 cd "$(dirname "$0")/../.."
 PY=${PY:-.venv/bin/python}
 OUT=${2:-outputs/private_live}
+# the answer model only (captions stay Qwen3.5-9B); qwen3.5-27b-gguf for plan part 9 (2026-12-05)
+ANSWER_MODEL=${ANSWER_MODEL:-qwen3.5-9b-gguf}
 DATA=data/raw/VLSP2025-MLQA-Natural/dataset
 if [ -e "$OUT" ] && [ -n "$(ls -A "$OUT" 2>/dev/null)" ]; then
   echo "refusing: $OUT is not empty (the live run happens once; choose a new folder)" >&2
@@ -43,7 +45,7 @@ echo "== 3 retrieval + answer, config C, live private captions and embeddings"
 $PY -m text_based_rag.natural_qa_runner \
   --dataset-root "$DATA" --split private_test --ids "$OUT/ids.json" \
   --output-dir "$OUT/answers" --embedding-model f2llm-v2-0.6b --embedding-dtype bf16 \
-  --answer-model qwen3.5-9b-gguf \
+  --answer-model "$ANSWER_MODEL" \
   --corpus-chunks artifacts/experiments/text_based_rag/natural_qa/t768_o64/f2llm-v2-0.6b/train \
   --reuse-precomputed-embeddings --query-embeddings-dir "$OUT/query_embeddings" \
   --fresh-captions --allow-incomplete-captions --caption-dir "$OUT/captions" \

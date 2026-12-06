@@ -337,3 +337,64 @@ The committee prefers three runs. Run 1 (above) is kept; runs 2 and 3 repeat it 
 - Row 4 ran at the frozen phase52 commit and rows 1–3 at the current one; the engine check above gives the size of that difference.
 - Rows 1–3 run on phase53's base (the road check on an empty scene, with the 27B) and row 4 on phase52; this matters only on photos with no sign, board or signal.
 - Results go in `docs/status.md`, then the thesis section and slides. This is the last experiment before the defense.
+
+## 8. The baselines with the same model as the self-hosted rows (approved, 2026-12-05)
+
+**Why (owner, 2026-12-05).** The baselines ran with Qwen3.5-9B (BF16, Transformers), the ablation's self-hosted rows with Qwen3.5-27B (Q4_K_M, llama.cpp). A reviewer could say the baselines had the weaker model. They are re-run with the self-hosted rows' exact model file, so the comparison is on one model. The owner's own Q4_K_M against BF16 check (Table 4.9: 119 of 146 by hand for both) supports Q4.
+
+### What runs
+
+- **The model:** `Qwen3.5-27B-Q4_K_M.gguf` with `mmproj-F16.gguf` (sha256 as in part 5), one llama-server on an RTX 5090, temperature 0, thinking off: the ablation's server.
+- **Settings:** each baseline's already-chosen setting only (Table 4.5): LexiSignVQA top-k 1, LowCost 5 few-shot examples. Retrieval, prompts and few-shots are unchanged; only the model calls go to the server.
+- **LexiSignVQA:** its saved public and private inputs, detections and sign crops, and its 489-vector Qdrant cache; a drop-in client for the server in place of the Transformers one; runners for top-k 1 only.
+- **LowCost:** its feature and embedding cache was not kept, so its own pipeline rebuilds it (Owlv2 boxes, C-RADIOv2-B image features, Jina v3 text embeddings, Qdrant, `build_retrieval5.py`) for train, public and private. **The check:** the rebuilt public top-5 must match the 9B public 5-shot run's saved `fewshot_ids`; only then is the private retrieval trusted (and the 9B private result stands as the same procedure). If it doesn't match, stop and report; the fallback is to re-run the 9B on the rebuild too.
+
+### Order and rule
+
+1. GPU session 1: the server, the LowCost rebuild and its check, then both baselines on public (100 questions each).
+2. The owner grades the 200 public answers on the baselines' rubric (1 / 0.5 / 0).
+3. **The rule, fixed before any 27B result:** a baseline runs on private only if its 27B public score is at least its 9B public score.
+4. GPU session 2: the private runs, once per baseline, sanitized inputs only. The owner grades them.
+5. The 27B figures are reported next to the 9B ones.
+
+### Decisions before the runs (owner, 2026-12-05)
+
+- **Blind grading, both models together:** per baseline, one shuffled sheet of its 9B and 27B public answers, identical answers merged, no labels; the owner grades it (1 / 0.5 / 0) and the rule compares the two scores from that sheet. The owner also writes down each baseline's earlier 9B public score before the runs.
+- **If LowCost's rebuild check fails (owner, 2026-12-05: option b):** the 9B is re-run on the rebuilt private retrieval too (BF16 Transformers, as its original run, with the server stopped while it runs), so the 9B and 27B private runs use the same examples; both are graded blind together.
+- **LowCost keeps its original training examples** (the earlier natural wording) in every run, so only the model changes; a run with the latest dataset's answers would be a separate configuration and is not planned.
+- **Table 4.5 shows both rows per baseline** (9B and 27B); every result is reported, a 27B public result that fails the rule and a 27B baseline above V2 included.
+- **GPU session 1 is capped at 6 hours;** if LexiSignVQA's environment takes too long, LowCost runs alone first.
+
+### After the public grading (owner, 2026-12-05, before any private result was read)
+
+- **Public, blind-graded by the owner (one sheet per baseline, 9B and 27B mixed):** LowCost 9B 73.0%, 27B 82.0%; LexiSignVQA 9B 87.0%, 27B 89.0%. Both pass the rule, so each runs once on private with the 27B.
+- **LowCost's rebuild check:** the saved training wording gave the 9B's exact public top-5 on 92 of 100 questions (top-1 on 100; 492 of the 500 examples in common; each of the 8 differs by one example). The MCQ wording gave 76. The saved wording is the rebuild.
+- **The private comparison is 27B only (owner: "we don't need to compare the 9B and 27B on private test, 27B win on public test so we just use it for the report").** The public test chose the baselines' model; only that model runs on private. Option (b) and any 9B private re-run or regrading are dropped, so the gate above no longer bears on any result: LowCost's 27B private run uses `retrieval5_private_saved.json`. Table 4.5 shows the 27B row per baseline only, and the thesis does not mention the 9B runs (owner, 2026-12-05: "just report the 27B for both baselines, don't need to mention 9B"). This replaces "Table 4.5 shows both rows per baseline" above. The 9B runs and their figures stay in the owner's `Baselines` folder and this plan.
+
+### Records and limits
+
+- Fresh output folders in the owner's `Baselines` folder, each with a manifest (model sha256, settings, input hashes, output counts). Nothing in the repo changes but this plan, `CLAUDE.md` and `docs/status.md`.
+- The assistant never opens `references.json`, grades or workbooks.
+- Image handling differs between Transformers and llama.cpp's projector; that is part of moving to the self-hosted rows' server.
+- Cost: about $0.5 an hour of GPU, about 6 hours in all; no Claude call.
+
+
+## 9. V2's fallback with the 27B (owner, 2026-12-05: "option (a), replace")
+
+### Why
+
+The RAG fallback ran on Qwen3.5-9B Q4_K_M. With only the answer model swapped to `Qwen3.5-27B-Q4_K_M.gguf` (configuration C, same captions, retrieval and few-shots; `natural_qa_runner.py --answer-model qwen3.5-27b-gguf`), the owner's blind public grades (one sheet, 9B and 27B mixed) gave 81.5% (9B) and 89.0% (27B). The fallback model is chosen on public, as for the baselines (part 8).
+
+### Decided before any private result
+
+- **Replace:** the 27B becomes V2's fallback model. Table 4.5's V2 and RAG-alone rows are the 27B versions. The 9B figures (V2 82.2%, RAG alone 81.5%) stay in `docs/status.md` and the earlier records, unchanged; whether the thesis names them is the owner's call.
+- **One private pass, deterministic:** the 27B RAG answers all 146 private questions once (configuration C, `RAG_LLAMA_PARALLEL=1`), with the private questions captioned and embedded live, as the earlier live RAG run. The GPU gets the private images and sanitized questions only (id, image id, question). No other private run.
+- **No Claude call:** V2's rule parts are System A's three stored private runs (phase52, unchanged). In each run, V2 = the stored rule answer where the rules decided, the 27B RAG answer where they did not (the same split as the benchmarked V2). Three runs, mean and spread.
+- **Grading:** the owner grades the 146 27B RAG answers in one blind sheet, on the same scale as the earlier V2 and RAG-alone hand grading (1 / 0.5 / 0). RAG alone = those grades. V2 = per run, the owner's existing grades for the rule-decided answers plus the new grades for the fallback answers; a script the owner runs combines them and prints the mean and spread only. The assistant never opens the private answers, the owner's sheets or the grades.
+- **Thesis:** the fallback model was changed after the benchmark, chosen on public, with one private pass; the Claude parts of V2 are unchanged.
+
+### Results and reporting (owner, 2026-12-06)
+
+- **Private, the owner's hand grades** (`rag_private.py import`, run by the owner; aggregates only): RAG alone (27B) **84.9%**; V2 with the 27B fallback **84.7% (sd 0.8)**, runs 84.2 / 84.2 / 85.6 (rules decided 96 / 99 / 98, fallback 50 / 47 / 48). Check: the same workbook gives the benchmarked 9B V2 as 82.2% (runs 82.9 / 80.1 / 83.6), as recorded.
+- **The thesis reports the 27B versions only (owner, 2026-12-06: "Don't report 9B version of both V2 and RAG alone").** The 9B V2 and RAG-alone figures stay in `docs/status.md` and this plan, not in the thesis.
+- With the 27B, V2 and RAG alone are tied (84.7% vs 84.9%); the case for V2 is the proof and citations on the rule-decided questions, not a higher score.
