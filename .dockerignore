@@ -8,6 +8,8 @@
 !prompts/
 !web/
 !docker/
+# B-YOLO's weights manifest only (the weights themselves never enter the image)
+!models/yolo26m_vtsdb100.yaml
 
 # re-excluded inside the whitelisted folders
 **/__pycache__
