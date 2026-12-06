@@ -285,6 +285,37 @@ def test_llama_servers_get_slots_with_the_full_context_each(monkeypatch, tmp_pat
     assert [flag(c, "-c") for c in seen] == ["131072", "131072"]
 
 
+def test_one_27b_server_captions_and_answers(monkeypatch, tmp_path):
+    """Since 2026-12-06 the service starts one llama-server (the 27B with its projector) and sends
+    the caption requests to it; no second model is loaded."""
+    launched, posted = [], []
+    monkeypatch.setattr(svc.RagEngine, "load_bank", lambda self: None)
+    monkeypatch.setattr(runner, "NaturalEncoder", lambda *a, **k: object())
+    monkeypatch.setattr(svc.Path, "is_file", lambda self: True)
+
+    class FakeServer:
+        def __init__(self, model_path=None, projector_path=None):
+            self.model_path, self.projector_path, self.url = model_path, projector_path, "http://127.0.0.1:9"
+
+        def launch(self, run, vision, context):
+            launched.append((self.model_path, self.projector_path, vision, context))
+
+    def post(url, json=None, timeout=None):
+        posted.append(url)
+        return type("R", (), {"raise_for_status": lambda self: None, "json": lambda self: {"choices": []}})()
+
+    monkeypatch.setattr(runner, "Server", FakeServer)
+    monkeypatch.setattr(svc.requests, "post", post)
+    e = svc.RagEngine()
+    e.start()
+    assert launched == [(svc.MODEL_27B, svc.PROJECTOR_27B, True, 65536)]
+    assert isinstance(e.caption_server, svc.SharedCaptionServer)
+    e.caption_server.chat({"messages": []})
+    assert posted == ["http://127.0.0.1:9/v1/chat/completions"]
+    assert svc.CONFIG_C["answer_model"] == "qwen3.5-27b-gguf"
+    assert e.caption_settings["model"] == str(svc.MODEL_27B)
+
+
 # ---------------------------------------------------------------------------- no test-split files
 TEST_SPLIT = ("public-test", "public_test", "private_test", "private-test")
 REFERENCE = svc.ROOT / "artifacts/public-test/text_based_rag/natural_qa/image_captioning/manifest.json"

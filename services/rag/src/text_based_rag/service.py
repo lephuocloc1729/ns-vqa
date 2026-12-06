@@ -4,7 +4,9 @@ The batch runner (`natural_qa_runner`) reads whole splits and writes run folders
 service answers one image + question with the models loaded once:
 
 1. caption: the query-caption request of `experiments/latency/caption_live.py` (same
-   prompt, schema, sampling and llama-server flags), on a warm caption server;
+   prompt, schema and sampling), sent to the warm answer server: since 2026-12-06 (ns-vqa
+   plan part 9) one Qwen3.5-27B Q4_K_M server captions and answers, so the two fit one 32 GB GPU
+   (the evaluated runs captioned with the 9B; `CaptionServer` keeps that 9B command line);
 2. representation: `query_representation`, as the runner builds it;
 3. embedding: `NaturalEncoder` (f2llm-v2-0.6b, BF16), as the runner's live path;
 4. retrieval: `retrieve_user_query` with config C's settings, over the corpus index and
@@ -59,15 +61,23 @@ TRAIN_EMBEDDINGS = ROOT / "artifacts/experiments/text_based_rag/natural_qa/query
 # test-split file (copied from the public-test caption manifest; tests/test_service.py checks it)
 CAPTION_SETTINGS = Path(__file__).with_name("caption_settings.json")
 
-# Configuration C: the README run command, the saved runs and the live private run.
+# The model of ns-vqa plan part 9 (2026-12-06): Qwen3.5-27B Q4_K_M with its projector, for the
+# captions and the answers (assets_manifest.json pins both files; scripts/fetch.py models).
+MODEL_27B = ROOT / "models/huggingface/Qwen3.5-27B-GGUF/Qwen3.5-27B-Q4_K_M.gguf"
+PROJECTOR_27B = MODEL_27B.with_name("mmproj-F16.gguf")
+
+# Configuration C (the README run command and its retrieval settings) with the 27B as its only
+# model. Before 2026-12-06 the service ran the 9B (answer_model qwen3.5-9b-gguf, model_sha256
+# 03b74727…, projector_sha256 f70dc350…), as the saved and live private runs did.
 CONFIG_C = {
-    "embedding_model": "f2llm-v2-0.6b", "embedding_dtype": "bf16", "answer_model": "qwen3.5-9b-gguf",
+    "embedding_model": "f2llm-v2-0.6b", "embedding_dtype": "bf16", "answer_model": "qwen3.5-27b-gguf",
+    "caption_model": "qwen3.5-27b-gguf (the answer server)",
     "fewshot_k": 5, "answer_with_images": True, "context_size": 65536, "current_context_budget": 20000,
     "answer_max_tokens": 2048, "fresh_captions": True, "allow_incomplete_captions": True,
     "retrieval": {"corpus_k": 5, "examples_k": 4, "high_examples_k": 3, "low_threshold": 0.70,
                   "high_threshold": 0.7835, "weight_high": 0.87, "weight_middle": 0.05, "weight_low": 0.40},
-    "model_sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
-    "projector_sha256": "f70dc3509053962b0d0d3ee8a7eacebf5d60aa560cad78254ae8698516ae029f",
+    "model_sha256": "84b5f7f112156d63836a01a69dc3f11a6ba63b10a23b8ca7a7efaf52d5a2d806",
+    "projector_sha256": "458bc46d8f275866fde5d88c9c554d9d462a6e8e3a028090d9850e17ab6a1217",
     "llama_cpp": "b11624",
 }
 CONFIG_VERSION = "rag-c@" + hashlib.sha256(json.dumps(CONFIG_C, sort_keys=True).encode()).hexdigest()[:12]
@@ -177,6 +187,21 @@ class CaptionServer:
         if self.process is not None and self.process.poll() is None:
             self.process.terminate()
             self.process.wait(timeout=20)
+
+
+class SharedCaptionServer:
+    """Caption requests sent to the warm answer server (one model in GPU memory)."""
+
+    def __init__(self, answer_server: Any) -> None:
+        self.answer_server = answer_server
+
+    def chat(self, payload: dict[str, Any]) -> dict[str, Any]:
+        r = requests.post(self.answer_server.url + "/v1/chat/completions", json=payload, timeout=(10, 900))
+        r.raise_for_status()
+        return r.json()
+
+    def close(self) -> None:
+        pass                                    # the answer server is closed on its own
 
 
 def generate_streaming(server: Any, messages: list, schema: dict, max_tokens: int,
@@ -369,16 +394,18 @@ class RagEngine:
         settings = dict(json.loads(CAPTION_SETTINGS.read_text(encoding="utf-8"))["settings"])
         if settings.get("prompt") != cap.QUERY_PROMPT or settings.get("max_new_tokens") != cap.MAX_NEW_TOKENS:
             raise RuntimeError("the caption prompt or token limit differs from the reference artifacts")
-        settings.update(model=str(cap.CORPUS_MODEL), projector=str(cap.PROJECTOR))
+        settings.update(model=str(MODEL_27B), projector=str(PROJECTOR_27B))
         self.caption_settings = settings
         if self.encoder is None:
             self.encoder = runner.NaturalEncoder(CONFIG_C["embedding_model"], CONFIG_C["embedding_dtype"])
-        if self.caption_server is None:
-            self.caption_server = CaptionServer(int(settings["context_size"]))
-            self.caption_server.launch(self.run.folder)
         if self.answer_server is None:
-            self.answer_server = runner.Server()
+            for f in (MODEL_27B, PROJECTOR_27B):
+                if not f.is_file():
+                    raise FileNotFoundError(f"missing {f}: run scripts/fetch.py models")
+            self.answer_server = runner.Server(MODEL_27B, PROJECTOR_27B)
             self.answer_server.launch(self.run, CONFIG_C["answer_with_images"], CONFIG_C["context_size"])
+        if self.caption_server is None:
+            self.caption_server = SharedCaptionServer(self.answer_server)
 
     def close(self) -> None:
         for s in (self.caption_server, self.answer_server):
