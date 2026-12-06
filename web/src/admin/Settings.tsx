@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { admin, type Live, type SettingsView } from "./api";
 import { fmtInt, fmtUsd } from "./format";
+import CompareCard from "./CompareCard";
 import GpuCard from "./GpuCard";
 
 const MODES: Record<Live["answer_fallback"], string> = {
@@ -61,6 +62,7 @@ export default function Settings({ onError }: { onError: (e: unknown) => void })
       </p>
 
       <GpuCard onChange={load} onError={onError} />
+      <CompareCard onError={onError} />
 
       <fieldset>
         <legend>Trả lời dự phòng {tag("answer_fallback")}</legend>

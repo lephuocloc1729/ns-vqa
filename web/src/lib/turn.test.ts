@@ -119,4 +119,12 @@ describe("turnReducer", () => {
       .toBe("Xe khách có được rẽ trái không?");
     expect(turnFromStored("k", stored(), "u").understoodAs).toBeNull();
   });
+
+  it("records which system answers (the system switch)", () => {
+    expect(newTurn("k", "q", "u").system).toBe("signcite");
+    expect(run([ev("turn", { turn_id: "t3", session_id: "s1", system: "b_yolo" })], newTurn("k", "q", "u", "b_yolo")).system)
+      .toBe("b_yolo");
+    expect(turnFromStored("k", stored({ system: "b_qwen" }), "u").system).toBe("b_qwen");
+    expect(turnFromStored("k", stored(), "u").system).toBe("signcite"); // an older server sends none
+  });
 });

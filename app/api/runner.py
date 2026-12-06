@@ -17,6 +17,12 @@ of the process; docs/plans/concurrent-answers.md has the review behind this:
 
 Live settings (app/api/live.py): `prepare(pipe)` runs at the start of each answer, in its worker
 thread, and may swap the pipeline's fallback (`instrument_fallback` wraps a new one first).
+
+Other systems (the system switch, app/api/compare.py): `factories` maps a system id to a factory
+for another pipeline, built on first use and instrumented the same way. They share the answer slots
+and the one Prolog lock (every engine keeps its options on its own instance and asserts a scene's
+facts under that lock, so no profile's switches reach another's answers). `prepare` (the live
+settings) runs only for the default pipeline: the other systems keep their profile's settings.
 """
 
 from __future__ import annotations
@@ -78,12 +84,15 @@ class _Turn:
 
 
 class PipelineRunner:
+    DEFAULT = "default"
+
     def __init__(self, factory: Callable[[], Any], slots: int = 1,
-                 prepare: Callable[[Any], None] | None = None) -> None:
-        self._factory = factory
+                 prepare: Callable[[Any], None] | None = None,
+                 factories: dict[str, Callable[[], Any]] | None = None) -> None:
+        self._factories: dict[str, Callable[[], Any]] = {**(factories or {}), self.DEFAULT: factory}
         self._prepare = prepare
-        self._pipe: Any = None
-        self._lock = threading.Lock()            # building the pipeline
+        self._pipes: dict[str, Any] = {}
+        self._lock = threading.Lock()            # building a pipeline
         self._prolog = threading.Lock()          # every engine.answer: one Prolog per process
         self.slots = max(1, int(slots))
         self._exec = ThreadPoolExecutor(max_workers=self.slots, thread_name_prefix="pipeline")
@@ -93,18 +102,32 @@ class PipelineRunner:
 
     @property
     def loaded(self) -> bool:
-        return self._pipe is not None
+        return self.DEFAULT in self._pipes
+
+    @property
+    def systems(self) -> tuple[str, ...]:
+        return tuple(self._factories)
 
     @property
     def pipeline(self) -> Any:
-        with self._lock:
-            if self._pipe is None:
-                self._pipe = self._factory()
-                self._instrument(self._pipe)
-            return self._pipe
+        return self.pipeline_for(self.DEFAULT)
 
-    def submit(self, image_path: Path, question: str, emit: Emit | None = None) -> Future:
-        return self._exec.submit(self._run, image_path, question, emit)
+    def pipeline_for(self, system: str) -> Any:
+        if system not in self._factories:
+            raise KeyError(f"unknown system {system!r}")
+        with self._lock:
+            if system not in self._pipes:
+                pipe = self._factories[system]()
+                self._instrument(pipe)
+                self._pipes[system] = pipe
+            return self._pipes[system]
+
+    def submit(self, image_path: Path, question: str, emit: Emit | None = None,
+               system: str | None = None) -> Future:
+        system = system or self.DEFAULT
+        if system not in self._factories:
+            raise KeyError(f"unknown system {system!r}")
+        return self._exec.submit(self._run, image_path, question, emit, system)
 
     def shutdown(self) -> None:
         self._exec.shutdown(wait=False, cancel_futures=True)
@@ -121,9 +144,9 @@ class PipelineRunner:
             shutil.copyfile(image_path, own)
         return own
 
-    def _run(self, image_path: Path, question: str, emit: Emit | None) -> Any:
-        pipe = self.pipeline
-        if self._prepare is not None:
+    def _run(self, image_path: Path, question: str, emit: Emit | None, system: str = DEFAULT) -> Any:
+        pipe = self.pipeline_for(system)
+        if self._prepare is not None and system == self.DEFAULT:
             self._prepare(pipe)                 # live settings, before this answer starts
         turn = _Turn(emit=emit, t0=time.monotonic())
         try:

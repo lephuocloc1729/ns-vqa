@@ -64,6 +64,7 @@ class Turn(Base):
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     account: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)  # the site login that asked
     understood_as: Mapped[str | None] = mapped_column(Text, nullable=True)   # a follow-up, rewritten (app/api/followup.py)
+    system: Mapped[str | None] = mapped_column(String(16), nullable=True)    # the system switch; None: SignCite
     session: Mapped[ChatSession] = relationship(back_populates="turns")
     feedback: Mapped[list["Feedback"]] = relationship(back_populates="turn", order_by="Feedback.created_at")
 
@@ -162,10 +163,10 @@ class Store:
             return s.get(ChatSession, session_id)
 
     def start_turn(self, session_id: str, question: str, image_sha256: str, account: str | None = None,
-                   understood_as: str | None = None) -> Turn:
+                   understood_as: str | None = None, system: str | None = None) -> Turn:
         with self.db() as s:
             t = Turn(session_id=session_id, question=question, image_sha256=image_sha256, account=account,
-                     understood_as=understood_as)
+                     understood_as=understood_as, system=system)
             s.add(t)
             s.commit()
             return t

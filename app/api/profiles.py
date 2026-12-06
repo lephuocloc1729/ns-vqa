@@ -63,9 +63,13 @@ PROFILES["system_b_yolo"] = {**PROFILES["system_b"], "read_plates": True}
 PROFILES["system_b_qwen"] = {**PROFILES["system_b2"], "yolo_backup": False}
 
 
-def pipeline_config(settings: Settings) -> PipelineConfig:
-    if settings.profile not in PROFILES:
-        raise ValueError(f"unknown profile {settings.profile!r}; one of {sorted(PROFILES)}")
-    return PipelineConfig(**PROFILES[settings.profile],
-                          answer_fallback=settings.answer_fallback != "off",
+def pipeline_config(settings: Settings, profile: str | None = None,
+                    answer_fallback: bool | None = None) -> PipelineConfig:
+    """The API's pipeline (settings.profile), or another profile's (the system switch, app/api/compare.py:
+    its systems run with no answer fallback, as in the ablation)."""
+    profile = profile or settings.profile
+    if profile not in PROFILES:
+        raise ValueError(f"unknown profile {profile!r}; one of {sorted(PROFILES)}")
+    fallback = settings.answer_fallback != "off" if answer_fallback is None else answer_fallback
+    return PipelineConfig(**PROFILES[profile], answer_fallback=fallback,
                           cache_dir=settings.scene_cache, cache_only=False, max_spend=settings.max_spend)

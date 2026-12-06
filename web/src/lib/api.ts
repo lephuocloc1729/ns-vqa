@@ -1,7 +1,7 @@
 // The API client. Paths are relative: the Vite dev server (and nginx later) forwards /v1 to the API.
 
 import { readSse } from "./sse";
-import type { Feedback, TurnOut } from "./types";
+import type { Feedback, SystemInfo, TurnOut } from "./types";
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -48,6 +48,10 @@ export const demoThumbUrl = (sha: string) => `/v1/demo/${sha}/thumb`;
 export const getDemo = () =>
   getJson<{ enabled: boolean; items: DemoPhoto[] }>("/v1/demo").then((d) => (d.enabled ? d.items : []), () => []);
 
+/** The system switch: off (an empty list) unless the admin site has comparison mode on. */
+export const getSystems = () =>
+  getJson<{ enabled: boolean; items: SystemInfo[] }>("/v1/systems").then((d) => (d.enabled ? d.items : []), () => []);
+
 export const getTurn = (id: string) => getJson<TurnOut>(`/v1/turns/${encodeURIComponent(id)}`);
 
 export const getTurns = (sessionId: string) =>
@@ -75,11 +79,14 @@ export async function askStream(
   sessionId: string | null,
   onEvent: (event: string, data: Record<string, unknown>) => void,
   signal?: AbortSignal,
+  opts: { system?: string | null; rewrite?: boolean } = {},
 ): Promise<void> {
   const form = new FormData();
   form.append("image", image, (image as File).name || "photo.jpg");
   form.append("question", question);
   if (sessionId) form.append("session_id", sessionId);
+  if (opts.system && opts.system !== "signcite") form.append("system", opts.system);
+  if (opts.rewrite === false) form.append("rewrite", "false");
   const res = await fetch("/v1/ask/stream", {
     method: "POST", body: form, signal, headers: { Accept: "text/event-stream" },
   });

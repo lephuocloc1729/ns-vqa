@@ -398,3 +398,61 @@ The RAG fallback ran on Qwen3.5-9B Q4_K_M. With only the answer model swapped to
 - **Private, the owner's hand grades** (`rag_private.py import`, run by the owner; aggregates only): RAG alone (27B) **84.9%**; V2 with the 27B fallback **84.7% (sd 0.8)**, runs 84.2 / 84.2 / 85.6 (rules decided 96 / 99 / 98, fallback 50 / 47 / 48). Check: the same workbook gives the benchmarked 9B V2 as 82.2% (runs 82.9 / 80.1 / 83.6), as recorded.
 - **The thesis reports the 27B versions only (owner, 2026-12-06: "Don't report 9B version of both V2 and RAG alone").** The 9B V2 and RAG-alone figures stay in `docs/status.md` and this plan, not in the thesis.
 - With the 27B, V2 and RAG alone are tied (84.7% vs 84.9%); the case for V2 is the proof and citations on the rule-decided questions, not a higher score.
+
+## 10. A system switch in the web app: System A, B-Qwen and B-YOLO on the same question (approved, 2026-12-06)
+
+Status: **approved by the owner (2026-12-06: "Approve, build it").** Live server only. It changes no recorded figure: the benchmark (`phase52`), the ablation's three rows and their freeze records stay as they are, and the switch reuses the ablation's profiles unchanged, so no new freeze record and no entry in `LATER_SWITCHES` is needed.
+
+**Why.** The committee asked to compare the perception options live in the demo, not only in the ablation's table (Chapter 4, Tables 4.9–4.10). A visitor picks a system, asks a question about a photo, and can ask the same question again with another system.
+
+### What the visitor can choose
+
+| Choice in the app | Profile | Perception | Parser and writer | Fallback |
+|---|---|---|---|---|
+| **SignCite (Claude)**, the default | `phase54` (live, unchanged) | Claude Haiku, two-pass, guide boards | Claude Sonnet / Haiku | the 27B RAG, when connected |
+| **B-Qwen** | `system_b_qwen` (the ablation's row 2) | the 27B reads the whole photo | the 27B | none: an undecided question says so |
+| **B-YOLO** | `system_b_yolo` (the ablation's row 1) | YOLO26 codes + the 27B reading numbers and plates | the 27B | none |
+
+- The B rows run exactly as in the ablation, so what the committee sees is the system that was measured. They do **not** get phase54's live additions (the road check on every photo, the sign-chart reply, the new reply texts, the unusable-plate rule); the app says so in one line under the switch. *Alternative (owner to decide):* give the B rows phase54's switches too; then they are no longer the measured systems, and the road check would run on the 27B with a prompt validated only on Haiku.
+- No fallback for the B rows, as in the ablation: the comparison is about the rules side.
+
+### Where things run (no new Docker service)
+
+1. **The 27B for B-Qwen and B-YOLO: the RAG's own llama-server.** One model fits the GPU (about 24 GB of 32), so the B rows share it instead of loading a second copy. The RAG service gets a pass-through route (`/llm/v1/chat/completions`, `/llm/v1/models`) on its existing port, which the SSH tunnel already forwards; the API's local client points there (`VQA_LOCAL_BASE_URL`). The route serves the model under the alias the B profiles expect (`qwen3.5-27b-q4_k_m`). The server already runs `--jinja --reasoning off`, as the B rows did.
+   - **Check on the GPU session:** the B rows' parser prompt fits the RAG's per-slot context (65,536 tokens; the B runs used 32,768 per slot), and a B answer from the shared server matches the stored ablation answer for a handful of train_dev questions (same model file and flags, temperature 0).
+   - **Queueing:** the server answers one request at a time (`--parallel 1`, kept for the RAG's determinism), so a B question waits behind a RAG answer and vice versa. Expected time per B question: about 20–60 s (parse, photo read, writer; B-YOLO adds one reader call per sign). Measured on the GPU session and shown in the app.
+2. **YOLO: in the API process, on the demo server's CPU.** `system_b_yolo` already runs YOLO in-process. The API image gets the `yolo` extra (ultralytics, CPU-only torch) and the YOLO26m weights checked against their manifest (`VQA_YOLO_WEIGHTS`). The model loads only when B-YOLO is first chosen.
+   - **Check before deploying:** the API container's memory with YOLO loaded on the 4 GB VPS (target: total use stays under about 3 GB with Postgres and monitoring), and YOLO's time per photo on 2 vCPU (expected about 1 s).
+   - *Fallback if memory is too tight:* run YOLO on the GPU machine behind the same pass-through, at the cost of more code in the RAG service.
+3. **The B rows need a connected GPU.** Without one, the switch shows them greyed out ("cần kết nối GPU").
+
+### Code (no GPU)
+
+1. **Several pipelines in one API** (`app/api/runner.py`): a pipeline per profile, built on first use and shared by the answer slots, keyed by the choice. They share the one Prolog runtime (janus has one per process); a test checks that the engine options each profile sets are passed per answer, so one profile's switches never leak into another's answers.
+2. **The request** (`POST /v1/ask`, `/v1/ask/stream`): an optional `system` field (`signcite` default, `b_qwen`, `b_yolo`); unknown values are refused; B values are refused with a clear error when the comparison is off or no GPU is connected.
+3. **Storage:** a `system` column on `turn` (added by the existing column migration), so the history and the admin console show which system answered. Follow-up questions keep the system of the question they follow.
+4. **Admin console:** a switch "comparison mode" (`app_setting` key `compare_systems`, off by default), next to the demo-photo switch.
+5. **Web app:** when comparison mode is on, a selector above the question box (SignCite · B-Qwen · B-YOLO), a system label on every answer, and an "Ask with …" button under an answer that re-asks the same photo and question with another system, so two answers sit one under the other.
+6. **RAG service:** the pass-through route, with a test that it forwards to the warm server and refuses other paths. The RAG's answers, configuration and version are unchanged.
+7. **Tests** with the fake local server and a fake YOLO: the field's validation, the per-profile pipelines, the stored `system`, the greyed-out state without a GPU, and phase54 unchanged when `system` is absent.
+
+### GPU session (about 1–2 hours, about $1)
+
+1. Start the RAG service as for the demo (`docs/runbooks/gpu-session.md`).
+2. Run the checks above: context size, a few train_dev answers matching the stored ablation answers, time per B question.
+3. On the demo server with the new image: memory with YOLO loaded, then one photo asked under all three systems.
+4. Destroy the instance.
+
+### Spend
+
+No Claude call for the B rows. The SignCite row costs what it costs today (about $0.009 per question). GPU time only, during the check session and the defense.
+
+### After it ships
+
+- **Thesis:** Section 5.7 gets a paragraph on the switch (what can be chosen, that the B rows are the ablation's systems without the fallback or phase54's additions, and that it is a demonstration, not a measurement); one line in the user-interface section and one in the admin console's list; the `turn` table gains `system` (Table 3.4, Figure 3.8). Chapter 4 is unchanged. Table 3.3 and Figure 3.4 are unchanged, because no service is added.
+- **Slides and scripts:** a demo step on slide 19 (one photo under the three systems) and a line on slide 9 pointing to it.
+
+### Not done
+
+- A Claude-scenes-with-the-27B row (the ablation's row 3): it needs Claude's scene and the 27B's parser in one pipeline, which no live profile has.
+- Any score from the live switch: the comparison's figures stay the ablation's.

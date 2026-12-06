@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { ANSWERED_BY, fmtSeconds, stageLabel } from "../lib/labels";
 import type { TurnState } from "../lib/turn";
-import type { Feedback } from "../lib/types";
+import type { Feedback, SystemInfo } from "../lib/types";
 import { Evidence, Notes, RagBadge, RagSources, hasEvidence } from "./Details";
 import FeedbackBar from "./FeedbackBar";
 import { Check, ChevronDown, ChevronRight, Spinner } from "./Icons";
+import { AskWith, systemLabel } from "./SystemPicker";
 
 // What the spinner says, from the stages seen so far. Perception and parsing run in parallel,
 // so their events come in either order.
@@ -34,12 +35,15 @@ function LiveStages({ t }: { t: TurnState }) {
   );
 }
 
-export default function TurnView({ t, showImage, selected, onSelect, onFeedback }: {
+export default function TurnView({ t, showImage, selected, onSelect, onFeedback, systems = [], busy = false, onAskWith }: {
   t: TurnState;
   showImage: boolean; // the photo differs from the previous question's
   selected: boolean;
   onSelect: () => void;
   onFeedback: (f: Feedback) => void;
+  systems?: SystemInfo[]; // the system switch: empty unless comparison mode is on
+  busy?: boolean;
+  onAskWith?: (system: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const r = t.result;
@@ -62,6 +66,9 @@ export default function TurnView({ t, showImage, selected, onSelect, onFeedback 
       </div>
 
       <div className="msg-bot">
+        {(systems.length > 0 || t.system !== "signcite") && (
+          <span className="system-tag" data-testid="system-tag">{systemLabel(systems, t.system)}</span>
+        )}
         {t.phase === "streaming" && (
           <>
             <LiveStages t={t} />
@@ -99,6 +106,7 @@ export default function TurnView({ t, showImage, selected, onSelect, onFeedback 
               </>
             )}
             {t.turnId && <FeedbackBar turnId={t.turnId} answer={r.answer ?? ""} given={t.feedback} onSent={onFeedback} />}
+            {onAskWith && <AskWith items={systems} current={t.system} busy={busy} onAsk={onAskWith} />}
           </>
         )}
       </div>

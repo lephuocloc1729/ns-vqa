@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
-import { ApiError, askStream, getDemo, getTurn, getTurns, imageUrl, recoverTurn, type DemoPhoto } from "./lib/api";
+import { ApiError, askStream, getDemo, getSystems, getTurn, getTurns, imageUrl, recoverTurn, type DemoPhoto } from "./lib/api";
 import {
   forgetSession, loadFlag, loadSessionId, loadSessions, loadTheme, rememberSession, saveFlag, saveSessionId, saveTheme,
   type KnownSession, type Theme,
@@ -10,8 +10,10 @@ import DemoGallery from "./components/DemoGallery";
 import { Menu, PanelLeft, PanelRight, Pencil } from "./components/Icons";
 import PhotoPanel from "./components/PhotoPanel";
 import Sidebar, { THEME_LABEL, THEME_NEXT, ThemeIcon } from "./components/Sidebar";
+import SystemPicker from "./components/SystemPicker";
 import TurnView from "./components/TurnView";
 import { PRODUCT } from "./lib/brand";
+import type { SystemInfo } from "./lib/types";
 
 const MAX_BYTES = 10 * 1024 * 1024; // the API's default VQA_MAX_IMAGE_MB
 
@@ -76,6 +78,8 @@ export default function App() {
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const [demos, setDemos] = useState<DemoPhoto[]>([]);
   const [demoPicked, setDemoPicked] = useState<string | null>(null);
+  const [systems, setSystems] = useState<SystemInfo[]>([]); // the system switch: empty unless comparison mode is on
+  const [system, setSystem] = useState("signcite");
   const endRef = useRef<HTMLDivElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
 
@@ -122,6 +126,7 @@ export default function App() {
         setServer({ ok: true, fallback: v.answer_fallback, profile: v.profile }))
       .catch(() => setServer({ ok: false }));
     void getDemo().then(setDemos);
+    void getSystems().then(setSystems);
     const linked = turnFromHash();
     if (linked) {
       getTurn(linked)
@@ -193,7 +198,8 @@ export default function App() {
     return () => window.removeEventListener("paste", onPaste);
   }, [busy, pickFile]);
 
-  async function run(key: string, blob: Blob, q: string, sid: string | null, retry: boolean): Promise<void> {
+  async function run(key: string, blob: Blob, q: string, sid: string | null, retry: boolean,
+                     opts: { system?: string; rewrite?: boolean } = {}): Promise<void> {
     const act = (action: TurnAction) => dispatch({ type: "turn", key, action });
     let turnId: string | null = null;
     let final = false;
@@ -208,11 +214,11 @@ export default function App() {
         }
         if (event === "answer" || event === "error") final = true;
         act({ type: "event", event, data });
-      });
+      }, undefined, opts);
     } catch (e) {
       if (e instanceof ApiError && e.status === 404 && sid && retry) {
         adoptSession(null); // the server no longer knows this session: start a new one
-        return run(key, blob, q, null, false);
+        return run(key, blob, q, null, false, opts);
       }
       if (!turnId) {
         act({ type: "fail", error: e instanceof Error ? e.message : "Không kết nối được máy chủ." });
@@ -230,6 +236,13 @@ export default function App() {
     }
   }
 
+  // refresh which systems are available (the GPU may have connected or gone) before each question
+  const refreshSystems = useCallback(() => getSystems().then((s) => {
+    setSystems(s);
+    if (!s.some((x) => x.id === system && x.available)) setSystem("signcite");
+    return s;
+  }), [system]);
+
   async function ask(override?: string) {
     const q = (override ?? question).trim();
     if (!q || busy) return;
@@ -242,16 +255,38 @@ export default function App() {
     try {
       const blob = photo.blob ?? (await (await fetch(photo.url)).blob());
       const key = newKey();
-      dispatch({ type: "add", turn: newTurn(key, q, photo.url) });
+      const use = systems.length ? system : "signcite";
+      dispatch({ type: "add", turn: newTurn(key, q, photo.url, use) });
       setSelected(key);
       setQuestion("");
       setPhotoErr(null);
       setPhoto((p) => (p ? { ...p, name: null, size: null } : p)); // now the photo of a question
-      await run(key, blob, q, sessionId, true);
+      await run(key, blob, q, sessionId, true, { system: use });
     } catch {
       setPhotoErr("Không đọc được ảnh đã chọn. Hãy chọn lại ảnh.");
     } finally {
       setBusy(false);
+    }
+  }
+
+  // "Hỏi bằng …": the same photo and the question as it was answered, with another system; already
+  // complete, so the API does not rewrite it as a follow-up
+  async function askWith(t: TurnState, sys: string) {
+    if (busy || !t.imageUrl) return;
+    setBusy(true);
+    setLoadErr(null);
+    try {
+      const q = t.understoodAs ?? t.question;
+      const blob = await (await fetch(t.imageUrl)).blob();
+      const key = newKey();
+      dispatch({ type: "add", turn: newTurn(key, q, t.imageUrl, sys) });
+      setSelected(key);
+      await run(key, blob, q, sessionId, true, { system: sys, rewrite: false });
+    } catch {
+      setLoadErr("Không đọc lại được ảnh của câu hỏi này.");
+    } finally {
+      setBusy(false);
+      void refreshSystems();
     }
   }
 
@@ -297,6 +332,10 @@ export default function App() {
       onForget={(id) => setSessions(forgetSession(id))}
       onTheme={() => setTheme(THEME_NEXT[theme])}
       onClose={inDrawer ? () => setDrawer(false) : undefined} />
+  );
+  const picker = (
+    <SystemPicker items={systems} value={system} busy={busy}
+      onChange={(id) => { setSystem(id); void refreshSystems(); }} />
   );
   const composer = (
     <Composer ref={textRef} busy={busy} error={photoErr} question={question} onQuestion={setQuestion}
@@ -348,6 +387,7 @@ export default function App() {
             {/* the box is the anchor: the greeting sits just above it and grows upward if it wraps */}
             <div className="hero-anchor">
               <h2>Hỏi biển báo trong ảnh của bạn</h2>
+              {picker}
               {composer}
               <DemoGallery items={demos} picked={demoPicked} busy={busy} onPick={pickDemo}
                 onQuestion={(q) => { setQuestion(q); textRef.current?.focus(); }} />
@@ -362,12 +402,15 @@ export default function App() {
                 return (
                   <TurnView key={t.key} t={t} showImage={!same} selected={t.key === selected && turns.some((o) => o.imageUrl !== t.imageUrl)}
                     onSelect={() => selectTurn(t)}
-                    onFeedback={(f) => dispatch({ type: "turn", key: t.key, action: { type: "feedback", feedback: f } })} />
+                    onFeedback={(f) => dispatch({ type: "turn", key: t.key, action: { type: "feedback", feedback: f } })}
+                    systems={systems} busy={busy}
+                    onAskWith={systems.length && t.phase === "done" ? (sys) => void askWith(t, sys) : undefined} />
                 );
               })}
               <div ref={endRef} />
             </div>
             <div className="composer-dock">
+              {picker}
               {composer}
               <p className="footnote">Câu trả lời của hệ luật có căn cứ và chứng minh; câu trả lời RAG chưa được hệ luật kiểm chứng.</p>
             </div>

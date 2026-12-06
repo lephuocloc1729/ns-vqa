@@ -2,6 +2,8 @@
 
 **Model (2026-12-06, ns-vqa plan part 9):** the service runs Qwen3.5-27B Q4_K_M (with its projector) for both the captions and the answers, one llama-server, about 24 GB on an RTX 5090. The setup downloads it beside the 9B (about 18 GB more), so allow a few more minutes.
 
+**The system switch (2026-12-06, ns-vqa plan part 10):** the same session also serves B-Qwen and B-YOLO through the RAG's pass-through route (`/llm/v1/models`, `/llm/v1/chat/completions`, alias `qwen3.5-27b-q4_k_m`) on the tunnel's port, so nothing extra starts on the GPU. On the demo server: B-YOLO's weights in `models/yolo/` (models/README.md), then admin console → Cài đặt → Chế độ so sánh. With one RAG worker, a B call and a RAG answer take turns.
+
 Goal: a rented GPU running the RAG service a few minutes after it boots, with nothing to type on the machine and nothing uploaded from the Mac. Measured on 2026-11-21: about 2–3 minutes (see `docs/results/gpu-session-2026-11-21.md`).
 
 ## Once

@@ -63,6 +63,7 @@ export interface TurnOut {
   status: "running" | "done" | "error" | string;
   question: string;
   understood_as?: string | null; // a follow-up, rewritten into the question that was answered
+  system?: string; // which system answered (the system switch, app/api/compare.py); signcite by default
   image_sha256: string;
   answer: string | null;
   verdict: string | null;
@@ -110,4 +111,14 @@ export interface ReasonView {
   truth: string;
   steps: ProofStep[];
   rules: RuleCard[];
+}
+
+/** A system the visitor may pick when comparison mode is on (GET /v1/systems). */
+export interface SystemInfo {
+  id: string;
+  label: string;
+  note: string;
+  available: boolean;
+  reason: string;
+  default: boolean;
 }

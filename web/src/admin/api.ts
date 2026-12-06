@@ -168,6 +168,21 @@ export interface Demo {
   items: DemoItem[];
 }
 
+export interface CompareSystem {
+  id: string;
+  label: string;
+  note: string;
+  available: boolean;
+  reason: string;
+  default: boolean;
+}
+
+export interface Compare {
+  /** true: visitors may pick B-Qwen or B-YOLO (app/api/compare.py) */
+  enabled: boolean;
+  items: CompareSystem[];
+}
+
 export const admin = {
   overview: (r: Range) => call<Overview>(`/v1/admin/overview${rangeQuery(r)}`),
   turns: (r: Range, f: Record<string, string | number | null>) => call<Page<TurnSummary>>(`/v1/admin/turns${rangeQuery(r, f)}`),
@@ -194,6 +209,8 @@ export const admin = {
     call<{ login_required: boolean }>("/v1/admin/site-login", json("PUT", { required })),
   deleteAccount: (name: string) =>
     call<{ name: string; deleted: boolean }>(`/v1/admin/accounts/${encodeURIComponent(name)}`, { method: "DELETE" }),
+  compare: () => call<Compare>("/v1/admin/compare"),
+  setCompareEnabled: (enabled: boolean) => call<Compare>("/v1/admin/compare", json("PUT", { enabled })),
   demo: () => call<Demo>("/v1/admin/demo"),
   setDemoEnabled: (enabled: boolean) => call<Demo>("/v1/admin/demo", json("PUT", { enabled })),
   addDemo: (image: File, caption: string, questions: string[]) => {
