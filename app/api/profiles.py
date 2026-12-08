@@ -42,7 +42,8 @@ PROFILES["phase54"] = {**PROFILES["phase53"], "scope_always": True, "scope_versi
                        "sign_meaning_template": True,   # owner, 2026-12-04: "biển gì?" with its plates
                        "unread_plates": True,           # owner, 2026-12-04: an unusable plate -> unknown
                        "ask_missing_fact": True,        # owner, 2026-12-08: ask for the missing fact, no RAG
-                       "missing_slot_guard": True}      # owner, 2026-12-08: the parser's missing_slots
+                       "missing_slot_guard": True,      # owner, 2026-12-08: the parser's missing_slots
+                       "complete_time_windows": True}   # owner, 2026-12-08: windows cut off on a plate
 # system_b (owner, 2026-12-01; docs/plans/committee-review-3.md parts 2-4): the committee's comparison
 # system. Same rules, parser prompt, writer prompt and switches as phase53; YOLO26 perception with a
 # local vision model reading numbers, and self-hosted models for every other call (VQA_LOCAL_*).
