@@ -1826,6 +1826,10 @@ class Engine:
             self._parents = {c: p for c, p in r["L"]}
         return self._parents
 
+    def vehicle_parents(self) -> dict[str, str]:
+        """The vehicle hierarchy, class -> parent (kb/ontology.pl's is_a/2)."""
+        return dict(self._hierarchy())
+
     def report_classes(self, results: dict[str, tuple[str, dict[str, Any]]],
                        want: str) -> tuple[list[str], list[str]]:
         """Classes whose verdict is `want`, at the broadest level (a class is left out

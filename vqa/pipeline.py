@@ -550,7 +550,7 @@ class Pipeline:
 
         if why == "unknown" and self.config.ask_missing_fact and engine_answer is not None:
             digest = build_digest(engine_answer, scene, self.engine.catalog, with_open_checks=True,
-                                  action=_asked_action(pr.query))
+                                  action=_asked_action(pr.query), parents=self.engine.vehicle_parents())
             if (ask := missing_fact_question(digest)) and template_answer(digest, question) == ask:
                 trace["fallback"]["status"] = "skipped: missing_fact"
                 return PipelineAnswer(text=ask, verdict=engine_answer.verdict.value, answered_by="rules",
@@ -563,7 +563,7 @@ class Pipeline:
             if engine_answer is None:
                 engine_answer = Answer(verdict=Verdict.unknown, note=_NO_ANSWER.get(why or "") or None)
             digest = build_digest(engine_answer, scene, self.engine.catalog, with_open_checks=True,
-                                  action=_asked_action(pr.query))
+                                  action=_asked_action(pr.query), parents=self.engine.vehicle_parents())
             text = (missing_slot_question(slots) if why == _SLOTS_MISSING
                     else _NOT_DECIDED_TEXT.get(why or "") or template_answer(digest, question))
             return PipelineAnswer(text=text, verdict=engine_answer.verdict.value,
