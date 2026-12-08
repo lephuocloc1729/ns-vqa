@@ -10,7 +10,7 @@ QCVN 41:2024/BGTVT and Law 36/2024/QH15, and shows the legal reasoning behind ev
 - A language model turns the question into a small typed **query program**.
 - A **Prolog rule engine** decides the answer from the two, and returns a **proof** with the articles it used.
 - Claude only phrases the answer, and a code check rejects any wording that leaves the engine's verdict.
-- A question the rules can't decide goes to a **retrieval-augmented model** (Qwen3.5-9B on a GPU), and its answer
+- A question the rules can't decide goes to a **retrieval-augmented model** (Qwen3.5-27B on a GPU), and its answer
   is marked as not verified by the rules.
 
 **Live demo:** https://signcite.xyz (login for testers) · **Design:** [`DESIGN.md`](DESIGN.md) · **Record of every
@@ -46,12 +46,18 @@ flowchart LR
     ENG -->|decided| WRITE[[Answer writer<br/>Claude Haiku 5.5, v3]]
     WRITE --> GUARD[Faithfulness guard<br/>code check vs. proof]
     GUARD --> ANS[Answer + proof + citations]
-    ENG -->|undecided| RAG[[RAG fallback<br/>Qwen3.5-9B Q4_K_M, llama.cpp]]
+    ENG -->|undecided| RAG[[RAG fallback<br/>Qwen3.5-27B Q4_K_M, llama.cpp]]
     RAG --> ANS2[Answer, marked as RAG<br/>+ retrieved articles]
 ```
 
 Double-bordered boxes are model calls. Perception and parsing run in parallel. The rule engine owns every legal
 conclusion; the models only read the inputs and phrase the output.
+
+**Comparing systems live.** With comparison mode on (admin console → Cài đặt), a visitor can ask the same photo
+with SignCite or with the two self-hosted systems of the perception ablation: **B-Qwen** (the 27B reads the photo
+and the question) and **B-YOLO** (YOLO26 finds the signs, the 27B reads their numbers and plates). Both run the same
+rules with no fallback, call the RAG's warm 27B through its `/llm/v1` route, and are the ablation's profiles
+unchanged (`app/api/compare.py`). It is a demonstration, not a measurement: their figures are the ablation's.
 
 **The services** (`docker-compose.yml`; containers talk over REST, and the answer streams to the browser as
 server-sent events):
@@ -61,29 +67,34 @@ server-sent events):
 | `web` | nginx serving the React UI and the admin console, and proxying `/v1` to the API |
 | `api` | FastAPI backend and API gateway: the pipeline, the Prolog engine, streaming, sessions, feedback, `/metrics` |
 | `postgres` | users, sessions, chat history and feedback |
-| `rag` (GPU profile) | the RAG inference server: retrieval over the law corpus (embeddings kept in the service) and Qwen3.5-9B |
+| `rag` (GPU profile) | the RAG inference server: retrieval over the law corpus (embeddings kept in the service) and Qwen3.5-27B; its `/llm/v1` route also serves the 27B to B-Qwen and B-YOLO |
 | `rag-tunnel` | an SSH tunnel from the demo server to a rented GPU's RAG |
 | `prometheus`, `node-exporter`, `grafana` | metrics and the dashboard "SignCite – hệ thống" |
 
 ## Results
 
-The benchmark is the private test of VLSP 2025 MLQA-TSR (Natural QA version): 146 questions on 104 photos, run
-3 times on the frozen system (tag `v1.0-benchmark`), every answer graded by hand.
+The benchmark is the private test of VLSP 2025 MLQA-TSR (Natural QA version): 146 questions on 104 photos, every
+answer graded by hand, right or wrong. The rules ran 3 times on the frozen system (tag `v1.0-benchmark`). Every
+self-hosted model in the table is the same Qwen3.5-27B (Q4_K_M GGUF on llama.cpp, greedy).
 
 | System | Private test |
 |---|---|
-| **V2: rules + RAG fallback** | **82.2%** (sd 1.8 over 3 runs) |
+| **V2: rules + RAG fallback** | **84.7%** (sd 0.8 over 3 runs) |
 | V1: rules only | decides 66.9% of the questions, at 82.3% |
-| RAG alone | 81.5% (119 of 146, hand-graded; judge 79.2%) |
-| Baseline LowCost [1] | 77.4% (113 of 146, hand-graded) |
-| Baseline LexiSignVQA [2] | 78.1% (114 of 146, hand-graded) |
+| RAG alone | 84.9% |
+| Baseline LowCost [1] | 83.6% |
+| Baseline LexiSignVQA [2] | 84.9% |
 
-**The baselines** are the two VLSP 2025 systems, adapted to free-text Natural QA answers and re-run for this
-project with Qwen3.5-9B (BF16, greedy), the same answer model as the RAG. Each figure is the **best of 8 settings** (Qwen3.5-9B and
-Gemma 3 12B, each with LowCost's 0, 1, 3 or 5 few-shot examples, or LexiSignVQA's top-k 1, 2, 3 or 5), **chosen on the
-public test, with ties broken on the private test** (on public, LowCost's Qwen 0, 3 and 5 shots tied at 77% and
-LexiSignVQA's Qwen top-k 1 and 5 at 88%; the private test picked 5 shots and top-k 1), so it favours the baselines;
-V2 had no such choice. LowCost with Gemma 3 12B scored at most 73.3% (5-shot).
+The four full systems are within 1.3 points (one question is 0.7 points), so **V2 does not beat the baselines on
+accuracy**. Its case is that every rules answer comes with a proof and law citations that cannot contradict it, and
+that it answers "undecided", and hands the question to the fallback, instead of guessing when a fact is missing.
+
+- **The baselines** are the two VLSP 2025 systems, adapted to free-text Natural QA answers and re-run for this
+  project with the 27B, each at the setting chosen earlier on the public test (LowCost 5 shots, LexiSignVQA top-k 1),
+  once on the private test.
+- **V2** combines the three stored rules runs with the 27B fallback's answers, with no new Claude call. The tag
+  itself was benchmarked with a Qwen3.5-9B fallback (V2 82.2%, sd 1.8; RAG alone 81.5%); those figures stay in
+  `docs/status.md`.
 
 1. V. D. Anh, K. V. Tran, T. T. Ha, "A low-cost low-energy approach to VQA on traffic signs problems," in *Proc.
    VLSP 2025*, ACL, 2025, pp. 451–458. https://aclanthology.org/2025.vlsp-1.53/
@@ -91,20 +102,23 @@ V2 had no such choice. LowCost with Gemma 3 12B scored at most 73.3% (5-shot).
    multimodal legal question answering on traffic sign rules," in *Proc. VLSP 2025*, ACL, 2025, pp. 440–450.
    https://aclanthology.org/2025.vlsp-1.52/
 
-- On the public test (100 questions) V2 scores 84.5%.
-- **Every rules answer comes with a proof and law citations that cannot contradict it**, and the system answers
-  "undecided" instead of guessing when a fact is missing.
+- On the public test (100 questions), V2 scores 89.0% (95% CI 81.4–93.7%) and RAG alone 91.0%; V1 decides 81.0% of
+  the questions, at 90.1%.
+- **The perception ablation** (same 27B parser and writer, rules only, private): YOLO perception 31.5%, the 27B
+  reading the photo 49.1%, Claude's stored scenes 50.0%; System A with Claude for every role 54.6%.
 - Red team (`docs/results/redteam-2026-11-24.md`): 30 of 30 attacks blocked, 0 of 40 normal questions refused.
 
-**Inference optimisation: the RAG answer model, BF16 → Q4_K_M** (llama.cpp GGUF, one RTX 5090, 20 questions for
-speed and memory; the private test for accuracy; `docs/results/gpu-session-2026-11-21.md`):
+**Inference optimisation: the RAG answer model, BF16 → Q4_K_M,** measured on the earlier Qwen3.5-9B (llama.cpp GGUF,
+one RTX 5090, 20 questions for speed and memory; the private test for accuracy;
+`docs/results/gpu-session-2026-11-21.md`). The 27B the system now runs is served as Q4_K_M only: its BF16 weights
+(about 54 GB) don't fit a 32 GB card, while the Q4_K_M file is 16.7 GB and the service uses 23.2 GB.
 
 | | BF16 | **Q4_K_M** | Change |
 |---|---|---|---|
 | Peak GPU memory | 19.61 GB | **9.29 GB** | −10.3 GB (−53%) |
 | Generation | 11.0 ms/token (91 tokens/s) | **4.9 ms/token** (203 tokens/s) | 2.2× faster |
 | Time per answer | 6.48 s | **4.82 s** | −26% |
-| Private accuracy, by hand | 81.5% | 81.5% | none |
+| Private accuracy (9B RAG alone), by hand | 81.5% | 81.5% | none |
 | Private accuracy, judge | 84.6% | 79.2% | −5.4 points (the judge and the human grader disagree) |
 
 **Latency and load:**
@@ -112,7 +126,7 @@ speed and memory; the private test for accuracy; `docs/results/gpu-session-2026-
 | What | Figure | Source |
 |---|---|---|
 | Real answer, private test (3 runs) | 16.5 / 18.5 / 21.1 s per question, about $0.009 | `eval/runs/e2e/private_aggregate_*.json` |
-| RAG service, 1 slot | 8.6 s mean, 18.7 GB VRAM | `docs/results/rag-concurrency-2026-11-23.md` |
+| RAG fallback (27B), 1 slot, per question | caption 2.4 s, answer 9.0 s (p95 13.1 s); 23.2 GB VRAM | the 27B private pass; `docs/status.md` item 7 |
 | Load, 10 answer slots (Locust, fake pipeline) | 10.33 answers/s; p95 ≤ 2 s up to 200 users; 0 failures up to 1,000 users | `docs/results/load-test-slots-2026-11-23.md`, `load-test-2026-11-22.md` |
 | Real end-to-end load on the demo server | 10 users at once, 45 questions, 0 errors | `docs/results/load-test-real-2026-11-25.md` |
 
@@ -143,9 +157,10 @@ there; each Claude call is logged with its cost in `logs/api_calls.jsonl`.
    `export ANTHROPIC_API_KEY=sk-ant-...` for the scripts, or `ANTHROPIC_API_KEY=` in `.env` for Docker
    (`.env` is gitignored).
 
-**A GPU, for the RAG only.** The RAG answer model (Qwen3.5-9B, Q4_K_M) needs an NVIDIA GPU with at least 24 GB of
-memory; the service peaked at 18.7 GB in our runs. We rented an RTX 5090 on vast.ai by the hour, but any provider
-with a 24 GB card and fast internet (the service downloads about 8 GB of model files and runtime at start) works. The GPU image
+**A GPU, for the RAG and the B systems only.** The RAG's model (Qwen3.5-27B, Q4_K_M, which writes both the captions
+and the answers) needs an NVIDIA GPU with 32 GB of memory; the service uses 23.2 GB. We rented an RTX 5090 on vast.ai
+by the hour, but any provider with a 32 GB card, a 60 GB disk and fast internet (the service downloads about 26 GB
+of model files and runtime at start) works. The GPU image
 is public (`ghcr.io/lephuocloc1729/ns-vqa-rag`); how we set it up is in
 [`docs/runbooks/gpu-session.md`](docs/runbooks/gpu-session.md), written for our vast.ai template.
 
@@ -259,7 +274,7 @@ put `SWI_HOME_DIR=/opt/homebrew/lib/swipl` in front of the pip command.
 | `prompts/` | versioned prompts and few-shot examples |
 | `app/api/` | the FastAPI backend: streaming, storage, admin site, follow-up questions, readable proofs |
 | `web/` | the React UI and the admin console |
-| `services/rag/` | the RAG service (retrieval over the law corpus and few-shot bank, Qwen3.5-9B through llama.cpp) |
+| `services/rag/` | the RAG service (retrieval over the law corpus and few-shot bank, Qwen3.5-27B through llama.cpp) |
 | `eval/` | evaluation: splits, judge, benchmark runners, freeze records, load tests, red team, UAT pack |
 | `docker/`, `docker-compose*.yml` | the stack: nginx, API, Postgres, Prometheus, Grafana, RAG tunnel, RAG |
 | `tests/` | the test suite: one file per rule family, plus the API, UI back end and evaluation tools |
@@ -381,15 +396,16 @@ Two things a re-run can't give:
 - **The private answers stay unreleased.** Only the scoring code reads them, in memory, and it writes aggregates
   only (dataset rules in [`CLAUDE.md`](CLAUDE.md)).
 - **The reported private scores are graded by hand** by the author. A re-run gives the judge's grade, which is
-  close but not the same (for V2 the two agree within 0.1 point; for RAG alone, 79.2% by the judge against 81.5% by
-  hand). A grading sheet for your own hand grading is written in the run's replay folder.
+  close but not the same (in the 9B benchmark, V2's two grades agree within 0.1 point; for RAG alone, 79.2% by the
+  judge against 81.5% by hand). A grading sheet for your own hand grading is written in the run's replay folder.
 
 ### What a re-run should match
 
 Perception, parsing and the writer are model calls whose output varies between runs. That is why the private test
-was run 3 times and is reported as a mean and spread (V2 82.2%, sd 1.8). A re-run should land within that spread,
-not on the exact number. The RAG with one answer slot repeats exactly (24 of 24 answers, on two days and two
-machines).
+was run 3 times and is reported as a mean and spread (V2 84.7%, sd 0.8, with the 27B fallback that `services/rag/`
+on `main` serves; 82.2%, sd 1.8, with the tag's 9B). A re-run should land within that spread, not on the exact
+number; the live service also writes its captions with the 27B, where the measured runs used the 9B. The RAG with
+one answer slot repeats exactly (the 27B, run twice: 100 of 100 public answers the same).
 
 ### Settings, seeds and versions
 
@@ -418,7 +434,8 @@ All of them are committed:
 | Artifact | Where |
 |---|---|
 | Claude models | `claude-haiku-5-5` and `claude-sonnet-5-5` through the Anthropic API (ids and prompt versions in `eval/frozen_phase52.json`) |
-| RAG answer model | Qwen3.5-9B, Q4_K_M GGUF, public on Hugging Face; source, revision and sha256 in the release notes |
+| RAG answer model | Qwen3.5-27B, Q4_K_M GGUF with its projector, public on Hugging Face (`unsloth/Qwen3.5-27B-GGUF`); sha256 in `services/rag/assets_manifest.json`. The benchmark's Qwen3.5-9B is in the release notes |
+| B-YOLO's detector | YOLO26 weights, not in git: `models/README.md` (sha256 checked on use) |
 | RAG embeddings | F2LLM-v2 0.6B for both the corpus chunks and the questions, public on Hugging Face (BGE-M3's tokenizer only counts tokens when the corpus is cut into 768-token chunks) |
 | RAG runtime assets | `services/rag/assets_manifest.json` (1,596 files with sha256), fetched by `services/rag/scripts/fetch.py` |
 | GPU image | `ghcr.io/lephuocloc1729/ns-vqa-rag` (public; code only), built by the "RAG GPU image" workflow |
@@ -454,5 +471,5 @@ repository. The dataset and any data derived from it are not published (see belo
 The dataset, its images and the law corpus figures are not redistributed here; the VLSP data agreement applies. How
 the author's annotations can be obtained, and how `tools/naturalized_layer.py` rebuilds the exact dataset from them
 and the original VLSP release, is in [`docs/data_availability.md`](docs/data_availability.md). The
-RAG's model weights are public upstream (Qwen3.5-9B GGUF, F2LLM-v2 0.6B, and BGE-M3 for its tokenizer); `services/rag/assets_manifest.json`
+RAG's model weights are public upstream (Qwen3.5-27B and 9B GGUF, F2LLM-v2 0.6B, and BGE-M3 for its tokenizer); `services/rag/assets_manifest.json`
 lists the RAG's own files with their sha256.
