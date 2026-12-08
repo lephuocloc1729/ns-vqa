@@ -70,6 +70,30 @@ def _sign_entry(scene: SceneGraph, sid: str, catalog: Catalog) -> dict[str, Any]
 
 _OPEN_CHECKS = re.compile(r"checks_truth\(\[([^\]]*)\],unknown\)")
 
+_ASSESSED = re.compile(r"assess\([^,]+,[^,]+,\[(.*)\],veh\((\w+),")
+_SPEC_CLASS = re.compile(r"spec\((\w+),")
+
+
+def _kind_open(proof: Any, parents: dict[str, str]) -> bool:
+    """Whether the vehicle asked about is broader than every class the sign addresses (a "xe" or an
+    "ô tô" against a truck ban), so its kind, not its weight, is the first fact missing."""
+    for n in walk(proof):
+        if n.goal and (m := _ASSESSED.match(n.goal)):
+            asked, specs = m.group(2), _SPEC_CLASS.findall(m.group(1))
+
+            def within(c: str, target: str) -> bool:
+                seen = set()
+                while c not in seen:
+                    if c == target:
+                        return True
+                    seen.add(c)
+                    c = parents.get(c, c)
+                return False
+
+            return bool(specs) and not any(within(asked, t) for t in specs)
+    return False
+
+
 def _open_fact(scene: SceneGraph | None, sid: str, checks: list[str], catalog: Catalog) -> dict[str, Any]:
     """What a sign with open checks says about them, from the scene and the catalog: its time windows,
     its day parity, its limit (attribute, comparison, number), for the undecided reply's wording."""
@@ -107,9 +131,11 @@ def _open_fact(scene: SceneGraph | None, sid: str, checks: list[str], catalog: C
 
 
 def build(answer: Answer, scene: SceneGraph | None, catalog: Catalog | None = None, *,
-          with_open_checks: bool = False, action: str | None = None) -> dict[str, Any]:
+          with_open_checks: bool = False, action: str | None = None,
+          parents: dict[str, str] | None = None) -> dict[str, Any]:
     """The digest of one engine answer, as a JSON-ready dict. `with_open_checks` adds the checks each
-    sign left open, for the template's undecided reply only: the writer's digest stays as it was."""
+    sign left open, for the template's undecided reply only: the writer's digest stays as it was.
+    `parents` (the vehicle hierarchy, class -> parent) lets it tell when the vehicle's kind is open."""
     catalog = catalog or load_catalog()
     ids: list[str] = []
     for r in answer.reasons:
@@ -138,9 +164,12 @@ def build(answer: Answer, scene: SceneGraph | None, catalog: Catalog | None = No
     # checks_truth([vehicle-true, time-unknown, ...], unknown) step, so an undecided answer can say
     # which fact is missing (the time, the day, the vehicle's weight or kind, the lane)
     open_checks: dict[str, list[str]] = {}
+    kind_open: set[str] = set()
     for r in answer.reasons:
         if r.proof is None or r.truth != "unknown" or not r.sign_id:
             continue
+        if parents and _kind_open(r.proof, parents):
+            kind_open.add(r.sign_id)
         for n in walk(r.proof):
             if n.goal and (m := _OPEN_CHECKS.match(n.goal)):
                 for name in (x.split("-")[0] for x in m.group(1).split(",") if x.endswith("-unknown")):
@@ -165,6 +194,9 @@ def build(answer: Answer, scene: SceneGraph | None, catalog: Catalog | None = No
     if with_open_checks and open_checks:
         out["open_checks"] = open_checks
         out["open_facts"] = [_open_fact(scene, sid, checks, catalog) for sid, checks in open_checks.items()]
+        for f in out["open_facts"]:
+            if f["id"] in kind_open and "vehicle" in f["checks"]:
+                f["kind_open"] = True
         if action:
             out["asked_action"] = action
     if answer.uncertain_signs:

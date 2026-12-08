@@ -330,7 +330,9 @@ def _missing_question(digest: dict[str, Any]) -> str:
                 op = LIMIT_OP_VI.get(lim["op"], lim["op"])
                 number = f"{lim['value']:g}".replace(".", ",")          # Vietnamese decimal comma
                 add(said, f"Biển {code} cấm xe có {attr} {op} {number} {lim['unit']}.")
-                add(asks, LIMIT_ASK_VI.get(lim["attr"], "Xe của bạn có số đo bao nhiêu?"))
+                # owner, 2026-12-08: a plain "xe" (or "ô tô") against a truck ban: the kind comes first
+                add(asks, "Bạn đi loại xe gì?" if f.get("kind_open")
+                    else LIMIT_ASK_VI.get(lim["attr"], "Xe của bạn có số đo bao nhiêu?"))
             else:
                 add(said, f"Biển {code} chỉ cấm một số loại xe.")
                 add(asks, "Bạn đi loại xe gì?")
