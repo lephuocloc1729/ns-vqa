@@ -196,3 +196,57 @@ def test_a_slogan_plate_does_not_unsettle_the_sign():
                                                  "TRÁI ĐI NGƯỢC CHIỀU VI PHẠM LUẬT GIAO THÔNG ĐƯỜNG BỘ")]))
     a = e.answer(sc, Permitted(action="enter", vehicle=V("passenger_car")))
     assert a.verdict.value == "no" and "uninterpreted_plate" not in a.basis
+
+
+# ---------------------------------------------------------------- the missing fact, asked before the fallback (phase54)
+# owner, 2026-12-08 (dress rehearsal): "it should keep unknown and ask the user what time rather than
+# call the rag fallback"
+
+CAR_ENTER = {"program": {"intent": "permitted", "action": "enter", "vehicle": {"vehicle_class": "car"}}}
+
+
+def asking(tmp_path, sdk, cache_dir, **kw):
+    return pl.Pipeline(pl.PipelineConfig(cache_dir=cache_dir, cache_only=True, max_spend=1.0,
+                                         ask_missing_fact=True, **kw), sdk=sdk)
+
+
+def test_the_switch_is_off_by_default_and_on_in_phase54():
+    from app.api.profiles import PROFILES
+    assert pl.PipelineConfig().ask_missing_fact is False
+    assert PROFILES["phase54"]["ask_missing_fact"] is True
+    assert "ask_missing_fact" not in PROFILES["phase52"] and "ask_missing_fact" not in PROFILES["system_b_qwen"]
+
+
+def test_off_a_missing_time_still_goes_to_the_fallback(tmp_path, photo):
+    sdk = RoutedSDK(parser=[CAR_ENTER], fallback=[{"verdict": "unknown", "answer": "Tùy giờ."}])
+    a = pl.Pipeline(pl.PipelineConfig(cache_dir=warm(tmp_path, photo), cache_only=True, max_spend=1.0),
+                    sdk=sdk).answer(photo, "Ô tô có được đi vào không?")
+    assert a.answered_by == "fallback" and "fallback" in sdk.roles()
+
+
+def test_on_a_missing_time_is_asked_for_by_the_rules_with_no_fallback_and_no_writer(tmp_path, photo):
+    sdk = RoutedSDK(parser=[CAR_ENTER])                     # no fallback or writer reply: neither may be called
+    a = asking(tmp_path, sdk, warm(tmp_path, photo)).answer(photo, "Ô tô có được đi vào không?")
+    assert sdk.roles() == ["parser"]
+    assert (a.answered_by, a.verdict) == ("rules", "unknown") and a.basis[:2] == ["rules", "missing_fact"]
+    assert a.text == "Biển P.103a chỉ cấm đi vào từ 6:00 đến 22:00. Bạn đi vào lúc mấy giờ?"
+    assert a.trace["fallback"] == {"trigger": "unknown", "status": "skipped: missing_fact"}
+    assert a.proof["verdict"] == "unknown" and a.citations
+
+
+def test_on_an_unreadable_sign_still_goes_to_the_fallback(tmp_path, photo):
+    unread = json.dumps({"signs": [{"code": "UNKNOWN", "shape": "circle", "border": "red", "background": "white",
+                                    "rank": 1, "side": "right", "confidence": "low", "plates": []}],
+                         "road": {"type": "urban"}, "vehicles": []})
+    sdk = RoutedSDK(parser=[CAR_ENTER], fallback=[{"verdict": "unknown", "answer": "Chưa đọc được biển."}])
+    # no re-read of the low-confidence sign: it would build the scene prompt, whose pictograms CI lacks
+    a = asking(tmp_path, sdk, warm(tmp_path, photo, unread), scene_rerun=False, scene_fallback=False).answer(
+        photo, "Ô tô có được đi vào không?")
+    assert a.answered_by == "fallback" and a.trace["fallback"]["trigger"] == "unreadable_sign"
+
+
+def test_on_a_decided_answer_is_unchanged(tmp_path, photo):
+    from test_pipeline import PROG_YES, Q_YES, WRITER_YES
+    sdk = RoutedSDK(parser=[PROG_YES], writer=[WRITER_YES])
+    a = asking(tmp_path, sdk, warm(tmp_path, photo)).answer(photo, Q_YES)
+    assert (a.answered_by, a.verdict) == ("rules", "yes") and "missing_fact" not in a.basis
