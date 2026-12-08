@@ -56,7 +56,7 @@ from typing import Any
 from vqa.answer.asked import prune_unasked
 from vqa.answer.digest import build as build_digest
 from vqa.answer.fallback import AnswerFallback, trigger
-from vqa.answer.template import template_answer
+from vqa.answer.template import missing_fact_question, template_answer
 from vqa.answer.writer import AnswerWriter
 from vqa.llm.client import LLMClient, LLMRefusal
 from vqa.llm.local_client import LocalLLMClient, client_for
@@ -161,6 +161,10 @@ class PipelineConfig:
     sign_meaning_template: bool = False
     # owner, 2026-12-04: a plate the rules can't use makes the answer its sign decides unknown (Engine)
     unread_plates: bool = False
+    # owner, 2026-12-08 (dress rehearsal): when the rules are undecided only because the question left out
+    # a fact the user can give (the time, the day, the lane, the vehicle's weight or kind), the rules'
+    # answer ships with the template's question for that fact, instead of going to the fallback
+    ask_missing_fact: bool = False
 
 
 @dataclass
@@ -525,6 +529,16 @@ class Pipeline:
                 why = None
                 trace["engine"] = {"verdict": engine_answer.verdict.value, "error": None, "scene": "second_look"}
         trace["fallback"] = {"trigger": why}
+
+        if why == "unknown" and self.config.ask_missing_fact and engine_answer is not None:
+            digest = build_digest(engine_answer, scene, self.engine.catalog, with_open_checks=True,
+                                  action=_asked_action(pr.query))
+            if (ask := missing_fact_question(digest)) and template_answer(digest, question) == ask:
+                trace["fallback"]["status"] = "skipped: missing_fact"
+                return PipelineAnswer(text=ask, verdict=engine_answer.verdict.value, answered_by="rules",
+                                      basis=["rules", "missing_fact", *engine_answer.basis],
+                                      citations=digest["citations"], proof=engine_answer.model_dump(mode="json"),
+                                      trace=trace, cost_usd=cost, seconds=time.monotonic() - t0)
 
         if why is not None and not self.config.answer_fallback:
             trace["fallback"]["status"] = "off"

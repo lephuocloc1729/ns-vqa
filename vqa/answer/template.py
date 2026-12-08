@@ -339,6 +339,11 @@ def _missing_question(digest: dict[str, Any]) -> str:
     return " ".join(said + asks)
 
 
+def missing_fact_question(digest: dict[str, Any]) -> str:
+    """The question for the fact an undecided answer is missing (empty when there is none to ask)."""
+    return _missing_question(digest)
+
+
 # owner, 2026-12-04: "biển gì?" answers name each sign and say what its plates add, written here from the
 # rules' answer and the scene, so no plate is left out (phase54, `sign_meaning_template`)
 # owner, 2026-12-04: the plates in plain words, folded into the sentence ("Biển P.103a (Cấm xe ô tô) áp dụng
