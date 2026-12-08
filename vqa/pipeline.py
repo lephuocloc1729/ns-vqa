@@ -56,6 +56,7 @@ from typing import Any
 from vqa.answer.asked import prune_unasked
 from vqa.answer.digest import build as build_digest
 from vqa.answer.fallback import AnswerFallback, trigger
+from vqa.perception import time_text
 from vqa.answer.template import missing_fact_question, missing_slot_question, template_answer
 from vqa.answer.writer import AnswerWriter
 from vqa.llm.client import LLMClient, LLMRefusal
@@ -166,6 +167,10 @@ class PipelineConfig:
     # a fact the user can give (the time, the day, the lane, the vehicle's weight or kind), the rules'
     # answer ships with the template's question for that fact, instead of going to the fallback
     ask_missing_fact: bool = False
+    # owner, 2026-12-08 (photo B, "6:00- 8:30 16:00-20:" read as one window): time windows a plate's own
+    # text shows but the reading left out are added before the rules run; a cut-off end is the whole
+    # hour (vqa/perception/time_text.py), and an answer resting on that sign gets basis completed_time_window
+    complete_time_windows: bool = False
     # owner, 2026-12-08: the parser's `missing_slots` (e.g. "làn giữa" with no lane count) mean the program
     # leaves out part of the question, so the rules' verdict isn't shipped: with ask_missing_fact the user is
     # asked for it, otherwise the question goes to the fallback (trigger `missing_slot`)
@@ -470,6 +475,12 @@ class Pipeline:
             ex.shutdown(wait=False)
         cost += res.cost_usd
         scene = res.scene if res.ok else None
+        completed: set[str] = set()
+        if scene is not None and self.config.complete_time_windows:
+            scene, added = time_text.complete(scene)
+            if added:
+                trace["perception"]["completed_windows"] = added
+                completed = {a["sign"] for a in added}
         if sc is not None:                              # phase54: every photo
             cost += sc.cost_usd
             trace["scope"] = self._scope_trace(sc)
@@ -512,6 +523,9 @@ class Pipeline:
                                                   question)  # 4.8c B2
                 except EngineError as e:
                     engine_error = str(e)
+                if engine_answer is not None and completed & {r.sign_id for r in engine_answer.reasons}:
+                    engine_answer = engine_answer.model_copy(
+                        update={"basis": [*engine_answer.basis, time_text.BASIS]})
                 trace["engine"] = {"verdict": engine_answer.verdict.value if engine_answer else None,
                                    "error": engine_error}
 

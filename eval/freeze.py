@@ -215,7 +215,7 @@ for _p in LATER_SWITCHES:
 # (off, prompt v1) are every record's behaviour.
 for _p in LATER_SWITCHES:
     LATER_SWITCHES[_p] = (*LATER_SWITCHES[_p], "scope_always", "scope_version", "sign_meaning_template",
-                                          "unread_plates", "ask_missing_fact", "missing_slot_guard")
+                                          "unread_plates", "ask_missing_fact", "missing_slot_guard", "complete_time_windows")
 
 
 # The ablation on the private test (owner, 2026-12-05; docs/plans/committee-review-3.md part 7): B-YOLO and
@@ -230,7 +230,7 @@ PROFILES["system_b_qwen"] = {**PROFILES["system_b2"], "yolo_backup": False}
 for _p in ("system_b_yolo", "system_b_qwen"):
     EXCLUDED_SWITCHES[_p] = ("answer_fallback",)
     LATER_SWITCHES[_p] = ("scope_always", "scope_version", "sign_meaning_template", "unread_plates",
-                          "ask_missing_fact", "missing_slot_guard")
+                          "ask_missing_fact", "missing_slot_guard", "complete_time_windows")
     CODE_HASHED_FROM.add(_p)
     V6_SWITCH_FROM.add(_p)
     SWITCHES48_FROM.add(_p)
