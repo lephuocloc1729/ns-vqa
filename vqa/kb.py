@@ -97,7 +97,7 @@ class VehicleInterpretation(_M):
     load_implies_gross: a load above x t means a gross mass above x t). Exactly one."""
 
     cls: VehicleClass | None = Field(default=None, alias="class")
-    attribute_rule: Literal["load_implies_gross"] | None = None
+    attribute_rule: Literal["load_implies_gross", "two_wheeler_height"] | None = None
     label_vi: str
     note: str
     source: Citation

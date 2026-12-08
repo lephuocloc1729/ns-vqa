@@ -56,7 +56,7 @@ from typing import Any
 from vqa.answer.asked import prune_unasked
 from vqa.answer.digest import build as build_digest
 from vqa.answer.fallback import AnswerFallback, trigger
-from vqa.answer.template import missing_fact_question, template_answer
+from vqa.answer.template import missing_fact_question, missing_slot_question, template_answer
 from vqa.answer.writer import AnswerWriter
 from vqa.llm.client import LLMClient, LLMRefusal
 from vqa.llm.local_client import LocalLLMClient, client_for
@@ -87,6 +87,7 @@ OUT_OF_SCOPE_TEXT = ("Câu hỏi này nằm ngoài phạm vi SignCite: hệ th�
 PARSE_FAILED_TEXT = ("Hệ thống chưa hiểu câu hỏi này. Hãy hỏi lại ngắn gọn hơn, ví dụ: "
                      "«Xe ô tô có được rẽ trái ở đây không?»")
 _NOT_DECIDED_TEXT = {"out_of_scope": OUT_OF_SCOPE_TEXT, "parse_failed": PARSE_FAILED_TEXT}
+_SLOTS_MISSING = "missing_slot"
 
 def _asked_action(query: Any) -> str | None:
     """The first action a parsed question names (permitted, forbidden, ...), for the undecided reply."""
@@ -165,6 +166,10 @@ class PipelineConfig:
     # a fact the user can give (the time, the day, the lane, the vehicle's weight or kind), the rules'
     # answer ships with the template's question for that fact, instead of going to the fallback
     ask_missing_fact: bool = False
+    # owner, 2026-12-08: the parser's `missing_slots` (e.g. "làn giữa" with no lane count) mean the program
+    # leaves out part of the question, so the rules' verdict isn't shipped: with ask_missing_fact the user is
+    # asked for it, otherwise the question goes to the fallback (trigger `missing_slot`)
+    missing_slot_guard: bool = False
 
 
 @dataclass
@@ -528,7 +533,17 @@ class Pipeline:
                 scene, engine_answer = looked
                 why = None
                 trace["engine"] = {"verdict": engine_answer.verdict.value, "error": None, "scene": "second_look"}
+        slots = list(getattr(pr.query, "missing_slots", None) or []) if pr.query is not None else []
+        if self.config.missing_slot_guard and slots and engine_answer is not None and why != "unreadable_sign":
+            why = _SLOTS_MISSING
+            trace["engine"]["missing_slots"] = slots
         trace["fallback"] = {"trigger": why}
+
+        if why == _SLOTS_MISSING and self.config.ask_missing_fact:
+            trace["fallback"]["status"] = "skipped: missing_slot"
+            return PipelineAnswer(text=missing_slot_question(slots), verdict=Verdict.unknown.value,
+                                  answered_by="rules", basis=["rules", "missing_slot"], citations=[], proof=None,
+                                  trace=trace, cost_usd=cost, seconds=time.monotonic() - t0)
 
         if why == "unknown" and self.config.ask_missing_fact and engine_answer is not None:
             digest = build_digest(engine_answer, scene, self.engine.catalog, with_open_checks=True,
@@ -546,7 +561,8 @@ class Pipeline:
                 engine_answer = Answer(verdict=Verdict.unknown, note=_NO_ANSWER.get(why or "") or None)
             digest = build_digest(engine_answer, scene, self.engine.catalog, with_open_checks=True,
                                   action=_asked_action(pr.query))
-            text = _NOT_DECIDED_TEXT.get(why or "") or template_answer(digest, question)
+            text = (missing_slot_question(slots) if why == _SLOTS_MISSING
+                    else _NOT_DECIDED_TEXT.get(why or "") or template_answer(digest, question))
             return PipelineAnswer(text=text, verdict=engine_answer.verdict.value,
                                   answered_by="not_decided", basis=["not_decided"], citations=[],
                                   proof=engine_answer.model_dump(mode="json"), trace=trace, cost_usd=cost,

@@ -33,6 +33,8 @@ rule_source(r_sign_groups,         'QCVN 41:2024/BGTVT', '11').
 % Interpretations: our readings, not law text. Their law_id is `interpretation`, so a
 % proof shows them but they never count as a law citation (vqa.reasoning.explain).
 rule_source(r_load_implies_gross,  interpretation, load_implies_gross).
+% proposed 2026-12-08 (owner to review): a lawfully loaded two-wheeler is at most 2 m high (Law 36 art. 33(5))
+rule_source(r_two_wheeler_height, interpretation, two_wheeler_height).
 % owner, 2026-12-04: a sign that bars entering a road bars going straight past it (B.2, B.3)
 rule_source(r_entry_ban_covers_straight, interpretation, entry_ban_covers_straight).
 % owner, 2026-12-04: R.301a-f list the only directions allowed, and a U-turn isn't one (D.1a)
@@ -150,7 +152,18 @@ cmp(le, X, Y) :- X =< Y.
 veh_attr(veh(_, Attrs), A, V) :- memberchk(a(A, V), Attrs), !.
 veh_attr(veh(_, Attrs), gross_t, V) :-
     derived_gross(Attrs, V), !.
+veh_attr(veh(C, Attrs), height_m, iv(0, true, 2, true)) :-
+    two_wheeler_height(C, Attrs), !.
 veh_attr(_, _, unknown).
+
+%!  two_wheeler_height(+Class, +Attrs) is semidet.
+%   Interpretation two_wheeler_height (catalog vehicle_interpretations): Law 36/2024/QH15
+%   art. 33(5) caps a two-wheeler's load at 2 m above the road, so a motorbike or moped
+%   whose height isn't stated is at most 2 m high. Not for sidecars or motor tricycles.
+two_wheeler_height(C, Attrs) :-
+    attr_interpretation(two_wheeler_height),
+    \+ memberchk(a(height_m, _), Attrs),
+    subclass_of(C, motorbike).
 
 %!  derived_gross(+Attrs, -Gross) is semidet.
 %   Interpretation load_implies_gross (catalog vehicle_interpretations): QCVN 41 B.15
@@ -366,6 +379,7 @@ assess(S, Code, Specs0, Veh, Ctx,
        [vehicle-T1, exception-T2, plate-T3, time-T4, day-T5, scope-T6, lane-T7]) :-
     sign_specs(S, Code, Specs0, Specs),
     vehicle_basis(Veh),
+    height_basis(Specs, Veh),
     any_spec_match(Specs, Veh, T1),
     exception_check(S, Code, Veh, T2),
     conditions_check(S, Code, Veh, Ctx, T3, T4, T5),
@@ -446,6 +460,22 @@ vehicle_basis(veh(C, Attrs)) :-
         cite(r_load_implies_gross)
     ;   true
     ).
+
+%!  height_basis(+Specs, +Veh) is det.
+%   When a sign's height condition is checked against a two-wheeler's bounded height
+%   (two_wheeler_height above), the proof shows that interpretation with its source.
+height_basis(Specs, Veh) :-
+    (   height_from_two_wheeler(Specs, Veh)
+    ->  attr_interpretation(two_wheeler_height),
+        cite(r_two_wheeler_height)
+    ;   true
+    ).
+
+leaf(height_from_two_wheeler(_, _)).
+height_from_two_wheeler(Specs, veh(C, Attrs)) :-
+    two_wheeler_height(C, Attrs),
+    member(spec(_, Conds), Specs),
+    memberchk(c(height_m, _, _), Conds), !.
 
 leaf(gross_from_load(_)).
 %!  gross_from_load(+Attrs) is semidet.  The gross mass is read from the load (above).

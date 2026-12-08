@@ -79,7 +79,11 @@ BAN_CASES = [(code, a.value, cls) for code in PRO for p in CAT.get(code).effect.
              for a in p.actions for cls in CLASSES]
 
 # (code, action, class): engine verdict where it differs from the row-only oracle, and why.
-KNOWN_DIFFERENCES: dict[tuple[str, str, str], tuple[str, str]] = {}
+KNOWN_DIFFERENCES: dict[tuple[str, str, str], tuple[str, str]] = {
+    # interpretation two_wheeler_height (2026-12-08): a lawfully loaded two-wheeler is at most 2 m high
+    # (Law 36 art. 33(5)), so a 10 m height limit doesn't concern it; the row alone can't know that
+    **{("P.117", "enter", c): ("yes", "two_wheeler_height") for c in ("motorbike", "motorcycle", "moped")},
+}
 
 
 @pytest.mark.parametrize("code,action,cls", BAN_CASES)

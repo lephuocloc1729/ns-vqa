@@ -339,6 +339,19 @@ def _missing_question(digest: dict[str, Any]) -> str:
     return " ".join(said + asks)
 
 
+SLOT_ASK_VI = {"lane": "Câu hỏi chưa rõ làn nào. Bạn đi làn thứ mấy, đếm từ trái sang?",
+               "time": "Câu hỏi chưa nói thời điểm. Bạn đi lúc mấy giờ?",
+               "day": "Câu hỏi chưa nói ngày. Hôm nay là ngày chẵn hay ngày lẻ?",
+               "vehicle": "Câu hỏi chưa rõ loại xe. Bạn đi loại xe gì?"}
+SLOT_ASK_GENERIC_VI = "Câu hỏi còn thiếu thông tin để hệ luật kết luận. Bạn nói rõ hơn được không?"
+
+
+def missing_slot_question(slots: list[str]) -> str:
+    """The question for what the parser found missing from the question itself (`missing_slots`)."""
+    asks = [SLOT_ASK_VI[s] for s in slots if s in SLOT_ASK_VI]
+    return " ".join(dict.fromkeys(asks)) or SLOT_ASK_GENERIC_VI
+
+
 def missing_fact_question(digest: dict[str, Any]) -> str:
     """The question for the fact an undecided answer is missing (empty when there is none to ask)."""
     return _missing_question(digest)

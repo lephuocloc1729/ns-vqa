@@ -250,3 +250,45 @@ def test_on_a_decided_answer_is_unchanged(tmp_path, photo):
     sdk = RoutedSDK(parser=[PROG_YES], writer=[WRITER_YES])
     a = asking(tmp_path, sdk, warm(tmp_path, photo)).answer(photo, Q_YES)
     assert (a.answered_by, a.verdict) == ("rules", "yes") and "missing_fact" not in a.basis
+
+
+# ---------------------------------------------------------------- the parser's missing slots (phase54)
+# owner, 2026-12-08: public_natural_0077, "Xe máy … làn đường chính giữa?": the parser put "lane" in
+# missing_slots, and the rules must not answer as if no lane had been asked
+
+LANE_MISSING = {"program": {"intent": "permitted", "action": "enter", "vehicle": {"vehicle_class": "motorbike"}},
+                "missing_slots": ["lane"]}
+
+
+def test_the_guard_is_off_by_default_and_on_in_phase54():
+    from app.api.profiles import PROFILES
+    assert pl.PipelineConfig().missing_slot_guard is False and PROFILES["phase54"]["missing_slot_guard"] is True
+
+
+def test_a_missing_lane_is_asked_for_instead_of_the_rules_yes(tmp_path, photo):
+    sdk = RoutedSDK(parser=[LANE_MISSING])                  # no writer or fallback reply
+    a = asking(tmp_path, sdk, warm(tmp_path, photo), missing_slot_guard=True).answer(photo, "Xe máy đi làn giữa được không?")
+    assert sdk.roles() == ["parser"]
+    assert (a.answered_by, a.verdict, a.basis, a.proof) == ("rules", "unknown", ["rules", "missing_slot"], None)
+    assert a.text == "Câu hỏi chưa rõ làn nào. Bạn đi làn thứ mấy, đếm từ trái sang?"
+    assert a.trace["fallback"] == {"trigger": "missing_slot", "status": "skipped: missing_slot"}
+
+
+def test_without_ask_a_missing_slot_goes_to_the_fallback(tmp_path, photo):
+    sdk = RoutedSDK(parser=[LANE_MISSING], fallback=[{"verdict": "unknown", "answer": "Tùy làn."}])
+    a = pl.Pipeline(pl.PipelineConfig(cache_dir=warm(tmp_path, photo), cache_only=True, max_spend=1.0,
+                                      missing_slot_guard=True), sdk=sdk).answer(photo, "Xe máy đi làn giữa được không?")
+    assert a.answered_by == "fallback" and a.trace["fallback"]["trigger"] == "missing_slot"
+
+
+def test_off_the_rules_answer_as_before(tmp_path, photo):
+    from test_pipeline import WRITER_YES
+    sdk = RoutedSDK(parser=[LANE_MISSING], writer=[{**WRITER_YES, "answer": "Có. Biển P.103a không áp dụng cho xe máy."}])
+    a = asking(tmp_path, sdk, warm(tmp_path, photo)).answer(photo, "Xe máy đi làn giữa được không?")
+    assert (a.answered_by, a.verdict) == ("rules", "yes")
+
+
+def test_unknown_slots_get_the_generic_question():
+    from vqa.answer.template import SLOT_ASK_GENERIC_VI, missing_slot_question
+    assert missing_slot_question(["weather"]) == SLOT_ASK_GENERIC_VI
+    assert missing_slot_question(["lane", "lane"]).count("làn") == 2         # one sentence, not repeated
