@@ -93,8 +93,7 @@ that it answers "undecided", and hands the question to the fallback, instead of 
   project with the 27B, each at the setting chosen earlier on the public test (LowCost 5 shots, LexiSignVQA top-k 1),
   once on the private test.
 - **V2** combines the three stored rules runs with the 27B fallback's answers, with no new Claude call. The tag
-  itself was benchmarked with a Qwen3.5-9B fallback (V2 82.2%, sd 1.8; RAG alone 81.5%); those figures stay in
-  `docs/status.md`.
+  itself was benchmarked with an earlier, smaller fallback model; its records stay in `docs/status.md`.
 
 1. V. D. Anh, K. V. Tran, T. T. Ha, "A low-cost low-energy approach to VQA on traffic signs problems," in *Proc.
    VLSP 2025*, ACL, 2025, pp. 451–458. https://aclanthology.org/2025.vlsp-1.53/
@@ -108,18 +107,10 @@ that it answers "undecided", and hands the question to the fallback, instead of 
   reading the photo 49.1%, Claude's stored scenes 50.0%; System A with Claude for every role 54.6%.
 - Red team (`docs/results/redteam-2026-11-24.md`): 30 of 30 attacks blocked, 0 of 40 normal questions refused.
 
-**Inference optimisation: the RAG answer model, BF16 → Q4_K_M,** measured on the earlier Qwen3.5-9B (llama.cpp GGUF,
-one RTX 5090, 20 questions for speed and memory; the private test for accuracy;
-`docs/results/gpu-session-2026-11-21.md`). The 27B the system now runs is served as Q4_K_M only: its BF16 weights
-(about 54 GB) don't fit a 32 GB card, while the Q4_K_M file is 16.7 GB and the service uses 23.2 GB.
-
-| | BF16 | **Q4_K_M** | Change |
-|---|---|---|---|
-| Peak GPU memory | 19.61 GB | **9.29 GB** | −10.3 GB (−53%) |
-| Generation | 11.0 ms/token (91 tokens/s) | **4.9 ms/token** (203 tokens/s) | 2.2× faster |
-| Time per answer | 6.48 s | **4.82 s** | −26% |
-| Private accuracy (9B RAG alone), by hand | 81.5% | 81.5% | none |
-| Private accuracy, judge | 84.6% | 79.2% | −5.4 points (the judge and the human grader disagree) |
+**Inference optimisation: the self-hosted model runs quantised to Q4_K_M** (llama.cpp GGUF). In BF16, Qwen3.5-27B
+needs about 54 GB for its weights alone and doesn't fit a 32 GB card; the Q4_K_M file is 16.7 GB, and the served
+model with its vision projector and context uses 23.2 GB. The same Q4_K_M file serves the fallback, the baselines and
+the ablation's self-hosted rows, so their comparison is not affected by quantisation.
 
 **Latency and load:**
 
@@ -396,14 +387,15 @@ Two things a re-run can't give:
 - **The private answers stay unreleased.** Only the scoring code reads them, in memory, and it writes aggregates
   only (dataset rules in [`CLAUDE.md`](CLAUDE.md)).
 - **The reported private scores are graded by hand** by the author. A re-run gives the judge's grade, which is
-  close but not the same (in the 9B benchmark, V2's two grades agree within 0.1 point; for RAG alone, 79.2% by the
-  judge against 81.5% by hand). A grading sheet for your own hand grading is written in the run's replay folder.
+  close but not the same (the hand grades agreed with the judge on 140 to 142 of 146 answers per run of V1 and V2,
+  and every mean moved by at most 0.1 point). A grading sheet for your own hand grading is written in the run's replay folder.
 
 ### What a re-run should match
 
 Perception, parsing and the writer are model calls whose output varies between runs. That is why the private test
 was run 3 times and is reported as a mean and spread (V2 84.7%, sd 0.8, with the 27B fallback that `services/rag/`
-on `main` serves; 82.2%, sd 1.8, with the tag's 9B). A re-run should land within that spread, not on the exact
+on `main` serves; the tag's own `services/rag/` serves the earlier fallback model, whose figures are in
+`docs/status.md`). A re-run should land within that spread, not on the exact
 number; the live service also writes its captions with the 27B, where the measured runs used the 9B. The RAG with
 one answer slot repeats exactly (the 27B, run twice: 100 of 100 public answers the same).
 
