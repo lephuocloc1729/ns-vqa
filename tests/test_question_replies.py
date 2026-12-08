@@ -239,7 +239,9 @@ def test_on_an_unreadable_sign_still_goes_to_the_fallback(tmp_path, photo):
                                     "rank": 1, "side": "right", "confidence": "low", "plates": []}],
                          "road": {"type": "urban"}, "vehicles": []})
     sdk = RoutedSDK(parser=[CAR_ENTER], fallback=[{"verdict": "unknown", "answer": "Chưa đọc được biển."}])
-    a = asking(tmp_path, sdk, warm(tmp_path, photo, unread)).answer(photo, "Ô tô có được đi vào không?")
+    # no re-read of the low-confidence sign: it would build the scene prompt, whose pictograms CI lacks
+    a = asking(tmp_path, sdk, warm(tmp_path, photo, unread), scene_rerun=False, scene_fallback=False).answer(
+        photo, "Ô tô có được đi vào không?")
     assert a.answered_by == "fallback" and a.trace["fallback"]["trigger"] == "unreadable_sign"
 
 
