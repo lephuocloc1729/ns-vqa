@@ -21,6 +21,8 @@ pytestmark = pytest.mark.skipif(not LAW.exists(), reason="local law corpus unava
 
 PREMISES = {
     "r_load_implies_gross": [(Q, "B.15", "trọng tải bản thân xe cộng với khối lượng người, hành lý và hàng hóa")],
+    # proposed 2026-12-08 (owner to review): a lawfully loaded two-wheeler is at most 2 m high
+    "r_two_wheeler_height": [(L, "33", "chiều cao xếp hàng hóa tính từ mặt đường xe chạy không vượt quá 02 mét")],
     # owner, 2026-12-04: an entry ban also bars going straight past the sign
     # owner, 2026-12-04: R.301a-f don't allow a U-turn; R.301g and R.301h say so in words
     "r_r301_no_u_turn": [(Q, "D.1a", "các xe chỉ được đi thẳng"), (Q, "D.1a", "cấm rẽ trái và quay đầu"),
