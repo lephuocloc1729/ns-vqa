@@ -90,6 +90,17 @@ PARSE_FAILED_TEXT = ("Hệ thống chưa hiểu câu hỏi này. Hãy hỏi lạ
 _NOT_DECIDED_TEXT = {"out_of_scope": OUT_OF_SCOPE_TEXT, "parse_failed": PARSE_FAILED_TEXT}
 _SLOTS_MISSING = "missing_slot"
 
+def _multiple_choice(query: Any) -> bool:
+    """Whether a parsed question compares options (a `choose` program, also inside `explain`)."""
+    def walk(x: Any) -> bool:
+        if isinstance(x, dict):
+            return x.get("intent") == "choose" or any(walk(v) for v in x.values())
+        if isinstance(x, list):
+            return any(walk(v) for v in x)
+        return False
+    return walk(query.model_dump(mode="json")) if query is not None else False
+
+
 def _asked_action(query: Any) -> str | None:
     """The first action a parsed question names (permitted, forbidden, ...), for the undecided reply."""
     def walk(x: Any) -> str | None:
@@ -172,8 +183,8 @@ class PipelineConfig:
     # hour (vqa/perception/time_text.py), and an answer resting on that sign gets basis completed_time_window
     complete_time_windows: bool = False
     # owner, 2026-12-08: the parser's `missing_slots` (e.g. "làn giữa" with no lane count) mean the program
-    # leaves out part of the question, so the rules' verdict isn't shipped: with ask_missing_fact the user is
-    # asked for it, otherwise the question goes to the fallback (trigger `missing_slot`)
+    # leaves out part of the question, so the rules' verdict isn't shipped: the question goes to the
+    # fallback (trigger `missing_slot`); with the fallback off, the user is asked for the slot
     missing_slot_guard: bool = False
 
 
@@ -556,13 +567,12 @@ class Pipeline:
             trace.setdefault("engine", {})["missing_slots"] = slots
         trace["fallback"] = {"trigger": why}
 
-        if why == _SLOTS_MISSING and self.config.ask_missing_fact:
-            trace["fallback"]["status"] = "skipped: missing_slot"
-            return PipelineAnswer(text=missing_slot_question(slots), verdict=Verdict.unknown.value,
-                                  answered_by="rules", basis=["rules", "missing_slot"], citations=[], proof=None,
-                                  trace=trace, cost_usd=cost, seconds=time.monotonic() - t0)
-
-        if why == "unknown" and self.config.ask_missing_fact and engine_answer is not None:
+        # owner, 2026-12-08 (train_dev replay): a missing slot goes to the fallback, which answers these
+        # questions better than a question back; the slot is asked for only when the fallback is off (below).
+        # Asking for a missing fact is kept to single-claim questions: a multiple-choice question
+        # ("xe nào bị phạt?", "nhận định nào sai?") isn't about the user's own trip
+        if (why == "unknown" and self.config.ask_missing_fact and engine_answer is not None
+                and not _multiple_choice(pr.query)):
             digest = build_digest(engine_answer, scene, self.engine.catalog, with_open_checks=True,
                                   action=_asked_action(pr.query), parents=self.engine.vehicle_parents())
             if (ask := missing_fact_question(digest)) and template_answer(digest, question) == ask:
