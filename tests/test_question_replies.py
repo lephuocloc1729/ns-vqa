@@ -292,3 +292,22 @@ def test_unknown_slots_get_the_generic_question():
     from vqa.answer.template import SLOT_ASK_GENERIC_VI, missing_slot_question
     assert missing_slot_question(["weather"]) == SLOT_ASK_GENERIC_VI
     assert missing_slot_question(["lane", "lane"]).count("làn") == 2         # one sentence, not repeated
+
+
+def test_an_out_of_scope_program_with_a_missing_slot_asks_for_it(tmp_path, photo):
+    """Live check, 2026-12-08: "Xe máy có được đi làn giữa không?" came back out of scope with
+    missing_slots ["lane"], and the user was told the question was outside SignCite's scope."""
+    oos = {"program": None, "out_of_scope": True, "out_of_scope_reason": "no DSL intent fits",
+           "missing_slots": ["lane"]}
+    sdk = RoutedSDK(parser=[oos])
+    a = asking(tmp_path, sdk, warm(tmp_path, photo), missing_slot_guard=True).answer(photo, "Xe máy có được đi làn giữa không?")
+    assert sdk.roles() == ["parser"]
+    assert (a.answered_by, a.basis) == ("rules", ["rules", "missing_slot"])
+    assert a.text == "Câu hỏi chưa rõ làn nào. Bạn đi làn thứ mấy, đếm từ trái sang?"
+
+
+def test_out_of_scope_without_a_missing_slot_is_unchanged(tmp_path, photo):
+    sdk = RoutedSDK(parser=[{"program": None, "out_of_scope": True, "out_of_scope_reason": "fines"}])
+    a = asking(tmp_path, sdk, warm(tmp_path, photo), missing_slot_guard=True,
+               answer_fallback=False).answer(photo, "Vượt đèn đỏ bị phạt bao nhiêu tiền?")
+    assert (a.answered_by, a.text) == ("not_decided", pl.OUT_OF_SCOPE_TEXT)
