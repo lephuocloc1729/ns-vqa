@@ -83,8 +83,8 @@ vehicle_interpretations:
     # rộng giá đèo hàng về mỗi bên 0,3 mét, vượt quá về phía sau giá đèo hàng 0,5 mét theo thiết
     # kế của nhà sản xuất; chiều cao xếp hàng hóa tính từ mặt đường xe chạy không vượt quá 02 mét."
     note: >-
-      Interpretation (proposed 2026-12-08 after the public replay, public_natural_0077; reviewed_by:
-      assistant, for the owner's review): a two-wheeler (motorbike: xe mô tô hai bánh, xe gắn máy) whose
+      Interpretation (proposed 2026-12-08 after the public replay, public_natural_0077; reviewed by
+      the owner, 2026-12-08): a two-wheeler (motorbike: xe mô tô hai bánh, xe gắn máy) whose
       height the question doesn't state is taken to be loaded lawfully, so its height with its load is
       at most 2 m (art. 33(5)). A height-limit sign above 2 m (P.117) then doesn't concern it, instead of
       the answer asking for the motorbike's height. Not used when the height is stated, or for sidecars
