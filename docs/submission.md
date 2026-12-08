@@ -1,19 +1,20 @@
 # Submission to the thesis committee
 
-This is the source code of SignCite, as submitted to the committee, at tag **`v1.1-submission`**
-(https://github.com/lephuocloc1729/ns-vqa/tree/v1.1-submission). It is the full system as demoed at
-https://signcite.xyz. The [README](../README.md) is the main guide; this page says how the submitted code relates
+This is the source code of SignCite, as submitted to the committee for the defense, at tag **`v1.2-submission`**
+(https://github.com/lephuocloc1729/ns-vqa/tree/v1.2-submission). It is the full system as demoed at
+https://signcite.xyz. The code submitted for Review 3 is tag `v1.1-submission` (2026-11-28). The [README](../README.md) is the main guide; this page says how the submitted code relates
 to the numbers in the thesis.
 
-## Two versions of the code
+## The versions of the code
 
 | Tag | What it is | Use it for |
 |---|---|---|
-| `v1.1-submission` (this code) | The latest system: the benchmarked pipeline plus everything built after the benchmark (below) | Reading the code, the tests, the demo |
+| `v1.2-submission` (this code, `780a721`, 2026-12-08) | The latest system: the benchmarked pipeline plus everything built after the benchmark (below) | Reading the code, the tests, the demo |
+| `v1.1-submission` (2026-11-28) | The code submitted for Review 3 | Seeing what changed after Review 3 |
 | `v1.0-benchmark` (`4e71a18`, 2026-11-21) | The frozen system of the three private-test runs | Checking the thesis numbers |
 | `v1.0-benchmark-repro` (`42a1046`) | `v1.0-benchmark` plus a reproduction mode in `eval/` only | Re-running the private test |
 
-**Every number in the thesis comes from `v1.0-benchmark`.** Its configuration is frozen in
+**System A's private-test figures come from `v1.0-benchmark`.** Its configuration is frozen in
 `eval/frozen_phase52.json`, and each of the six private runs left a committed record (`eval/private_ran.json`,
 `_2`, `_3` for rules only; `eval/private_rag_ran.json`, `_2`, `_3` with the RAG fallback) with the commit it ran
 from and the hash of the freeze record. On this code the freeze check no longer matches, by design (see below), so
@@ -25,6 +26,12 @@ git checkout v1.0-benchmark
 ```
 
 Re-running the private test is described in the README, "Reproducing the numbers", level 3.
+
+The figures added after Review 3 reuse those stored runs and have records of their own. The ablation's four rows
+(3 runs each) are frozen in `eval/frozen_ablation.json` and `eval/frozen_ablation_runs23.json`, with one sentinel
+per run (`eval/private_ablation_<row>_ran*.json`). The two baselines and the fallback were re-run once with
+Qwen3.5-27B Q4_K_M, outside this code (the baselines' own code and the RAG service); V2 combines System A's stored
+rule answers with those fallback answers, with no new Claude call. Every private answer was graded by hand.
 
 ## What changed since the benchmark
 
@@ -53,6 +60,30 @@ from the API (`vqa/answer/rag_fallback.py`), and follow-up questions are rewritt
 - deployment: Docker Compose stack with HTTPS, monitoring (Prometheus, Grafana), CI/CD to the demo server, and
   the rented-GPU session modes for the RAG;
 - checks: load and stress tests, a red-team pass and user acceptance tests (`docs/results/`).
+
+### After Review 3 (`v1.1-submission` → `v1.2-submission`)
+
+The committee's Review 3 comments led to these changes. Most sit behind switches of the live profile `phase54`
+(`app/api/profiles.py`), listed in `LATER_SWITCHES`, so `phase52` and the benchmark are unchanged.
+
+- **No verdict without signs** (#72, always on): with no sign, guide board or signal in the photo, a verdict that
+  rests on nothing becomes unknown (`basis: no_signs_in_image`).
+- **Road check** (#72, #81–#85, `phase54`): `vqa/perception/scope.py` (`prompts/scope/v6/`) runs on every photo. A
+  photo that isn't a road gets one fixed reply; a chart of many signs gets a reply asking for one sign on its own.
+- **Rules** (#86, #87, #104, every profile): an entry ban also bans going straight past the sign; R.301a–f ban a
+  U-turn; a motorbike or moped of unstated height is taken as at most 2 m (Law 36 art. 33(5)), an interpretation
+  the owner reviewed (#110). Interpretations show in proofs and are never counted as law citations.
+- **Missing facts** (#103–#108, `phase54`): when a single-claim question is unknown for a missing fact (a time,
+  the kind of vehicle), the reply asks for it instead of sending the question to the RAG; a fact the parser found
+  missing keeps the rules from answering, and multiple-choice questions go to the RAG (#108); a time plate cut off at
+  the photo's edge is completed from its text (#107); a plate the rules can't use leaves its sign's answer unknown
+  (#91).
+- **Clearer replies** (#88–#90): the fixed texts for out-of-scope questions and missing facts, and sign names with
+  their plates in plain words.
+- **System B and the system switch** (#73–#80, #100–#102): YOLO26 perception and self-hosted models
+  (`vqa/perception/yolo.py`, `vqa/llm/local_client.py`), and, on the live site, a switch to ask the same photo with
+  SignCite, B-Qwen or B-YOLO (`app/api/compare.py`).
+- **The RAG on Qwen3.5-27B** (#97): one 27B server captions and answers, the model the thesis reports.
 
 ## Running it
 
