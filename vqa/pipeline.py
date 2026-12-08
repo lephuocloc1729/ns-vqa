@@ -534,9 +534,12 @@ class Pipeline:
                 why = None
                 trace["engine"] = {"verdict": engine_answer.verdict.value, "error": None, "scene": "second_look"}
         slots = list(getattr(pr.query, "missing_slots", None) or []) if pr.query is not None else []
-        if self.config.missing_slot_guard and slots and engine_answer is not None and why != "unreadable_sign":
+        # the parser may also call such a question out of scope ("no DSL intent fits" when "làn giữa" can't
+        # be numbered; live check, 2026-12-08): the missing slot is the reason, so it's asked for too
+        if (self.config.missing_slot_guard and slots and why != "unreadable_sign"
+                and (engine_answer is not None or why == "out_of_scope")):
             why = _SLOTS_MISSING
-            trace["engine"]["missing_slots"] = slots
+            trace.setdefault("engine", {})["missing_slots"] = slots
         trace["fallback"] = {"trigger": why}
 
         if why == _SLOTS_MISSING and self.config.ask_missing_fact:
