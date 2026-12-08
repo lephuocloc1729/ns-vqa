@@ -265,13 +265,11 @@ def test_the_guard_is_off_by_default_and_on_in_phase54():
     assert pl.PipelineConfig().missing_slot_guard is False and PROFILES["phase54"]["missing_slot_guard"] is True
 
 
-def test_a_missing_lane_is_asked_for_instead_of_the_rules_yes(tmp_path, photo):
-    sdk = RoutedSDK(parser=[LANE_MISSING])                  # no writer or fallback reply
+def test_a_missing_lane_goes_to_the_fallback_not_the_rules_yes(tmp_path, photo):
+    """Owner, 2026-12-08 (train_dev replay): the fallback answers these better than a question back."""
+    sdk = RoutedSDK(parser=[LANE_MISSING], fallback=[{"verdict": "unknown", "answer": "Tùy làn."}])
     a = asking(tmp_path, sdk, warm(tmp_path, photo), missing_slot_guard=True).answer(photo, "Xe máy đi làn giữa được không?")
-    assert sdk.roles() == ["parser"]
-    assert (a.answered_by, a.verdict, a.basis, a.proof) == ("rules", "unknown", ["rules", "missing_slot"], None)
-    assert a.text == "Câu hỏi chưa rõ làn nào. Bạn đi làn thứ mấy, đếm từ trái sang?"
-    assert a.trace["fallback"] == {"trigger": "missing_slot", "status": "skipped: missing_slot"}
+    assert a.answered_by == "fallback" and a.trace["fallback"]["trigger"] == "missing_slot"
 
 
 def test_without_ask_a_missing_slot_goes_to_the_fallback(tmp_path, photo):
@@ -279,6 +277,14 @@ def test_without_ask_a_missing_slot_goes_to_the_fallback(tmp_path, photo):
     a = pl.Pipeline(pl.PipelineConfig(cache_dir=warm(tmp_path, photo), cache_only=True, max_spend=1.0,
                                       missing_slot_guard=True), sdk=sdk).answer(photo, "Xe máy đi làn giữa được không?")
     assert a.answered_by == "fallback" and a.trace["fallback"]["trigger"] == "missing_slot"
+
+
+def test_with_the_fallback_off_a_missing_lane_is_asked_for(tmp_path, photo):
+    sdk = RoutedSDK(parser=[LANE_MISSING])                  # no writer or fallback reply
+    a = asking(tmp_path, sdk, warm(tmp_path, photo), missing_slot_guard=True,
+               answer_fallback=False).answer(photo, "Xe máy đi làn giữa được không?")
+    assert sdk.roles() == ["parser"] and a.answered_by == "not_decided"
+    assert a.text == "Câu hỏi chưa rõ làn nào. Bạn đi làn thứ mấy, đếm từ trái sang?"
 
 
 def test_off_the_rules_answer_as_before(tmp_path, photo):
@@ -294,16 +300,29 @@ def test_unknown_slots_get_the_generic_question():
     assert missing_slot_question(["lane", "lane"]).count("làn") == 2         # one sentence, not repeated
 
 
-def test_an_out_of_scope_program_with_a_missing_slot_asks_for_it(tmp_path, photo):
+def test_an_out_of_scope_program_with_a_missing_slot_asks_for_it_when_the_fallback_is_off(tmp_path, photo):
     """Live check, 2026-12-08: "Xe máy có được đi làn giữa không?" came back out of scope with
     missing_slots ["lane"], and the user was told the question was outside SignCite's scope."""
     oos = {"program": None, "out_of_scope": True, "out_of_scope_reason": "no DSL intent fits",
            "missing_slots": ["lane"]}
     sdk = RoutedSDK(parser=[oos])
-    a = asking(tmp_path, sdk, warm(tmp_path, photo), missing_slot_guard=True).answer(photo, "Xe máy có được đi làn giữa không?")
-    assert sdk.roles() == ["parser"]
-    assert (a.answered_by, a.basis) == ("rules", ["rules", "missing_slot"])
+    a = asking(tmp_path, sdk, warm(tmp_path, photo), missing_slot_guard=True,
+               answer_fallback=False).answer(photo, "Xe máy có được đi làn giữa không?")
+    assert sdk.roles() == ["parser"] and a.trace["fallback"]["trigger"] == "missing_slot"
     assert a.text == "Câu hỏi chưa rõ làn nào. Bạn đi làn thứ mấy, đếm từ trái sang?"
+
+
+def test_a_multiple_choice_question_missing_a_fact_goes_to_the_fallback(tmp_path, photo):
+    """train_dev replay, 2026-12-08: "xe nào bị phạt?" was asked "Bạn đi làn nào?"; a question comparing
+    options isn't about the user's own trip."""
+    choose = {"program": {"intent": "choose", "options": [
+        {"label": "ô tô", "claim": {"intent": "permitted", "action": "enter", "vehicle": {"vehicle_class": "car"}},
+         "expect": False},
+        {"label": "xe máy", "claim": {"intent": "permitted", "action": "enter",
+                                      "vehicle": {"vehicle_class": "motorbike"}}, "expect": False}]}}
+    sdk = RoutedSDK(parser=[choose], fallback=[{"verdict": "unknown", "answer": "Tùy giờ."}])
+    a = asking(tmp_path, sdk, warm(tmp_path, photo)).answer(photo, "Xe nào bị cấm đi vào?")
+    assert a.answered_by == "fallback" and "missing_fact" not in a.basis
 
 
 def test_out_of_scope_without_a_missing_slot_is_unchanged(tmp_path, photo):
