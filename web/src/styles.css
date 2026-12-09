@@ -30,8 +30,10 @@
   color-scheme: light;
   --vh: 1vh;   /* one percent of the window's height; see the desktop scale below */
 }
-/* desktop: everything at 80% of its size, like the browser's 80% zoom. Under CSS zoom the window's
-   vh shrinks too, so heights tied to the window use --vh, which undoes that. Phones stay at 100%. */
+/* desktop: everything at 80% of its size, like the browser's 80% zoom. Under CSS zoom Chrome and Firefox
+   shrink the window's vh, Safari doesn't; heights tied to the window use --vh. The value here is only the
+   first guess (right in Chrome and Firefox): lib/viewport.ts measures the window and sets --vh for every
+   browser. Phones stay at 100%. */
 @media (min-width: 900px) {
   html { zoom: 0.8; }
   :root { --vh: calc(1vh / 0.8); }
