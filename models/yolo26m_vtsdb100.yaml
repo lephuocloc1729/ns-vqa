@@ -5,8 +5,9 @@
 # Licences (to name in the thesis):
 # - Ultralytics YOLO26 (code and pretrained yolo26m.pt): AGPL-3.0.
 # - TT100K (part of the training set): CC BY-NC.
-# - VTSDB100 (the rest of the training set): source and licence not recorded in the
-#   earlier project; its folder was deleted, so it cannot be checked for overlap with VLSP images.
+# - VTSDB100 (the rest of the training set): from P.-N. Tran et al., ICTC 2024
+#   (doi:10.1109/ICTC62082.2024.10827558), shared by its authors on request; no published
+#   licence. Its folder was deleted, so it cannot be checked for overlap with VLSP images.
 name: yolo26m_vtsdb100
 path: models/yolo/yolo26m_vtsdb100_best.pt
 sha256: 3750a9ecec127485d4c4c520fe98ee12317cd1da14707a3d3419fc76390f6e94
@@ -32,7 +33,7 @@ framework: ultralytics>=8.4 (checked with 8.4.183, torch 2.8.0)
 licences:
   ultralytics: AGPL-3.0
   tt100k: CC BY-NC
-  vtsdb100: unknown (not recorded)
+  vtsdb100: no published licence (shared by its authors on request; doi:10.1109/ICTC62082.2024.10827558)
 classes:
 - No_entry
 - No_cars

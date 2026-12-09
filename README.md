@@ -396,7 +396,7 @@ Perception, parsing and the writer are model calls whose output varies between r
 was run 3 times and is reported as a mean and spread (V2 84.7%, sd 0.8, with the 27B fallback that `services/rag/`
 on `main` serves; the tag's own `services/rag/` serves the earlier fallback model, whose figures are in
 `docs/status.md`). A re-run should land within that spread, not on the exact
-number; the live service also writes its captions with the 27B, where the measured runs used the 9B. The RAG with
+number; the live service also writes its captions with the 27B, where the measured runs used the earlier fallback model. The RAG with
 one answer slot repeats exactly (the 27B, run twice: 100 of 100 public answers the same).
 
 ### Settings, seeds and versions
@@ -426,7 +426,7 @@ All of them are committed:
 | Artifact | Where |
 |---|---|
 | Claude models | `claude-haiku-5-5` and `claude-sonnet-5-5` through the Anthropic API (ids and prompt versions in `eval/frozen_phase52.json`) |
-| RAG answer model | Qwen3.5-27B, Q4_K_M GGUF with its projector, public on Hugging Face (`unsloth/Qwen3.5-27B-GGUF`); sha256 in `services/rag/assets_manifest.json`. The benchmark's Qwen3.5-9B is in the release notes |
+| RAG answer model | Qwen3.5-27B, Q4_K_M GGUF with its projector, public on Hugging Face (`unsloth/Qwen3.5-27B-GGUF`); sha256 in `services/rag/assets_manifest.json`. The benchmark tag's earlier fallback model is listed in the release notes |
 | B-YOLO's detector | YOLO26 weights, not in git: `models/README.md` (sha256 checked on use) |
 | RAG embeddings | F2LLM-v2 0.6B for both the corpus chunks and the questions, public on Hugging Face (BGE-M3's tokenizer only counts tokens when the corpus is cut into 768-token chunks) |
 | RAG runtime assets | `services/rag/assets_manifest.json` (1,596 files with sha256), fetched by `services/rag/scripts/fetch.py` |
@@ -463,5 +463,5 @@ repository. The dataset and any data derived from it are not published (see belo
 The dataset, its images and the law corpus figures are not redistributed here; the VLSP data agreement applies. How
 the author's annotations can be obtained, and how `tools/naturalized_layer.py` rebuilds the exact dataset from them
 and the original VLSP release, is in [`docs/data_availability.md`](docs/data_availability.md). The
-RAG's model weights are public upstream (Qwen3.5-27B and 9B GGUF, F2LLM-v2 0.6B, and BGE-M3 for its tokenizer); `services/rag/assets_manifest.json`
+RAG's model weights are public upstream (Qwen3.5-27B GGUF and the benchmark tag's earlier fallback model, F2LLM-v2 0.6B, and BGE-M3 for its tokenizer); `services/rag/assets_manifest.json`
 lists the RAG's own files with their sha256.
