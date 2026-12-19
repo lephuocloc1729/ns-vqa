@@ -16,6 +16,16 @@ export function lowConfidenceRelied(signs: SignBox[], proof: EngineAnswer | null
   return signs.map((s, i) => ({ s, n: i + 1 })).filter((x) => x.s.confidence === "low" && relied.has(x.s.id));
 }
 
+/** Signs (1-based number) left out as a probable second reading of a sign the answer rests on
+    (basis `suspected_copy`): low confidence, the same code, and not relied on. */
+export function suspectedCopies(signs: SignBox[], proof: EngineAnswer | null | undefined) {
+  if (!proof?.basis?.includes("suspected_copy")) return [];
+  const relied = reliedSignIds(proof);
+  const codes = new Set(signs.filter((s) => relied.has(s.id)).map((s) => s.code));
+  return signs.map((s, i) => ({ s, n: i + 1 }))
+    .filter((x) => x.s.confidence === "low" && !relied.has(x.s.id) && codes.has(x.s.code));
+}
+
 function* walk(node: ProofNode | null | undefined): Generator<ProofNode> {
   if (!node) return;
   yield node;

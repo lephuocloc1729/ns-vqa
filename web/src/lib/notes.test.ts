@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { localPlates, lowConfidenceRelied, outOfScope, reliedSignIds } from "./notes";
+import { localPlates, lowConfidenceRelied, outOfScope, reliedSignIds, suspectedCopies } from "./notes";
 import type { EngineAnswer, SignBox } from "./types";
 
 const sign = (id: string, confidence: string): SignBox => ({
@@ -22,6 +22,13 @@ describe("notes", () => {
     expect(relied.map((x) => x.n)).toEqual([2]);
     expect(lowConfidenceRelied(signs, proof({ uncertain_signs: ["s2"] })).map((x) => x.n)).toEqual([2]);
     expect(lowConfidenceRelied(signs, null)).toEqual([]); // RAG or fallback answers: no rule reasons
+  });
+
+  it("names the sign left out as a probable copy", () => {
+    const signs = [sign("s1", "medium"), { ...sign("s2", "low"), code: "P.103a" }, sign("s3", "low")];
+    const p = proof({ reasons: [{ sign_id: "s1", truth: "unknown" }], basis: ["suspected_copy"] });
+    expect(suspectedCopies(signs, p).map((x) => x.n)).toEqual([2]);
+    expect(suspectedCopies(signs, { ...p, basis: [] })).toEqual([]);
   });
 
   it("reads the local plates' text from the proof, once each, unescaping quotes", () => {

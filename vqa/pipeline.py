@@ -56,6 +56,7 @@ from typing import Any
 from vqa.answer.asked import prune_unasked
 from vqa.answer.digest import build as build_digest
 from vqa.answer.fallback import AnswerFallback, trigger
+from vqa.perception import copies as scene_copies
 from vqa.perception import time_text
 from vqa.answer.template import missing_fact_question, missing_slot_question, template_answer
 from vqa.answer.writer import AnswerWriter
@@ -186,6 +187,10 @@ class PipelineConfig:
     # leaves out part of the question, so the rules' verdict isn't shipped: the question goes to the
     # fallback (trigger `missing_slot`); with the fallback off, the user is asked for the slot
     missing_slot_guard: bool = False
+    # owner, 2026-12-19: a low-confidence sign whose box overlaps a more confident sign of the same code is
+    # probably that sign listed twice (vqa/perception/copies.py). The question is answered without it, and
+    # an answer it would have changed gets basis suspected_copy
+    suspected_copies: bool = False
 
 
 @dataclass
@@ -492,6 +497,11 @@ class Pipeline:
             if added:
                 trace["perception"]["completed_windows"] = added
                 completed = {a["sign"] for a in added}
+        copies: list[str] = []
+        if scene is not None and self.config.suspected_copies:
+            copies = scene_copies.suspected(scene, self.engine.catalog)
+            if copies:
+                trace["perception"]["suspected_copies"] = copies
         if sc is not None:                              # phase54: every photo
             cost += sc.cost_usd
             trace["scope"] = self._scope_trace(sc)
@@ -530,7 +540,8 @@ class Pipeline:
                     # phase54: on a photo the road check calls a sign chart, the engine's >N-signs
                     # backstop is skipped (driving questions already got the chart reply)
                     chart = sc is not None and sc.kind == "sign_chart"
-                    engine_answer = prune_unasked(self.engine.answer(scene, pr.query, chart_guard=not chart),
+                    engine_answer = prune_unasked(self.engine.answer(scene, pr.query, chart_guard=not chart,
+                                                                     **({"copies": copies} if copies else {})),
                                                   question)  # 4.8c B2
                 except EngineError as e:
                     engine_error = str(e)
@@ -539,6 +550,9 @@ class Pipeline:
                         update={"basis": [*engine_answer.basis, time_text.BASIS]})
                 trace["engine"] = {"verdict": engine_answer.verdict.value if engine_answer else None,
                                    "error": engine_error}
+
+        if copies:                                      # the writer, template and fallback don't see the copy
+            scene = scene_copies.without(scene, copies)
 
         if (self.config.no_signs_direct and engine_answer is not None
                 and "no_signs_in_image" in engine_answer.basis):
