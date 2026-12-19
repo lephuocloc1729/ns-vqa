@@ -1,5 +1,5 @@
 import { CONFIDENCE, fmtSeconds, stageLabel } from "../lib/labels";
-import { localPlates, lowConfidenceRelied, outOfScope } from "../lib/notes";
+import { localPlates, lowConfidenceRelied, outOfScope, suspectedCopies } from "../lib/notes";
 import type { Stage } from "../lib/turn";
 import type { SignBox, TurnOut } from "../lib/types";
 import { Warning } from "./Icons";
@@ -54,6 +54,19 @@ function Notes({ t, signs }: { t: TurnOut; signs: SignBox[] }) {
         <>
           Câu trả lời dựa vào biển đọc với độ tin cậy {CONFIDENCE.low}:{" "}
           {low.map((x) => `biển ${x.n} (${x.s.code ?? "?"})`).join(", ")}. Hãy kiểm tra lại khung trên ảnh.
+        </>
+      ),
+    });
+  }
+  if (t.basis.includes("suspected_copy")) {
+    const copies = suspectedCopies(signs, proof).map((x) => `biển ${x.n} (${x.s.code ?? "?"})`).join(", ");
+    notes.push({
+      id: "copy", kind: "warn",
+      body: (
+        <>
+          {copies ? `${copies[0].toUpperCase()}${copies.slice(1)}` : "Một biển đọc với độ tin cậy thấp"} có thể là
+          một biển bị đọc hai lần nên không được tính. Nếu đó là biển thật, kết luận có thể khác. Hãy kiểm tra lại
+          khung trên ảnh.
         </>
       ),
     });
