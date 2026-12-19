@@ -1,18 +1,17 @@
 """One sign listed twice by perception (owner, 2026-12-19): a live P.124a with the plate "6:00 - 9:00
 16:00 - 19:30" was also listed as a low-confidence P.124a with no plate, so a U-turn got "Không" at any hour."""
 
-import json
-
 import pytest
 
 import vqa.pipeline as pl
 from vqa.kb import load_catalog
 from vqa.perception.copies import BASIS, drop_entries, suspected
+from vqa.perception.scene import PerceptionResult
 from vqa.reasoning.engine import Engine
 from vqa.schemas import Meaning, Permitted, Selector, When
 
 from conftest import V, scene, sign, times
-from test_pipeline import RoutedSDK, photo, warm  # noqa: F401 (photo is a fixture)
+from test_pipeline import RoutedSDK, photo  # noqa: F401 (photo is a fixture)
 
 REAL, COPY, APART = (134, 128, 228, 243), (84, 70, 162, 216), (400, 70, 480, 216)
 HOURS = (("06:00", "09:00"), ("16:00", "19:30"))
@@ -72,35 +71,28 @@ def test_entries_about_the_copy_are_dropped_from_a_value():
     assert drop_entries(value, ["s2"]) == {"signs": ["s3"], "conduct": [{"sign_id": "s3", "conduct": ["s"]}], "n": 2}
 
 
-def _wire(conf, box, plates):
-    return {"code": "P.124a", "shape": "circle", "border": "red", "background": "white", "rank": 1,
-            "side": "left", "confidence": conf, "box": list(box), "plates": plates}
-
-
-SCENE = json.dumps({"signs": [
-    _wire("low", COPY, []),
-    _wire("medium", REAL, [{"kind": "time", "text": "6:00 - 9:00 16:00 - 19:30", "code": "S.508a",
-                            "time_windows": [{"start": a, "end": b} for a, b in HOURS]}])],
-    "road": {"type": "urban"}, "vehicles": []})
 U_TURN = {"program": {"intent": "permitted", "action": "u_turn", "vehicle": {"vehicle_class": "motor_vehicle"}}}
 
 
-def ask(tmp_path, photo, **kw):
-    writer = [{"verdict": "no", "answer": "Không. Biển P.124a cấm quay đầu xe.", "cited_signs": ["s1"], "cited_rules": []}]
-    p = pl.Pipeline(pl.PipelineConfig(cache_dir=warm(tmp_path, photo, SCENE), cache_only=True, max_spend=1.0,
-                                      scene_fallback=False, ask_missing_fact=True, **kw),
+def ask(photo, **kw):
+    """The pipeline on a ready-made scene: no scene prompt, whose pictograms a clean checkout lacks."""
+    writer = [{"verdict": "no", "answer": "Không. Biển P.124a cấm quay đầu xe.", "cited_signs": ["s2"], "cited_rules": []}]
+    p = pl.Pipeline(pl.PipelineConfig(max_spend=1.0, ask_missing_fact=True, **kw),
                     sdk=RoutedSDK(parser=[U_TURN], writer=writer))
+    res = PerceptionResult(scene=scene(S("s2", "low", COPY), real()), image_sha256="0" * 64, model="m", effort=None,
+                           prompt_id="p")
+    p._perceive = lambda image_path: (res, {"ok": True})
     return p.answer(photo, "Tại đây có được quay đầu không?")
 
 
-def test_on_a_cached_scene_the_time_is_asked_for(tmp_path, photo):
-    a = ask(tmp_path, photo, suspected_copies=True)
+def test_on_the_time_is_asked_for(photo):
+    a = ask(photo, suspected_copies=True)
     assert (a.answered_by, a.verdict) == ("rules", "unknown") and {"missing_fact", BASIS} <= set(a.basis)
-    assert "mấy giờ" in a.text and len(a.trace["perception"]["suspected_copies"]) == 1
+    assert "mấy giờ" in a.text and a.trace["perception"]["suspected_copies"] == ["s2"]
 
 
-def test_off_the_answer_is_as_before(tmp_path, photo):
-    a = ask(tmp_path, photo)
+def test_off_the_answer_is_as_before(photo):
+    a = ask(photo)
     assert a.verdict == "no" and BASIS not in a.basis and "suspected_copies" not in a.trace["perception"]
 
 
