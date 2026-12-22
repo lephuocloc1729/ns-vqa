@@ -70,7 +70,7 @@ def test_the_freeze_profile_is_the_api_profile():
     assert fz.LATER_SWITCHES["system_b"] == ("vlm_when_empty", "vlm_when_undecided", "vlm_first",
                                           "read_plates", "yolo_backup", "scope_always", "scope_version",
                                           "sign_meaning_template", "unread_plates", "ask_missing_fact", "missing_slot_guard",
-                                          "complete_time_windows") and fz.EXCLUDED_SWITCHES["system_b"] == ("answer_fallback",)
+                                          "complete_time_windows", "suspected_copies") and fz.EXCLUDED_SWITCHES["system_b"] == ("answer_fallback",)
 
 
 def test_the_record_pins_the_weights_prompts_and_local_models(env, monkeypatch):

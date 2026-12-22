@@ -20,6 +20,7 @@ from vqa.reasoning import explain
 from vqa.reasoning.facts import board_read, reading_variants, scene_facts, top_reading
 from vqa.reasoning.terms import Term, atom, to_prolog, vehicle_term
 from vqa.parsing.dsl import normalize
+from vqa.perception import copies as scene_copies
 from vqa.schemas import (MustYield, OfficerPermits, OfficerSignal, Precedence, PrecedenceIs,  # parser v13
                          RightOfWay, VehicleClassIs, VehicleClassOf)
 from vqa.schemas import AltReading, Confidence  # noqa: E402  phase 4.8 A1
@@ -411,13 +412,24 @@ class Engine:
         return readable, unread
 
     # ------------------------------------------------------------------ entry point
-    def answer(self, scene: SceneGraph, query: QueryProgram | Program, *, chart_guard: bool = True) -> Answer:
+    def answer(self, scene: SceneGraph, query: QueryProgram | Program, *, chart_guard: bool = True,
+               copies: list[str] | None = None) -> Answer:
         """`chart_guard=False` (phase54, plan part 6): the photo is known to be a sign chart, so the
         `sign_charts` backstop (more than N signs -> a one-sign yes/no is unknown) is skipped and the
-        rules' answer stands; the pipeline has already given driving questions the chart reply."""
+        rules' answer stands; the pipeline has already given driving questions the chart reply.
+
+        `copies` (phase54, vqa/perception/copies.py): signs that look like a second reading of another
+        sign. The answer is the one without them; when they would change it, its basis has `suspected_copy`."""
         token = _NO_CHART_GUARD.set(not chart_guard)
         try:
-            return self._answer(scene, query)
+            if not copies:
+                return self._answer(scene, query)
+            ans = self._answer(scene_copies.without(scene, copies), query)
+            full = self._answer(scene, query)
+            # a list that only names the copy as well ("biển gì?") is the same answer
+            if _same(ans, full.model_copy(update={"value": scene_copies.drop_entries(full.value, copies)})):
+                return ans
+            return ans.model_copy(update={"basis": [*ans.basis, scene_copies.BASIS]})
         finally:
             _NO_CHART_GUARD.reset(token)
 
