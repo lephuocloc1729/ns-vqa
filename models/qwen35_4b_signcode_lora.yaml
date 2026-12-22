@@ -1,0 +1,106 @@
+# Stage 1 of the fine-tuned perception (committee, 2026-12-20; direction B): a LoRA adapter that
+# makes Qwen3.5-4B name the sign code of one cropped sign. The adapter files are never committed
+# (models/* is gitignored): models/README.md says where the copy is and how to check it.
+#
+# FIGURES ARE ON ROBOFLOW CROPS, NOT ON VLSP: the dev score below is measured on the 504 dev crops
+# of the Roboflow set (videos never seen in training). No VLSP image has been through this model.
+#
+# Licences (to name in the thesis):
+# - Qwen3.5-4B (unsloth/Qwen3.5-4B, a copy of Qwen/Qwen3.5-4B): Apache-2.0 (the repo's LICENSE).
+# - Roboflow "Vietnam-Traffic-Sign-Detection" v1: CC0 1.0 (its README.dataset.txt says "License:
+#   Public Domain").
+name: qwen35_4b_signcode_lora
+path: models/qwen35_4b_signcode_lora/
+kind: PEFT LoRA adapter (peft 0.18.1), task CAUSAL_LM
+base_model:
+  id: unsloth/Qwen3.5-4B            # Unsloth's copy of Qwen/Qwen3.5-4B (image-text-to-text)
+  original: Qwen/Qwen3.5-4B
+  revision: 3764fa359b9082ea5a1e4a5e3ac3aaf6e9671636
+  architecture: Qwen3_5ForConditionalGeneration
+  note: adapter_config.json names the base as a Kaggle cache path
+    (/root/.cache/huggingface/hub/models--unsloth--Qwen3.5-4B/snapshots/3764fa35...), the same
+    repo and revision; load the base from the id and revision above, then the adapter.
+data:
+  source: Roboflow Universe, manha123a/vietnam-traffic-sign-detection-2i2j8-t8ohs, v1 (2024-11-05), COCO
+  licence: CC0 1.0 (Public Domain)
+  crops: one crop per sign box, 10% margin, sides >= 32 px, after by-eye label fixes
+    (finetune/prepare_crops.py; data/external/roboflow59_crops/summary.json)
+  train_crops: 2108
+  dev_crops: 504
+  codes: 55                         # 35 measurable on dev (>= 3 videos); 20 train only
+  split: by video, near-duplicate groups and same-road videos kept whole; no video or group in both
+    (tests/test_prepare_crops.py)
+  vlsp_overlap: none (finetune/check_external.py, 2026-12-21; VLSP train, train_dev, public and
+    private; private by hash count only)
+  files: data/external/kaggle_crops.zip (finetune/build_crop_sft.py), a private Kaggle dataset
+task:
+  input: "one crop, resized once by load_image (long side 256, then the processor's smart_resize:
+    multiples of 32, at least 65536 px), plus one fixed Vietnamese question listing the 55 codes
+    with their catalog names"
+  output: one code, read by the notebook's parse(); greedy, max_new_tokens 12, enable_thinking False
+  notebook: finetune/kaggle_perception_crops.ipynb
+training:
+  method: 16-bit LoRA (no 4-bit), vision and language layers, attention and MLP modules
+  lora: {r: 16, alpha: 16, dropout: 0, bias: none, rslora: false}
+  adapter_tensors: 688 (496 language, 192 vision), float32
+  epochs: 2
+  steps: 528
+  batch: 2
+  grad_accumulation: 4              # effective batch 8
+  learning_rate: 0.0002
+  scheduler: linear, warmup 26 steps
+  optimizer: adamw_torch
+  weight_decay: 0.001
+  seed: 3407
+  precision: float32 training; the base was loaded in float16 and Unsloth switched training to
+    float32 (Qwen3.5's GDN layers give NaN grad norms in float16)
+  gradient_checkpointing: unsloth
+  hardware: Kaggle, 1x Tesla T4 (14.6 GB); peak VRAM 10.68 GB; 21 s per step (median); about 3.1 h
+  loss: 2.97 at step 1, 6.0e-05 at step 528
+library_versions:
+  torch: 2.11.0+cu130
+  torchvision: 0.26.0+cu130
+  xformers: 0.0.36
+  triton: 3.6.0
+  unsloth: 2026.12.13
+  unsloth_zoo: 2026.12.10
+  transformers: 5.2.0
+  trl: 0.22.2
+  tokenizers: 0.22.2
+  peft: 0.18.1
+  accelerate: 1.13.0
+  datasets: 4.8.5
+  bitsandbytes: 0.49.2
+  torchao: 0.16.0
+  huggingface_hub: 1.33.0
+checkpoint:
+  chosen: checkpoint-528            # the last step
+  chosen_by: dev accuracy (exact code); ties go to fewer steps; training loss not used
+  dev_accuracy_per_checkpoint:
+    checkpoint-132: 0.877
+    checkpoint-264: 0.873
+    checkpoint-396: 0.9683
+    checkpoint-528: 0.9702
+  note: dev chose the checkpoint, so its dev score is slightly optimistic
+dev_scores:                         # 504 Roboflow dev crops; docs/finetune/stage1_signcode/
+  data: Roboflow crops, not VLSP
+  exact_code: {before: 0.5317, after: 0.9702}
+  code_family: {before: 0.5734, after: 0.9821}   # same code without the variant letter
+  unparsed: {before: 0, after: 0}
+  weakest_codes_after: {W.203c: 0/2, P.106b: 4/8, W.202a: 3/6, W.233: 4/6, P.117: 8/9}
+  files: docs/finetune/stage1_signcode/baseline.json, after.json, confusions.json, train_run.json, versions.json
+files:                              # sha256 and size of every file in models/qwen35_4b_signcode_lora/
+  adapter_model.safetensors: {sha256: 51577d698aa8236e928bca2a774971f7ca732a4ef560ee2443b7a8ca5a52d007, size_bytes: 155126928}
+  adapter_config.json: {sha256: e25225a8bfb56ac3337f95a5ffef3b6fe3d516e4c490450c765b7f6cb8d8c1fc, size_bytes: 1718}
+  chat_template.jinja: {sha256: 8452ca85cb1e0ff04304c02f417a53305d5ba17f6eb9d5693343ad8355f985a8, size_bytes: 7992}
+  processor_config.json: {sha256: 14932921ca485d458a04dafd8069fbb0a4505622a48208d19ed247115801385b, size_bytes: 1300}
+  tokenizer.json: {sha256: 87a7830d63fcf43bf241c3c5242e96e62dd3fdc29224ca26fed8ea333db72de4, size_bytes: 19989343}
+  tokenizer_config.json: {sha256: f2d25c9215714046568b4f144f2a33f8caf544e2d2734b3df64479b21be61818, size_bytes: 7158}
+  README.md: {sha256: 542dcd9141accb0f04d5d05ab424180dcdc26bbd645ccebfae3f8020e4624649, size_bytes: 5390}
+file_notes:
+  - chat_template.jinja, processor_config.json and tokenizer.json are byte-identical to the base revision.
+  - tokenizer_config.json is the base's, re-saved by transformers 5 (chat template moved to the .jinja file,
+    special tokens regrouped) with padding_side right (set for training; the base has left). Use left
+    padding for batched generation.
+  - README.md is PEFT's empty model-card template.
+backup: Google Drive (owner's account)

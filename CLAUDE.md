@@ -5,6 +5,7 @@ DESIGN.md is the full design. Read it before you change architecture. We build i
 - **Where things stand and what's next:** `docs/status.md` (done work with commit hashes, next steps, open items, coverage figures).
 - **The approved plan for each phase:** `docs/plans/` (e.g. `docs/plans/phase-2.md`). Follow the approved plan; ask before changing it.
 - **Claude API calls are allowed only behind the spend guard,** and never without the owner's go-ahead on the estimated cost.
+- **Committee requirement (2026-12-20): perception and the parser use fine-tuned models, with no API call.** The parser is another team member's work (its output follows `vqa/parsing/wire.py`). Perception takes direction B: YOLO finds the signs, a fine-tuned Qwen3.5-4B names each crop's code (stage 1, done: `models/qwen35_4b_signcode_lora.yaml`), a fine-tuned Qwen3.5-4B reads values and auxiliary plates (stage 2), and code assembles the scene JSON of `vqa/perception/wire.py`. Status and next steps: `docs/status.md`, first section.
 
 ## Setup
 
@@ -89,6 +90,13 @@ swipl -q -g "consult('kb/load.pl'), halt"           # check the Prolog files on 
 - `docs/`: `status.md` (status and next steps) and `plans/` (approved phase plans).
 - `web/`: the web UI (React + Vite + TypeScript; `web/README.md`). It talks to `app/api` only. `web/e2e/fake_api.py` runs the real API with a fake pipeline for the Playwright test.
 - `eval/`: splits, duplicates, reports (`report.py`), audits, gold-intent tooling. Not inference code.
+- `finetune/`: data and training for the fine-tuned perception. Not inference code.
+  - `check_external.py`: audits the Roboflow set and checks it for overlap with every VLSP split (private by hash count only).
+  - `prepare_crops.py`: sign crops, split by video and near-duplicate group. Training data is allowed only when `summary.json` records a clean VLSP check and passing required tests.
+  - `make_split.py`: the clean VLSP train (`data/splits/vlsp_finetune.json`, ids only), with train_dev as dev.
+  - `build_crop_sft.py`: the Kaggle zip, checked to hold no VLSP file.
+  - `kaggle_perception_crops.ipynb` and `KAGGLE.md`: training on Kaggle.
+  - Third-party data lives in the gitignored `data/external/`; weights in the gitignored `models/`, with a committed manifest per model (sha256 of every file).
 - `vqa/parsing/dsl.py`: rewrites run before the engine. `Forbidden` becomes `Verify(Permitted, expect=False)` with the quantifier flipped.
 - `vqa/parsing/`, the question parser (phase 2):
   - `wire.py`: the depth-limited structured-output schema, since the API rejects recursive schemas. It converts to `QueryProgram` and applies the defaults.

@@ -1,5 +1,39 @@
 # Project status
 
+## Committee (2026-12-20): fine-tuned models, no API calls
+
+**The committee's requirement (2026-12-20):** perception and the parser use fine-tuned models, with no
+API call. **The parser is another team member's work** (a fine-tuned model whose output follows
+`vqa/parsing/wire.py`); this section covers perception.
+
+**Perception takes direction B:**
+1. YOLO finds the signs (boxes only);
+2. Qwen3.5-4B, fine-tuned, names each crop's sign code (stage 1);
+3. Qwen3.5-4B, fine-tuned, reads each sign's value (speed, weight, height…) and its auxiliary plates (stage 2);
+4. code, not a model, assembles the scene JSON of `vqa/perception/wire.py` from the boxes, codes, values and plates.
+
+### Stage 1, sign code: done (2026-12-22, branch `perception-finetune`)
+
+- **Data:** Roboflow "Vietnam-Traffic-Sign-Detection" v1 (CC0), audited by `finetune/check_external.py`; 2108 train and 504 dev crops, 55 codes, split by video with near-duplicate groups and same-road videos kept whole (`finetune/prepare_crops.py`, `tests/test_prepare_crops.py`). **No overlap with VLSP** train, train_dev, public or private (2026-12-21; private by hash count only).
+- **Clean VLSP train for later stages:** `data/splits/vlsp_finetune.json` (`finetune/make_split.py`): 70 images and 140 questions, with train_dev (60 images, 87 questions) as dev. From 304 train images, it removes train_dev (60), validation (54), and every image in a duplicate group with private (82) or public (38).
+- **Training:** `finetune/kaggle_perception_crops.ipynb` on one Kaggle T4. LoRA r 16 on vision and language layers, 2 epochs (528 steps), float32 (Unsloth's switch for Qwen3.5), about 3.1 h. Each crop is resized once, and train and eval image sizes are checked on every crop before the model loads.
+- **Result (dev, 504 Roboflow crops, not VLSP):** exact code 53.2% → **97.0%**, code family 57.3% → **98.2%**, 0 unparsed. Checkpoint-528 was chosen by dev score (checkpoint-396: 96.8%), so the figure is slightly optimistic. Weakest codes: W.203c 0/2, P.106b 4/8, W.202a 3/6, W.233 4/6.
+- **Records:** `docs/finetune/stage1_signcode/`; manifest `models/qwen35_4b_signcode_lora.yaml` (sha256 of every file); the adapter is on the owner's Google Drive.
+
+### Next steps (perception)
+
+1. **Stage 2, values and auxiliary plates:**
+   - make labelled crops (numbers on P.127, P.106b, P.115, P.117…; plate text, vehicles and times) from the clean VLSP train and Roboflow, labelled by hand;
+   - fine-tune Qwen3.5-4B with the same notebook pattern (dev split by image group, sizes checked).
+2. **Detector to classifier:** YOLO (`models/yolo26m_vtsdb100.yaml`) gives the boxes. Each box is cut with the training rule (10% margin) and resized by the same `load_image`. YOLO's class is not used for the code.
+3. **Codes outside the 55:** a sign the classifier was not trained on must come out as unreadable (UNKNOWN), so the engine's unreadable-sign handling applies. Measure how many VLSP signs fall outside the 55.
+4. **Scene assembly:** code that builds the `vqa/perception/wire.py` scene from boxes, codes, values and plates, with tests.
+5. **Evaluation on VLSP:**
+   - sign level first, on train_dev against `eval/gold_signs.py`;
+   - then end to end with the fine-tuned parser.
+   - train_validation stays aggregate only; nothing runs on private without the owner's go-ahead.
+6. **Serving:** the base model plus the adapter on the local GPU server, as a new profile in `LATER_SWITCHES` (no freeze record changes).
+
 ## Committee Review 3 follow-up (2026-12-01)
 
 The committee asked for three things. The plan is `docs/plans/committee-review-3.md` (approved by the owner on 2026-12-01).
