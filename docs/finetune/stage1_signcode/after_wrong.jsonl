@@ -1,0 +1,15 @@
+{"id": "IMG_4112-MOV_0021_289", "image": "crops/dev/P.106b/IMG_4112-MOV_0021_289.jpg", "video": "IMG_4112-MOV", "code": "P.106b", "pred": "P.106a", "raw": "P.106a", "ok": false}
+{"id": "IMG_4112-MOV_0028_5793", "image": "crops/dev/P.106b/IMG_4112-MOV_0028_5793.jpg", "video": "IMG_4112-MOV", "code": "P.106b", "pred": "P.106a", "raw": "P.106a", "ok": false}
+{"id": "IMG_4112-MOV_0038_37", "image": "crops/dev/P.106b/IMG_4112-MOV_0038_37.jpg", "video": "IMG_4112-MOV", "code": "P.106b", "pred": "P.106a", "raw": "P.106a", "ok": false}
+{"id": "IMG_4112-MOV_0042_4844", "image": "crops/dev/P.106b/IMG_4112-MOV_0042_4844.jpg", "video": "IMG_4112-MOV", "code": "P.106b", "pred": "P.106a", "raw": "P.106a", "ok": false}
+{"id": "single_054_0061_3375", "image": "crops/dev/P.117/single_054_0061_3375.jpg", "video": "single_054", "code": "P.117", "pred": "P.131a", "raw": "P.131a", "ok": false}
+{"id": "IMG_4217-MOV_0021_3931", "image": "crops/dev/P.127/IMG_4217-MOV_0021_3931.jpg", "video": "IMG_4217-MOV", "code": "P.127", "pred": "I.434a", "raw": "I.434a", "ok": false}
+{"id": "IMG_4062-MOV_0015_5779", "image": "crops/dev/P.131a/IMG_4062-MOV_0015_5779.jpg", "video": "IMG_4062-MOV", "code": "P.131a", "pred": "P.130", "raw": "P.130", "ok": false}
+{"id": "IMG_4119-MOV_0003_4533", "image": "crops/dev/P.131a/IMG_4119-MOV_0003_4533.jpg", "video": "IMG_4119-MOV", "code": "P.131a", "pred": "P.127", "raw": "P.127", "ok": false}
+{"id": "IMG_4037-MOV_0002_639", "image": "crops/dev/W.202a/IMG_4037-MOV_0002_639.jpg", "video": "IMG_4037-MOV", "code": "W.202a", "pred": "W.224", "raw": "W.224", "ok": false}
+{"id": "IMG_4037-MOV_0003_3393", "image": "crops/dev/W.202a/IMG_4037-MOV_0003_3393.jpg", "video": "IMG_4037-MOV", "code": "W.202a", "pred": "W.224", "raw": "W.224", "ok": false}
+{"id": "IMG_4037-MOV_0005_4916", "image": "crops/dev/W.202a/IMG_4037-MOV_0005_4916.jpg", "video": "IMG_4037-MOV", "code": "W.202a", "pred": "W.201a", "raw": "W.201a", "ok": false}
+{"id": "IMG_4143-MOV_0002_1358", "image": "crops/dev/W.203c/IMG_4143-MOV_0002_1358.jpg", "video": "IMG_4143-MOV", "code": "W.203c", "pred": "W.203b", "raw": "W.203b", "ok": false}
+{"id": "IMG_4143-MOV_0003_2445", "image": "crops/dev/W.203c/IMG_4143-MOV_0003_2445.jpg", "video": "IMG_4143-MOV", "code": "W.203c", "pred": "W.203b", "raw": "W.203b", "ok": false}
+{"id": "IMG_4037-MOV_0005_4915", "image": "crops/dev/W.233/IMG_4037-MOV_0005_4915.jpg", "video": "IMG_4037-MOV", "code": "W.233", "pred": "W.239b", "raw": "W.239b", "ok": false}
+{"id": "IMG_4037-MOV_0006_343", "image": "crops/dev/W.233/IMG_4037-MOV_0006_343.jpg", "video": "IMG_4037-MOV", "code": "W.233", "pred": "W.219", "raw": "W.219", "ok": false}

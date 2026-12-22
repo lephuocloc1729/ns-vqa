@@ -1,0 +1,347 @@
+{
+ "split": "dev",
+ "smoke_test": false,
+ "n": 504,
+ "best_checkpoint": "checkpoint-528",
+ "selected_by": "dev accuracy (exact code); ties go to fewer steps; loss not used",
+ "checkpoints": {
+  "checkpoint-132": {
+   "step": 132,
+   "dev_accuracy": 0.877,
+   "train_loss": 0.0005200871964916587
+  },
+  "checkpoint-264": {
+   "step": 264,
+   "dev_accuracy": 0.873,
+   "train_loss": 0.0007573412149213254
+  },
+  "checkpoint-396": {
+   "step": 396,
+   "dev_accuracy": 0.9683,
+   "train_loss": 5.972270082565956e-05
+  },
+  "checkpoint-528": {
+   "step": 528,
+   "dev_accuracy": 0.9702,
+   "train_loss": 6.020783621352166e-05
+  }
+ },
+ "accuracy": 0.9702,
+ "accuracy_measurable_codes": 0.9702,
+ "family_accuracy": 0.9821,
+ "unparsed": 0,
+ "per_code": {
+  "I.407a": {
+   "n": 8,
+   "correct": 8,
+   "accuracy": 1.0,
+   "videos": 1
+  },
+  "I.409": {
+   "n": 6,
+   "correct": 6,
+   "accuracy": 1.0,
+   "videos": 2
+  },
+  "I.434a": {
+   "n": 14,
+   "correct": 14,
+   "accuracy": 1.0,
+   "videos": 4
+  },
+  "P.102": {
+   "n": 27,
+   "correct": 27,
+   "accuracy": 1.0,
+   "videos": 5
+  },
+  "P.103a": {
+   "n": 3,
+   "correct": 3,
+   "accuracy": 1.0,
+   "videos": 1
+  },
+  "P.103c": {
+   "n": 8,
+   "correct": 8,
+   "accuracy": 1.0,
+   "videos": 1
+  },
+  "P.104": {
+   "n": 7,
+   "correct": 7,
+   "accuracy": 1.0,
+   "videos": 1
+  },
+  "P.106a": {
+   "n": 8,
+   "correct": 8,
+   "accuracy": 1.0,
+   "videos": 1
+  },
+  "P.106b": {
+   "n": 8,
+   "correct": 4,
+   "accuracy": 0.5,
+   "videos": 1
+  },
+  "P.117": {
+   "n": 9,
+   "correct": 8,
+   "accuracy": 0.8889,
+   "videos": 2
+  },
+  "P.123a": {
+   "n": 2,
+   "correct": 2,
+   "accuracy": 1.0,
+   "videos": 1
+  },
+  "P.123b": {
+   "n": 8,
+   "correct": 8,
+   "accuracy": 1.0,
+   "videos": 1
+  },
+  "P.124a": {
+   "n": 8,
+   "correct": 8,
+   "accuracy": 1.0,
+   "videos": 1
+  },
+  "P.127": {
+   "n": 60,
+   "correct": 59,
+   "accuracy": 0.9833,
+   "videos": 10
+  },
+  "P.130": {
+   "n": 62,
+   "correct": 62,
+   "accuracy": 1.0,
+   "videos": 10
+  },
+  "P.131a": {
+   "n": 62,
+   "correct": 60,
+   "accuracy": 0.9677,
+   "videos": 12
+  },
+  "R.302a": {
+   "n": 19,
+   "correct": 19,
+   "accuracy": 1.0,
+   "videos": 4
+  },
+  "R.303": {
+   "n": 8,
+   "correct": 8,
+   "accuracy": 1.0,
+   "videos": 1
+  },
+  "W.201a": {
+   "n": 9,
+   "correct": 9,
+   "accuracy": 1.0,
+   "videos": 2
+  },
+  "W.201b": {
+   "n": 9,
+   "correct": 9,
+   "accuracy": 1.0,
+   "videos": 3
+  },
+  "W.202a": {
+   "n": 6,
+   "correct": 3,
+   "accuracy": 0.5,
+   "videos": 1
+  },
+  "W.203c": {
+   "n": 2,
+   "correct": 0,
+   "accuracy": 0.0,
+   "videos": 1
+  },
+  "W.205a": {
+   "n": 8,
+   "correct": 8,
+   "accuracy": 1.0,
+   "videos": 1
+  },
+  "W.205d": {
+   "n": 8,
+   "correct": 8,
+   "accuracy": 1.0,
+   "videos": 1
+  },
+  "W.207a": {
+   "n": 8,
+   "correct": 8,
+   "accuracy": 1.0,
+   "videos": 1
+  },
+  "W.207b": {
+   "n": 30,
+   "correct": 30,
+   "accuracy": 1.0,
+   "videos": 5
+  },
+  "W.207c": {
+   "n": 8,
+   "correct": 8,
+   "accuracy": 1.0,
+   "videos": 1
+  },
+  "W.208": {
+   "n": 7,
+   "correct": 7,
+   "accuracy": 1.0,
+   "videos": 2
+  },
+  "W.210": {
+   "n": 3,
+   "correct": 3,
+   "accuracy": 1.0,
+   "videos": 1
+  },
+  "W.224": {
+   "n": 36,
+   "correct": 36,
+   "accuracy": 1.0,
+   "videos": 5
+  },
+  "W.225": {
+   "n": 13,
+   "correct": 13,
+   "accuracy": 1.0,
+   "videos": 3
+  },
+  "W.227": {
+   "n": 1,
+   "correct": 1,
+   "accuracy": 1.0,
+   "videos": 1
+  },
+  "W.233": {
+   "n": 6,
+   "correct": 4,
+   "accuracy": 0.6667,
+   "videos": 1
+  },
+  "W.239b": {
+   "n": 8,
+   "correct": 8,
+   "accuracy": 1.0,
+   "videos": 1
+  },
+  "W.245a": {
+   "n": 15,
+   "correct": 15,
+   "accuracy": 1.0,
+   "videos": 2
+  }
+ },
+ "top_confusions": [
+  [
+   "P.106b -> P.106a",
+   4
+  ],
+  [
+   "W.202a -> W.224",
+   2
+  ],
+  [
+   "W.203c -> W.203b",
+   2
+  ],
+  [
+   "P.117 -> P.131a",
+   1
+  ],
+  [
+   "P.127 -> I.434a",
+   1
+  ],
+  [
+   "P.131a -> P.130",
+   1
+  ],
+  [
+   "P.131a -> P.127",
+   1
+  ],
+  [
+   "W.202a -> W.201a",
+   1
+  ],
+  [
+   "W.233 -> W.239b",
+   1
+  ],
+  [
+   "W.233 -> W.219",
+   1
+  ]
+ ],
+ "baseline_same_images": {
+  "accuracy": 0.5317,
+  "per_code": {
+   "I.407a": 1.0,
+   "I.409": 1.0,
+   "I.434a": 0.5714,
+   "P.102": 0.0,
+   "P.103a": 1.0,
+   "P.103c": 0.0,
+   "P.104": 1.0,
+   "P.106a": 0.875,
+   "P.106b": 0.5,
+   "P.117": 0.4444,
+   "P.123a": 0.0,
+   "P.123b": 1.0,
+   "P.124a": 1.0,
+   "P.127": 0.9833,
+   "P.130": 0.9677,
+   "P.131a": 0.0,
+   "R.302a": 0.0,
+   "R.303": 0.0,
+   "W.201a": 0.0,
+   "W.201b": 1.0,
+   "W.202a": 0.5,
+   "W.203c": 0.0,
+   "W.205a": 0.375,
+   "W.205d": 0.0,
+   "W.207a": 0.0,
+   "W.207b": 0.0,
+   "W.207c": 0.0,
+   "W.208": 0.0,
+   "W.210": 1.0,
+   "W.224": 0.9722,
+   "W.225": 0.9231,
+   "W.227": 1.0,
+   "W.233": 0.6667,
+   "W.239b": 0.625,
+   "W.245a": 0.7333
+  }
+ },
+ "setup": {
+  "model": "unsloth/Qwen3.5-4B",
+  "revision": "3764fa359b9082ea5a1e4a5e3ac3aaf6e9671636",
+  "img_side": 256,
+  "max_new_tokens": 12,
+  "decoding": "greedy",
+  "enable_thinking": false,
+  "question_chars": 2082,
+  "prompt_tokens": 967,
+  "weight_dtype": "float16",
+  "unsloth_forced_float32": true
+ },
+ "train": {
+  "lora_r": 16,
+  "epochs": 2,
+  "batch": 2,
+  "grad_acc": 4,
+  "lr": 0.0002
+ },
+ "note": "dev chose the checkpoint, so its dev score is slightly optimistic"
+}

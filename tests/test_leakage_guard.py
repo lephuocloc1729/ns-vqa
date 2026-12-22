@@ -224,7 +224,7 @@ PHASE4_FORBIDDEN_TEXT = ("eval/runs", "runs/perception", "cache/warm", "WARMED_R
 
 
 def test_phase4_inference_code_is_scanned_and_clean():
-    files = {str(p.relative_to(ROOT)) for p in inference_files()}
+    files = {p.relative_to(ROOT).as_posix() for p in inference_files()}   # "vqa/x.py" on every OS
     assert set(PHASE4_INFERENCE) <= files
     found = []
     for rel in PHASE4_INFERENCE:
@@ -293,7 +293,7 @@ def test_only_the_private_run_names_the_private_question_file():
         for p in sorted((ROOT / d).rglob("*.py")) if (ROOT / d).exists() else []:
             for line, s in _code_strings(p.read_text(encoding="utf-8")):
                 if any(n in s.lower() for n in PRIVATE_QA_NAMES):
-                    found.append(f"{p.relative_to(ROOT)}:{line}")
+                    found.append(f"{p.relative_to(ROOT).as_posix()}:{line}")
     assert found and all(f.startswith(PRIVATE_QA_NAMERS) for f in found), found
     assert any(f.startswith("eval/e2e_private.py:") for f in found), found
 

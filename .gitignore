@@ -1,6 +1,8 @@
 # Dataset is read-only and lives outside version control (VLSP data agreement)
 VLSP2025-MLQA-Natural/
 .venv/
+# WSL/Linux venv (the Windows one is .venv)
+.venv-linux/
 __pycache__/
 *.pyc
 .pytest_cache/
@@ -63,3 +65,6 @@ secrets/
 models/*
 !models/*.yaml
 !models/README.md
+
+# third-party datasets (e.g. Roboflow exports): local only, never committed
+data/external/
