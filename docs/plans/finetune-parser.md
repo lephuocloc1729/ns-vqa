@@ -50,33 +50,32 @@ A new profile, **`system_b_ft`**: B-Qwen with the parser changed to the tuned 9B
 
 | Source | Size | How labels are made |
 |---|---|---|
-| Synthetic, program first | 5,517 | ChatGPT drafts question patterns with blanks; code fills the blanks and writes the program from the same values (see "How the synthetic questions are made") |
+| Synthetic, program first | 5,925 | ChatGPT drafts question patterns with blanks; code fills the blanks and writes the program from the same values (see "How the synthetic questions are made") |
 | Real train questions | up to about 150 | The 27B proposes a program, the owner corrects it |
 
 - **All 43 types,** plus out-of-scope questions, missing details, some informal wording, and questions typed without a capital letter or question mark. Numbers, times, signs and vehicles vary.
 - **Every program passes the parser's own validator.** Patterns are checked by code (the right blanks, no number of their own, the same kind of question), exact and near copies of any test question are dropped, and the owner reads a random 200. If more than 5% of those are wrong, the generator is fixed and the sample repeated.
 - **Real questions come from the train split only,** outside the validation set, train_dev, the gold and `parser_dev`. That leaves 297 questions; 160 of them are also outside train_dev2 and the parser prompt's examples, and `parser_dev` is drawn from those 160.
-- **No Claude output as training data** unless the owner has checked Anthropic's terms on it. The templates of the 2026-12-27 trial were written by Claude and serve the technical trial only. **Open:** 367 of the 5,517 questions (7%) still come from templates written by Claude; see decision 6.
-- **The thesis states how the data was made:** ChatGPT drafted the patterns, code filled them in, Claude wrote the code and the remaining templates, and the team checked a sample.
+- **No Claude output as training data** unless the owner has checked Anthropic's terms on it. The templates of the 2026-12-27 trial were written by Claude and serve the technical trial only. Since 2026-12-27 no question in the training or test data comes from them.
+- **The thesis states how the data was made:** ChatGPT drafted the patterns, code filled them in, Claude wrote the code (which also supplies the words for vehicles, places and signs and openings such as "Theo các biển trong ảnh") and removed clumsy patterns, and the team checked a sample.
 - **Two rounds at most:** after the first model, read its `parser_dev` errors, add data for those patterns, train once more.
 
 ### How the synthetic questions are made (changed 2026-12-27)
 
 The first plan was plain templates reworded by the 27B. A trial on 50 questions gave stiff wording, and 7 of the 111 rewordings kept by the checks (6%) changed the meaning. The owner chose ChatGPT-drafted patterns instead: a pattern belongs to an item, the item fixes the program, and a person can read every pattern.
 
-1. **Patterns.** 90 items cover the 43 types and out of scope. ChatGPT drafted them from our prompts, which held no dataset question; clumsy ones were removed. 911 are kept. `eval/finetune/patterns.py` checks them.
+1. **Patterns.** 149 items cover the 43 types and out of scope; the last 59 were added for the program forms that only Claude's templates covered. ChatGPT drafted them from our prompts, which held no dataset question; clumsy ones were removed. 1,305 are kept. `eval/finetune/patterns.py` checks them.
 2. **Filling.** `eval/finetune/from_patterns.py` draws the vehicles, signs, times and numbers, builds the program from them and has the parser's validator check it. All 227 signs are named at least 3 times.
-3. **Style.** The first set was 37% chatty, against 1% of 297 real train questions outside the gold, train_dev and the validation set. The owner asked for a rebalance, and ChatGPT then drafted formal patterns for the 31 items left with few. Now 9% are chatty and 35% mention the photo (real: 43%). Only these shares were taken from the real questions.
-4. **`synthetic_heldout`.** 433 questions, from one or two patterns per item that training never uses, chosen as the least like the others. None is chatty, so it doesn't measure chatty wording.
-5. **Claude's templates** (`gen_data.py`) fill only the program forms no pattern covers: 367 training and 57 held-out questions.
+3. **Style.** The first set was 37% chatty, against 1% of 297 real train questions outside the gold, train_dev and the validation set. The owner asked for a rebalance, and ChatGPT then drafted formal patterns for the 31 items left with few. Now 9% are chatty and 36% mention the photo (real: 43%). Only these shares were taken from the real questions.
+4. **`synthetic_heldout`.** 594 questions, from one to four patterns per item that training never uses, chosen as the least like the others. None is chatty, so it doesn't measure chatty wording.
+5. **Coverage.** The questions use 169 program forms, including all 64 that only Claude's templates (`gen_data.py`) covered before; those templates are no longer used. The build stops if `synthetic_heldout` tests a form that training lacks.
 
 | | Training | `synthetic_heldout` |
 |---|---|---|
-| From ChatGPT's patterns | 5,150 | 376 |
-| From Claude's templates | 367 | 57 |
-| **Total** | **5,517** | **433** |
+| Questions, all from ChatGPT's patterns | 5,925 | 594 |
+| Query types (43 and out of scope) | 44 | 44 |
 
-**Not done yet:** the check of 200 random questions (`review_200.csv`) by the team, `parser_dev`, and the real train questions. Right of way (20 questions) and traffic-light meaning (8) stay thin, because their patterns have almost nothing to vary. The patterns and the data are local files, not in the repo.
+**Not done yet:** the check of 200 random questions (`review_200.csv`) by the team, `parser_dev`, and the real train questions. Right of way (30 questions) and traffic-light meaning (15) stay thin, because their patterns have almost nothing to vary. The patterns and the data are local files, not in the repo.
 
 ## 5. Training
 
@@ -135,4 +134,4 @@ GPU: roughly 10–15 hours of an RTX 5090 in 3 or 4 sessions. This is an estimat
 3. `system_b_ft` as the place it runs (the self-hosted system, not SignCite's Claude parser).
 4. The checking work: about 60 + 150 programs and 200 samples.
 5. GPU hours for the trial.
-6. **Open, before real training:** the terms on model output. For the 367 questions from Claude's templates: check Anthropic's terms, or replace them with ChatGPT patterns, or drop those program forms. For ChatGPT's patterns: check OpenAI's terms. Neither has been checked by the owner yet.
+6. **Open, before real training:** OpenAI's terms on using ChatGPT's output, for the question patterns. The owner has not checked them yet. (The questions from Claude's templates were replaced on 2026-12-27, owner's choice.)

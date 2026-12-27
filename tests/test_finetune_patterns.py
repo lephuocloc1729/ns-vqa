@@ -82,8 +82,8 @@ def test_held_out_patterns_are_not_trained_on(engine):
     mine = [r["question"] for r in plain if r["source"] == "chatgpt_pattern"]
     assert mine and not any(q.startswith("Luật có cho") for q in mine)
     assert not {r["question"] for r in plain} & {r["question"] for r in heldout}
-    assert not any(r["template"] == "permitted__plain" for r in plain)     # the form is covered: no Claude template
-    assert info["claude_templates_kept"]
+    assert {r["source"] for r in plain + heldout} == {"chatgpt_pattern"} and {r["template"] for r in plain + heldout} == {"permitted"}
+    assert info["forms"] >= 1
     assert all(json.loads(r["reply"]) for r in plain)
 
 
@@ -116,7 +116,6 @@ def test_few_questions_are_chatty(engine):
     plain, heldout, _ = fp.generate(rows, engine=engine, tests=[])
     mine = [r["question"] for r in plain if r["source"] == "chatgpt_pattern"]
     assert 0 < sum(bool(fp.CHATTY.search(q)) for q in mine) < .25 * len(mine)
-    assert not any(fp.ODD.search(r["question"]) for r in plain + heldout if r["source"] == "claude_template")
 
 
 def test_every_sign_is_taught_a_few_times(engine):
@@ -126,3 +125,24 @@ def test_every_sign_is_taught_a_few_times(engine):
     plain, _, _ = fp.generate(rows, engine=engine, tests=[])
     named = Counter(m for r in plain for m in re.findall(r'"meaning":"(\w+)"', r["reply"]))
     assert min(named[k] for k, _ in fp.Fill(random.Random(1)).g.signs) >= fp.SIGN_ROWS
+
+
+@pytest.mark.parametrize("item,text,bad", [
+    ("rule_speed_road", "Trên {loại_đường}, {xe} có được chạy {tốc_độ} không?", True),
+    ("rule_speed_road", "Ngoài khu dân cư, trên {loại_đường}, {xe} có được chạy {tốc_độ} không?", False),
+    ("count_max", "Trong ảnh có {số} {nhóm_biển} không?", True), ("count_max", "Có không quá {số} {nhóm_biển} phải không?", False),
+    ("oos_pedestrian", "Có phải nhường người đi bộ không?", False), ("oos_pedestrian", "Khi nào phải nhường người đi bộ?", False)])
+def test_words_an_item_cannot_lose(item, text, bad):
+    assert bool(pt.problems(item, text)) == bad
+
+
+def test_lists_read_naturally():
+    assert fp.listed(["a", "b", "c"], "Trong các mức {x}, mức nào đúng?", "x") == "a, b và c"
+    assert fp.listed(["a", "b", "c"], "Chạy {x} thì đúng?", "x", " km/h") == "a, b hay c km/h"
+
+
+def test_nobody_yields_to_their_own_road():
+    fill = fp.Fill(random.Random(1))
+    for _ in range(100):
+        p = fill.make("must_yield_from", "Tôi {đường_tôi}, có phải nhường {xe_khác} không?")[1]["program"]
+        assert (p["my_road"], p["other_from"]) not in (("main", "main_road"), ("branch", "branch_road"))
