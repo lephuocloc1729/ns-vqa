@@ -85,13 +85,15 @@ The first plan was plain templates reworded by the 27B. A trial on 50 questions 
 
 The assistant wrote the generator, so this doesn't replace the team's check.
 
-**Not done yet:** the check of the new 200 (`review_200.csv`) by the team, and the real train questions. Right of way (30 questions) and traffic-light meaning (15) stay thin, because their patterns have almost nothing to vary. The patterns and the data are local files, not in the repo.
+**Second check, the new 200 (assistant, 2026-12-27, at the owner's request).** 0 wrong, 3 slightly clumsy. The rows are marked "assistant" in the sheet: this is not an independent check.
+
+**Not done yet:** a check of the new 200 (`review_200.csv`) by a person on the team, and the real train questions. Right of way (30 questions) and traffic-light meaning (15) stay thin, because their patterns have almost nothing to vary. The patterns and the data are local files, not in the repo.
 
 ## 5. Training
 
 - **Base:** `Qwen/Qwen3.5-9B` (Apache-2.0), revision pinned. LoRA in bf16, rank 16, ordinary attention and MLP layers only, loss on the reply only. Script: `eval/finetune/train_lora.py`.
 - **Trial first** (runbook, test 5): train on the 599 trial questions, convert, serve in llama.cpp, compare the served model with the trained one. **Real training starts only after it passes.** If it can't be fixed in 2 days, merge the LoRA into the weights; if that fails too, stop and ask the owner.
-- **Few settings:** two learning rates and up to 3 epochs, chosen on `parser_dev`.
+- **Few settings:** two learning rates and up to 3 epochs, chosen on `parser_dev`. The adapter is saved after every epoch; `checks.py choose` scores them all (runbook, "The real training").
 - **Prompt:** `mini`. If it misses the target on `parser_dev`, try `short` (6,700 tokens) and report both.
 - **Served as** the same Q4_K_M base as the "before" row plus the adapter, so only the training differs.
 - **Records:** data hash, seed, versions, loss curve, hours and cost. The adapter is kept on private storage, not in the public repo.

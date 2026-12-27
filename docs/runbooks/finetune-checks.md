@@ -106,9 +106,11 @@ Score tests 2 to 4 before anything is trained. Test 5 runs only for a part that 
 
 ## Test 5 (on the GPU, only after the stop above)
 
+A new instance needs only steps 1, 3 and 4 of "On the GPU" and the 9B's weights from step 2; the 27B isn't used here. The base model for training (`Qwen/Qwen3.5-9B`, about 20 GB) downloads by itself on the first training run.
+
 1. **Stop every server** (training needs the memory: Unsloth lists 22 GB for a bf16 LoRA on the 9B) and copy the files from the Mac:
    ```bash
-   scp -i ~/.ssh/vast_gpu_ed25519 -P <port> eval/finetune/train_lora.py eval/runs/finetune/trial/train.jsonl eval/runs/finetune/trial/heldout.jsonl root@<host>:/workspace/
+   scp -C -i ~/.ssh/vast_gpu_ed25519 -P <port> eval/finetune/train_lora.py eval/runs/finetune/trial/train.jsonl eval/runs/finetune/trial/heldout.jsonl root@<host>:/workspace/
    ```
 2. **Install,** in a new environment that sees the template's torch:
    ```bash
@@ -121,7 +123,7 @@ Score tests 2 to 4 before anything is trained. Test 5 runs only for a part that 
    ```bash
    cd /workspace && ft/bin/python llama.cpp/convert_lora_to_gguf.py trial_quick/adapter --base-model-id Qwen/Qwen3.5-9B --outtype f16 --outfile trial_quick/adapter.gguf
    ```
-   Start the 9B server as above plus `--lora /workspace/trial_quick/adapter.gguf`. It must load without an error. Then stop it.
+   Start the 9B server as above plus `--lora /workspace/trial_quick/adapter.gguf`. It must load without an error. Then stop it. (With `--max-steps` only `adapter/` is written; a full run also writes `adapter_epoch1/`, `adapter_epoch2/`, ...)
 4. **The trial:** the same three commands with `--out trial`, without `--max-steps`, then serve with `--lora /workspace/trial/adapter.gguf`.
 5. **Check it from the Mac:**
    ```bash
@@ -138,6 +140,36 @@ Score tests 2 to 4 before anything is trained. Test 5 runs only for a part that 
 - **The converter refuses the adapter:** try the newest llama.cpp for the conversion and the server.
 - **It loads but disagrees with the trainer:** merge the LoRA into the bf16 model, convert that to GGUF and quantize it, and serve it with no `--lora`.
 - **Still failing after 1–2 days:** change the base model or the serving tool, or fine-tune the embeddings.
+
+## The real training (only after test 5 passes)
+
+One run per learning rate, 3 epochs each. The trainer refuses an `--out` folder that already holds adapters.
+
+1. **Copy the data and train:**
+   ```bash
+   scp -C -i ~/.ssh/vast_gpu_ed25519 -P <port> eval/finetune/train_lora.py eval/runs/finetune/data/train.jsonl eval/runs/finetune/data/heldout_chat.jsonl root@<host>:/workspace/
+   ```
+   ```bash
+   cd /workspace && ft/bin/python train_lora.py --train train.jsonl --heldout heldout_chat.jsonl --out run1 --lr 2e-4
+   ```
+2. **Convert every epoch** (same for `run2`):
+   ```bash
+   cd /workspace && for E in 1 2 3; do ft/bin/python llama.cpp/convert_lora_to_gguf.py run1/adapter_epoch$E --base-model-id Qwen/Qwen3.5-9B --outtype f16 --outfile run1/epoch$E.gguf; done
+   ```
+3. **Serve the 9B with all of them,** separated by commas: the 9B command above plus `--lora /workspace/run1/epoch1.gguf,/workspace/run1/epoch2.gguf,/workspace/run1/epoch3.gguf` (and `run2`'s).
+4. **Score them on `parser_dev`** from the Mac. The command switches on one adapter at a time and prints one table; `--untuned` adds the 9B without an adapter:
+   ```bash
+   .venv/bin/python -m eval.finetune.checks choose --model qwen3.5-9b-q4_k_m --untuned
+   ```
+   **Rule, fixed before the first result:** the most questions right wins; on a tie, fewer epochs, then the lower learning rate. One question is 1.7 points on 60, so small gaps are chance: this picks a model, it isn't a result to report.
+5. **The final model, once.** Serve the 9B with the chosen adapter only. Both commands refuse a second run, and refuse any adapter without `--final`:
+   ```bash
+   .venv/bin/python -m eval.finetune.checks parse --model qwen3.5-9b-q4_k_m --prompt mini --final
+   ```
+   ```bash
+   .venv/bin/python -m eval.finetune.checks dev-parse --model qwen3.5-9b-q4_k_m --prompt mini --final
+   ```
+6. **Keep the records:** copy each `run.json` (settings, data hash, versions, losses) and the chosen adapter to private storage before destroying the instance.
 
 ## Results (2026-12-27, gold v3)
 
@@ -173,5 +205,5 @@ One question is about 1.2 points on 83, so gaps under 10 points can be chance.
 
 ## Not verified yet
 
-- `train_lora.py` has not run on a GPU: only its data handling is tested. Step 3 is its first real run.
+- `train_lora.py` has not run on a GPU or with the real model. Its training loop, per-epoch saving and records are tested with a tiny stand-in model on the Mac. Step 3 is its first real run.
 - Commit 441d045's converter has the Qwen3.5 and LoRA code (read on 2026-12-27), but no adapter has been converted with it yet.

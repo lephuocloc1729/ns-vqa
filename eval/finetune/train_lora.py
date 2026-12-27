@@ -3,8 +3,14 @@
     python train_lora.py --train train.jsonl --heldout heldout.jsonl --out /workspace/trial
 
 Standalone: it needs only the two data files (synthetic, no dataset content), torch, transformers
-v5, peft and accelerate. It writes the adapter (`adapter/`), its own answers to the held-out
-questions (`hf_predictions.jsonl`, compared later with the served model) and `run.json`.
+v5, peft and accelerate. It writes:
+
+- `adapter_epoch1/`, `adapter_epoch2/`, ...: the adapter after each full epoch, to choose between
+  on parser_dev (`checks.py choose`), and `adapter/`, the last one;
+- `run.json`: settings, the data's sha256, versions, losses. Rewritten after every epoch, so a run
+  that stops early still has its record;
+- `hf_predictions.jsonl`: the last adapter's own answers to the held-out questions, compared later
+  with the served model.
 
 - bf16, not 4-bit: Unsloth's guide advises against QLoRA for Qwen3.5.
 - LoRA on the ordinary attention and MLP layers only. Qwen3.5's linear-attention layers are
@@ -15,6 +21,7 @@ questions (`hf_predictions.jsonl`, compared later with the served model) and `ru
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import random
@@ -60,6 +67,10 @@ def collate(batch: list[dict], pad: int, device):
             "labels": torch.tensor([fill(b["labels"], -100) for b in batch], device=device)}
 
 
+def sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--train", type=Path, required=True)
@@ -84,6 +95,8 @@ def main() -> None:
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
     torch.manual_seed(a.seed)
+    if any(a.out.glob("adapter*")):
+        raise SystemExit(f"{a.out} already holds adapters: give another --out")
     a.out.mkdir(parents=True, exist_ok=True)
     tok = AutoTokenizer.from_pretrained(a.base, revision=a.revision)
     pad = tok.pad_token_id if tok.pad_token_id is not None else tok.eos_token_id
@@ -106,7 +119,18 @@ def main() -> None:
     sched = torch.optim.lr_scheduler.LambdaLR(
         opt, lambda s: (s + 1) / warm if s < warm else max(0.0, (steps - s) / max(1, steps - warm)))
 
-    rng, t0, losses, step = random.Random(a.seed), time.time(), [], 0
+    rng, t0, losses, step, epochs = random.Random(a.seed), time.time(), [], 0, []
+
+    def record() -> dict:
+        x = {"args": {k: str(v) for k, v in vars(a).items()}, "targets": TARGETS, "steps": step, "steps_planned": steps,
+             "minutes": round((time.time() - t0) / 60, 1), "peak_vram_gb": round(torch.cuda.max_memory_allocated() / 2**30, 1),
+             "first_loss": losses[0], "last_loss": losses[-1], "epochs": epochs, "losses": losses,
+             "train_sha256": sha256(a.train), "heldout_sha256": sha256(a.heldout), "train_examples": len(train),
+             "gpu": torch.cuda.get_device_name(0), "torch": torch.__version__,
+             "transformers": transformers.__version__, "peft": peft.__version__}
+        (a.out / "run.json").write_text(json.dumps(x, indent=1), encoding="utf-8")
+        return x
+
     model.train()
     for epoch in range(a.epochs):
         if a.max_steps and step >= a.max_steps:
@@ -130,9 +154,15 @@ def main() -> None:
                 raise SystemExit(f"the loss is {total} at step {step}: stop here")
             if step % 10 == 0 or step == steps:
                 print(f"epoch {epoch + 1} step {step}/{steps} loss {total:.4f} {time.time() - t0:.0f}s", flush=True)
-    minutes = round((time.time() - t0) / 60, 1)
-    peak = round(torch.cuda.max_memory_allocated() / 2**30, 1)
+        else:                                          # a full epoch, not one cut short by --max-steps
+            name = f"adapter_epoch{epoch + 1}"
+            model.save_pretrained(a.out / name)
+            epochs.append({"epoch": epoch + 1, "adapter": name, "step": step,
+                           "mean_loss": round(sum(losses[-per_epoch:]) / per_epoch, 4)})
+            record()
+            print(f"saved {a.out / name}", flush=True)
     model.save_pretrained(a.out / "adapter")
+    done = record()
 
     model.eval()
     model.gradient_checkpointing_disable()
@@ -144,12 +174,7 @@ def main() -> None:
             y = model.generate(**x, max_new_tokens=512, do_sample=False, eos_token_id=end, pad_token_id=pad)
             reply = tok.decode(y[0, x["input_ids"].shape[1]:], skip_special_tokens=True).strip()
             f.write(json.dumps({"id": r["id"], "reply": reply}, ensure_ascii=False) + "\n")
-    (a.out / "run.json").write_text(json.dumps({
-        "args": {k: str(v) for k, v in vars(a).items()}, "targets": TARGETS, "steps": step, "minutes": minutes,
-        "peak_vram_gb": peak, "first_loss": losses[0], "last_loss": losses[-1], "losses": losses,
-        "gpu": torch.cuda.get_device_name(0), "torch": torch.__version__,
-        "transformers": transformers.__version__, "peft": peft.__version__}, indent=1), encoding="utf-8")
-    print(f"done: {minutes} min, peak {peak} GB, loss {losses[0]} -> {losses[-1]} -> {a.out}")
+    print(f"done: {done['minutes']} min of training, peak {done['peak_vram_gb']} GB, loss {losses[0]} -> {losses[-1]} -> {a.out}")
 
 
 if __name__ == "__main__":

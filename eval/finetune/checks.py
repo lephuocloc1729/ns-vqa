@@ -12,6 +12,10 @@ Test 4, sign reading (set T, 36 hand-checked train photos):
     .venv/bin/python -m eval.finetune.checks signs-score [RUN ...]
 Test 5, after eval/finetune/train_lora.py (held-out synthetic questions):
     .venv/bin/python -m eval.finetune.checks lora --model qwen3.5-9b-q4_k_m --hf hf_predictions.jsonl
+Choosing the fine-tuned model (parser_dev, 60 real train questions; docs/plans/finetune-parser.md, part 5):
+    .venv/bin/python -m eval.finetune.checks choose --model qwen3.5-9b-q4_k_m [--untuned]
+    .venv/bin/python -m eval.finetune.checks choose-score RUN [RUN ...]
+The gold and train_dev are for the final model only: with an adapter loaded, `parse` and `dev-parse` need --final.
 
 Every run command takes --base-url (default http://127.0.0.1:18080/v1), --threads and --limit (a
 quick try; a limited run is marked and refused by the score commands).
@@ -123,13 +127,31 @@ def _pct(x: float | None) -> str:
     return "n/a" if x is None else f"{100 * x:.1f}%"
 
 
-def parse_score(paths: list[Path], gold: list[dict] | None = None, claude: Path = CLAUDE_PARSES) -> dict[str, Any]:
+def _label(head: dict) -> str:
+    return " / ".join(str(head[k]) for k in ("model", "prompt", "adapter", "run_id") if head.get(k))
+
+
+def choose_score(paths: list[Path], gold: list[dict] | None = None) -> dict[str, Any]:
+    """parser_dev: every candidate on the same questions. For choosing only, never a reported score."""
+    from eval.finetune import parser_dev as pd
+
+    if not paths:
+        raise SystemExit("name the runs to compare")
+    return parse_score(paths, gold if gold is not None else pd.programs(), claude=None, kind="choose")
+
+
+def parse_score(paths: list[Path], gold: list[dict] | None = None, claude: Path | None = CLAUDE_PARSES,
+                kind: str = "parse") -> dict[str, Any]:
     gold = gold if gold is not None else gold_rows()
     out: dict[str, Any] = {}
     for p in paths:
-        head, rows = _load_full_run(p, "parse")
-        out[f"{head['model']} / {head['prompt']} / {head['run_id']}"] = parse_figures(rows, gold)
-    if claude.exists():
+        head, rows = _load_full_run(p, kind)
+        if kind == "choose" and {r["id"] for r in rows} != {g["id"] for g in gold}:
+            raise SystemExit(f"{p} doesn't hold exactly the {len(gold)} parser_dev questions")
+        out[_label(head)] = parse_figures(rows, gold)
+    if claude is None:
+        pass
+    elif claude.exists():
         out["Claude v18 (stored, public_dev only)"] = parse_figures(c.jsonl(claude), gold)
     else:
         print(f"(no stored Claude parses at {claude})")
@@ -224,7 +246,7 @@ def dev_score(paths: list[Path], ref: list[dict] | None = None, programs_27b: Pa
     sets: dict[str, dict[str, dict]] = {}
     for p in paths:
         head, rows = _load_full_run(p, "dev-parse")
-        sets[f"{head['model']} / {head['prompt']} / {head['run_id']}"] = {r["id"]: r for r in rows}
+        sets[_label(head)] = {r["id"]: r for r in rows}
     if programs_27b.exists():
         sets["Qwen3.5-27B / full (stored)"] = {r["id"]: r for r in c.jsonl(programs_27b)[1:]}
     sets["Claude (System A, stored)"] = {
@@ -313,24 +335,80 @@ def signs_score(paths: list[Path], claude: list[Path] | None = None) -> dict[str
 
 # ---------------------------------------------------------------- test 5: does the adapter work when served
 
+def _adapters(base_url: str, body: list[dict] | None = None) -> list[dict]:
+    """The server's LoRA adapters (id, path, scale); with a body, sets their scales instead."""
+    req = urllib.request.Request(f"{base_url.rstrip('/').removesuffix('/v1')}/lora-adapters",
+                                 method="GET" if body is None else "POST",
+                                 data=None if body is None else json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return json.loads(r.read() or b"null")
+
+
+def use_adapter(base_url: str, which: int | None) -> None:
+    """Switch on the adapter with this id and every other one off (None: all off), and check it took effect."""
+    want = {a["id"]: float(a["id"] == which) for a in _adapters(base_url)}
+    _adapters(base_url, [{"id": i, "scale": s} for i, s in want.items()])
+    now = {a["id"]: a["scale"] for a in _adapters(base_url)}
+    if now != want:
+        raise SystemExit(f"the adapter scales are {now}, not {want}")
+
+
 def set_adapter(base_url: str, scale: float) -> None:
     """Switch the server's one LoRA adapter on (1) or off (0), and check it took effect."""
-    root = base_url.rstrip("/").removesuffix("/v1")
-
-    def call(method, body=None):
-        req = urllib.request.Request(f"{root}/lora-adapters", method=method,
-                                     data=None if body is None else json.dumps(body).encode(),
-                                     headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=60) as r:
-            return json.loads(r.read() or b"null")
-
-    have = call("GET")
+    have = _adapters(base_url)
     if len(have) != 1:
         raise SystemExit(f"the server has {len(have)} LoRA adapters, expected 1: start it with --lora")
-    call("POST", [{"id": have[0]["id"], "scale": scale}])
-    now = call("GET")[0]["scale"]
-    if now != scale:
-        raise SystemExit(f"the adapter scale is {now}, not {scale}")
+    use_adapter(base_url, have[0]["id"] if scale else None)
+
+
+def adapter_name(a: dict) -> str:
+    """The name in the run's record: folder and file, e.g. run1/epoch2.gguf."""
+    return "/".join(Path(a["path"]).parts[-2:])
+
+
+def final_adapter(base_url: str, final: bool) -> str | None:
+    """The adapter in use on the gold and train_dev. Those are for the final model only, so a loaded
+    adapter needs --final, and only one may be loaded, fully on."""
+    have = _adapters(base_url)
+    if not have:
+        if final:
+            raise SystemExit("--final, but the server has no adapter: start it with --lora")
+        return None
+    if not final:
+        raise SystemExit("the server has a LoRA adapter: choose on parser_dev (`choose`); the gold and train_dev "
+                         "are for the final model, once (--final)")
+    if len(have) != 1 or have[0]["scale"] != 1:
+        raise SystemExit("--final needs exactly one adapter, at scale 1")
+    return adapter_name(have[0])
+
+
+def choose(model: str, base_url: str, prompt: str = "mini", *, untuned: bool = False, threads: int = 3,
+           limit: int | None = None, out_dir: Path = c.OUT, questions: list[dict] | None = None) -> list[Path]:
+    """parser_dev with each adapter the server holds, one at a time, and without any (`untuned`)."""
+    if questions is None:
+        from eval.finetune import parser_dev as pd
+
+        questions = pd.questions()
+    qs = [{"id": q["id"], "split": "train", "question": q["question"]} for q in questions][:limit]
+    have = _adapters(base_url)
+    names = [adapter_name(a) for a in have]
+    if not have and not untuned:
+        raise SystemExit("the server has no LoRA adapter: start it with --lora, or give --untuned")
+    if len(set(names)) < len(names):
+        raise SystemExit(f"two adapters have the same name: {names}")
+    print(f"{len(qs)} parser_dev questions, prompt {prompt}, adapters: {', '.join(names) or 'none'}")
+    out = []
+    for name, which in [*([("untuned", None)] if untuned else []), *zip(names, (a["id"] for a in have))]:
+        if have:
+            use_adapter(base_url, which)
+        print(f"{name}:")
+        rows = c.parse_all(c.make_parser(model, prompt, base_url), qs, threads)
+        out.append(c.write_run(f"choose_{name.removesuffix('.gguf').replace('/', '-')}_{prompt}",
+                               {"kind": "choose", "model": model, "prompt": prompt, "adapter": name, "limit": limit,
+                                "prompt_chars": len(c.prompt_text(prompt))}, rows, out_dir))
+        print("->", out[-1])
+    return out
 
 
 def canonical_reply(text: str) -> dict | None:
@@ -384,7 +462,7 @@ def lora(model: str, base_url: str, heldout: Path, hf: Path, *, threads: int = 3
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("parse", "dev-parse", "signs", "lora"):
+    for name in ("parse", "dev-parse", "signs", "lora", "choose"):
         s = sub.add_parser(name)
         s.add_argument("--model", required=True, help="the server's --alias")
         s.add_argument("--base-url", default=c.DEFAULT_BASE_URL)
@@ -393,24 +471,37 @@ def main(argv: list[str] | None = None) -> None:
             s.add_argument("--limit", type=int)
         if name in ("parse", "dev-parse"):
             s.add_argument("--prompt", choices=c.PROMPTS, required=True)
+            s.add_argument("--final", action="store_true", help="the chosen fine-tuned model's single run")
+        if name == "choose":
+            s.add_argument("--prompt", choices=c.PROMPTS, default="mini")
+            s.add_argument("--untuned", action="store_true", help="also without any adapter")
         if name == "lora":
             s.add_argument("--heldout", type=Path, default=c.OUT / "trial" / "heldout.jsonl")
             s.add_argument("--hf", type=Path, required=True, help="hf_predictions.jsonl from train_lora.py")
-    for name in ("parse-score", "dev-score", "signs-score"):
+    for name in ("parse-score", "dev-score", "signs-score", "choose-score"):
         sub.add_parser(name).add_argument("runs", nargs="*", type=Path)
     a = ap.parse_args(argv)
     if a.cmd in ("parse", "dev-parse"):
+        adapter, name = final_adapter(a.base_url, a.final), f"{a.cmd}_{'final_' if a.final else ''}{a.model}_{a.prompt}"
+        if a.final and a.limit:
+            raise SystemExit("--final is one full run: no --limit")
+        if a.final and (old := sorted(c.OUT.glob(f"{a.cmd}_final_*.jsonl"))):
+            raise SystemExit(f"the final model already had its one run: {old[0].name}")
         qs = (gold_questions() if a.cmd == "parse" else _dev_questions())[:a.limit]
         print(f"{len(qs)} questions, {a.model}, prompt {a.prompt}")
         rows = c.parse_all(c.make_parser(a.model, a.prompt, a.base_url), qs, a.threads)
-        print("->", c.write_run(f"{a.cmd}_{a.model}_{a.prompt}", {"kind": a.cmd, "model": a.model, "prompt": a.prompt,
+        print("->", c.write_run(name, {"kind": a.cmd, "model": a.model, "prompt": a.prompt, "adapter": adapter,
               "limit": a.limit, "prompt_chars": len(c.prompt_text(a.prompt))}, rows))
     elif a.cmd == "signs":
         print("->", signs(a.model, a.base_url, limit=a.limit))
+    elif a.cmd == "choose":
+        runs = choose(a.model, a.base_url, a.prompt, untuned=a.untuned, threads=a.threads, limit=a.limit)
+        if a.limit is None:
+            choose_score(runs)
     elif a.cmd == "lora":
         lora(a.model, a.base_url, a.heldout, a.hf, threads=a.threads)
     else:
-        {"parse-score": parse_score, "dev-score": dev_score, "signs-score": signs_score}[a.cmd](a.runs)
+        {"parse-score": parse_score, "dev-score": dev_score, "signs-score": signs_score, "choose-score": choose_score}[a.cmd](a.runs)
 
 
 if __name__ == "__main__":

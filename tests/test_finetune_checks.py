@@ -4,7 +4,9 @@ server: no GPU, no network, no Claude call, no dataset file."""
 from __future__ import annotations
 
 import json
+import sys
 import threading
+import types
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
@@ -21,10 +23,10 @@ OTHER = {"program": {"intent": "permitted", "action": "park", "vehicle": {"vehic
 
 
 class LoraServer:
-    """A llama-server with one adapter: right answers only while the adapter is on."""
+    """A llama-server with adapters: right answers only while the last one is on, alone."""
 
     def __init__(self, answers: dict[str, str], adapters=1, obeys=True):
-        self.scale, self.obeys, self.systems, outer = 1.0, obeys, set(), self
+        self.scales, self.obeys, self.systems, outer = [1.0] * adapters, obeys, set(), self
 
         class H(BaseHTTPRequestHandler):
             def log_message(self, *a):
@@ -39,17 +41,18 @@ class LoraServer:
 
             def do_GET(self):
                 self.send({"data": [{"id": MODEL_ID}]} if self.path == "/v1/models" else
-                          [{"id": i, "path": "a.gguf", "scale": outer.scale} for i in range(adapters)])
+                          [{"id": i, "path": f"/w/run1/epoch{i + 1}.gguf", "scale": x} for i, x in enumerate(outer.scales)])
 
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 if self.path == "/lora-adapters":
                     if outer.obeys:
-                        outer.scale = body[0]["scale"]
+                        for x in body:
+                            outer.scales[x["id"]] = x["scale"]
                     return self.send({"success": True})
                 outer.systems.add(body["messages"][0]["content"])
                 q = body["messages"][1]["content"]
-                text = answers[q] if outer.scale else json.dumps(OTHER)
+                text = answers[q] if outer.scales and outer.scales == [0.0] * (len(outer.scales) - 1) + [1.0] else json.dumps(OTHER)
                 self.send({"id": "x", "model": MODEL_ID, "usage": {"prompt_tokens": 9, "completion_tokens": 5},
                            "choices": [{"finish_reason": "stop", "message": {"content": text}}]})
 
@@ -265,7 +268,7 @@ def test_the_adapter_check_fails_when_the_served_model_differs_from_the_trained_
 def test_a_server_without_the_adapter_or_that_ignores_the_switch_is_refused():
     with pytest.raises(SystemExit, match="expected 1"):
         k.set_adapter(LoraServer({}, adapters=0).url, 1.0)
-    with pytest.raises(SystemExit, match="not 0.0"):
+    with pytest.raises(SystemExit, match="not {0: 0.0}"):
         k.set_adapter(LoraServer({}, obeys=False).url, 0.0)
 
 
@@ -275,3 +278,128 @@ def test_the_gold_is_locked_before_training(tmp_path, monkeypatch):
     monkeypatch.setattr(k, "GOLD", other)
     with pytest.raises(SystemExit, match="locked before training"):
         k.gold_rows()
+
+
+# ---------------------------------------------------------------- choosing on parser_dev
+
+QS = [{"id": "q1", "question": "Ô tô có bị cấm đi vào không?"}, {"id": "q2", "question": "Có cấm ô tô không?"}]
+GOLD2 = [{"id": q["id"], "split": "train", "program": PROG, "also_accept": []} for q in QS]
+
+
+def test_every_loaded_adapter_is_scored_alone_on_the_same_questions(tmp_path, quiet_log):
+    srv = LoraServer({f"Question: {q['question']}": json.dumps(PROG) for q in QS}, adapters=3)
+    runs = k.choose(MODEL_ID, srv.url, untuned=True, out_dir=tmp_path, questions=QS)
+    out = k.choose_score(runs, GOLD2)
+    assert [(n.split(" / ")[2], f["all"]["right"]) for n, f in out.items()] == [
+        ("untuned", 0), ("run1/epoch1.gguf", 0), ("run1/epoch2.gguf", 0), ("run1/epoch3.gguf", 2)]
+    assert QS[0]["question"] not in runs[0].read_text(encoding="utf-8")
+    with pytest.raises(SystemExit, match="not a parse run"):
+        k.parse_score(runs, GOLD2, claude=None)                       # never mixed with the gold's scores
+    with pytest.raises(SystemExit, match="exactly"):
+        k.choose_score(runs, GOLD2[:1])
+    short = k.choose(MODEL_ID, srv.url, out_dir=tmp_path, questions=QS, limit=1)
+    with pytest.raises(SystemExit, match="--limit"):
+        k.choose_score(short, GOLD2)
+
+
+def test_choosing_needs_an_adapter_or_the_untuned_model(tmp_path, quiet_log):
+    with pytest.raises(SystemExit, match="no LoRA adapter"):
+        k.choose(MODEL_ID, LoraServer({}, adapters=0).url, out_dir=tmp_path, questions=QS)
+
+
+def test_the_gold_is_for_the_final_adapter_only():
+    plain, one, three = (LoraServer({}, adapters=n).url for n in (0, 1, 3))
+    assert k.final_adapter(plain, False) is None and k.final_adapter(one, True) == "run1/epoch1.gguf"
+    for url, final, why in ((one, False, "choose on parser_dev"), (three, True, "exactly one"), (plain, True, "no adapter")):
+        with pytest.raises(SystemExit, match=why):
+            k.final_adapter(url, final)
+
+
+def test_the_final_model_runs_once(tmp_path, monkeypatch):
+    monkeypatch.setattr(c, "OUT", tmp_path)
+    monkeypatch.setattr(k, "gold_questions", lambda: pytest.fail("the gold was read"))
+    args = ["parse", "--model", "m", "--prompt", "mini", "--final", "--base-url", LoraServer({}).url]
+    with pytest.raises(SystemExit, match="no --limit"):
+        k.main([*args, "--limit", "1"])
+    (tmp_path / "parse_final_m_mini_x.jsonl").write_text("{}")
+    with pytest.raises(SystemExit, match="already had its one run"):
+        k.main(args)
+
+
+# ---------------------------------------------------------------- a whole training run, with stand-ins for the model
+
+@pytest.fixture
+def fake_training(tmp_path, monkeypatch):
+    """transformers and peft replaced by a tiny model on the CPU; the training loop is the real one."""
+    torch = pytest.importorskip("torch")
+
+    class Tok(CharTokenizer):
+        pad_token_id = 0
+
+        def __call__(self, text, add_special_tokens, return_tensors=None):
+            ids = [ord(ch) % 97 for ch in text]
+            if return_tensors is None:
+                return {"input_ids": ids}
+            return type("Enc", (dict,), {"to": lambda self, d: self})(input_ids=torch.tensor([ids]))
+
+        def convert_tokens_to_ids(self, t):
+            return 1
+
+        def decode(self, ids, skip_special_tokens):
+            return "{}"
+
+    class Model(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.config, self.device = types.SimpleNamespace(), "cpu"
+            self.emb, self.out = torch.nn.Embedding(97, 8), torch.nn.Linear(8, 97)
+
+        def forward(self, input_ids, attention_mask, labels):
+            x = self.out(self.emb(input_ids))
+            return types.SimpleNamespace(loss=torch.nn.functional.cross_entropy(x.flatten(0, 1), labels.flatten(), ignore_index=-100))
+
+        def save_pretrained(self, path):
+            path.mkdir()
+            torch.save(self.state_dict(), path / "adapter_model.bin")
+
+        def generate(self, input_ids, **kw):
+            return input_ids
+
+        gradient_checkpointing_enable = gradient_checkpointing_disable = enable_input_require_grads = print_trainable_parameters = lambda self, **kw: None
+
+    load = types.SimpleNamespace(from_pretrained=lambda *a, **kw: Model())
+    monkeypatch.setitem(sys.modules, "transformers", types.SimpleNamespace(
+        __version__="0", AutoModelForCausalLM=load, AutoTokenizer=types.SimpleNamespace(from_pretrained=lambda *a, **kw: Tok())))
+    monkeypatch.setitem(sys.modules, "peft", types.SimpleNamespace(
+        __version__="0", LoraConfig=lambda **kw: kw, get_peft_model=lambda m, cfg: m))
+    monkeypatch.setattr(torch.cuda, "max_memory_allocated", lambda: 0)
+    monkeypatch.setattr(torch.cuda, "get_device_name", lambda i: "none")
+    rows = [{"id": f"r{i}", "messages": MESSAGES} for i in range(10)]
+    for name in ("train", "heldout"):
+        (tmp_path / f"{name}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+
+    def run(*extra, out="run1"):
+        monkeypatch.setattr(sys, "argv", ["train_lora.py", "--train", str(tmp_path / "train.jsonl"), "--heldout", str(tmp_path / "heldout.jsonl"),
+                                          "--out", str(tmp_path / out), *extra])
+        tl.main()
+        return tmp_path / out, json.loads((tmp_path / out / "run.json").read_text())
+    return run
+
+
+def test_the_adapter_is_saved_after_every_epoch(fake_training, tmp_path):
+    out, rec = fake_training("--epochs", "3")
+    assert sorted(p.name for p in out.glob("adapter*")) == ["adapter", "adapter_epoch1", "adapter_epoch2", "adapter_epoch3"]
+    import torch
+
+    w = [torch.load(out / n / "adapter_model.bin")["out.weight"] for n in ("adapter_epoch1", "adapter_epoch2", "adapter_epoch3", "adapter")]
+    assert not torch.equal(w[0], w[1]) and torch.equal(w[2], w[3])       # the last one is `adapter`
+    assert [e["step"] for e in rec["epochs"]] == [2, 4, 6] and rec["steps"] == rec["steps_planned"] == 6      # 10 rows, 2 x 4 a step
+    assert rec["train_sha256"] == tl.sha256(tmp_path / "train.jsonl") and rec["last_loss"] < rec["first_loss"]
+    assert len((out / "hf_predictions.jsonl").read_text().splitlines()) == 10
+    with pytest.raises(SystemExit, match="already holds adapters"):
+        fake_training()
+
+
+def test_a_run_cut_short_saves_no_epoch(fake_training):
+    out, rec = fake_training("--max-steps", "1")
+    assert [p.name for p in out.glob("adapter*")] == ["adapter"] and rec["epochs"] == [] and rec["steps"] == 1
