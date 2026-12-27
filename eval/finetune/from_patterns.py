@@ -53,7 +53,7 @@ ANY_PLACE = {k: v for k, v in g.LOOKS.items() if not {"position", "side"} & set(
 # the same without the 87 of them in train_dev2): 1% are chatty, 2% say "tôi" or "mình", 43% mention the photo. ChatGPT's patterns were 37% chatty.
 CHATTY_SHARE = .1                # people typing in the app may still write this way
 PHOTO_SHARE = .5                 # of the questions an opening fits
-CHATTY = re.compile(r"^Không rõ\b|\b(ạ|hông|nhỉ|hả|vậy|vô|ủa|các bác|mọi người|em|mình|chú(?! ý)|khúc|thôi sao)\b|(?<!người )\bta\b|\b(mấy|nhiêu) cây\b(?! số)|\b(à|chứ|chứ gì)\?", re.I)
+CHATTY = re.compile(r"^Không rõ\b|^Có phải biển \S.* đây không\?$|\b(ạ|hông|nhỉ|hả|vậy|vô|ủa|các bác|mọi người|em|mình|chú(?! ý)|khúc|thôi sao)\b|(?<!người )\bta\b|\b(mấy|nhiêu) cây\b(?! số)|\b(à|chứ|chứ gì)\?", re.I)
 SOFT = re.compile(r"\s+(ạ|nhỉ|vậy ta|vậy|ta|các bác|mọi người)(?=\?$)")
 PHOTO = re.compile(r"\b(ảnh|hình)\b")
 # "Theo biển trong ảnh" before a named act means that one sign (parser v18), so acts get "các biển": the whole scene
@@ -65,6 +65,7 @@ ALL_SIGNS = {"permitted", "forbidden", "permitted_time", "forbidden_window", "fo
              "ban_times", "lane_vehicles", "lane_vehicles_banned", "lane_reserved_is", "lanes_only", "all_of", "all_of_banned", "all_of_actions",
              "any_of", "any_of_banned", "choose", "choose_vehicles", "choose_vehicles_banned", "choose_times", "which_vehicles_time",
              "which_vehicles_allowed_time", "permitted_window", "permitted_when", "forbidden_time"}
+HERE = re.compile(r"\b(ở|tại) đây\b|\b(chỗ|đoạn|khúc|nơi) này\b", re.I)      # says the place, so the photo isn't mentioned too
 ROADS = {"đường có dải phân cách giữa": True, "đường không có dải phân cách": False}
 MY_ROAD = {"đi trên đường chính": "main", "đi từ đường nhánh ra": "branch"}
 AT_SIGN = {"đặt trước nơi giao nhau": "before_intersection", "đặt sau nơi giao nhau": "after_intersection"}
@@ -104,10 +105,12 @@ def with_photo(item: str, t: str) -> str:
     if PHOTO.search(t) or CHATTY.search(t) or "?" in t[:-1]:
         return t
     if item in AT_END:
-        return re.sub(r"(?<=_biển\})( nào)?( đúng không| phải không| không)?\?$", lambda m: f"{m[1] or ''} trong ảnh{m[2] or ''}?", t) if not re.search("ở đây|đúng hay sai", t) else t
+        return re.sub(r"(?<=_biển\})( nào)?( đúng không| phải không| không)?\?$", lambda m: f"{m[1] or ''} trong ảnh{m[2] or ''}?", t) if not HERE.search(t) and "đúng hay sai" not in t else t
     if item not in ONE_SIGN | ALL_SIGNS or re.match(r"(Theo|Trong|Với|Nếu|Từ|Quy định|Tính|Căn cứ|Đối chiếu|Xét|Để|Khi)\b", t) or re.search(r"\btheo\b", t):
         return t
     u = re.sub(r"^(Ở|Tại) (đây|chỗ này|đoạn này|đoạn đường này),? |^Trên đoạn đường này, | (ở|tại) đây\b", "", t)
+    if HERE.search(u):
+        return t
     return ("Theo biển trong ảnh, " if item in ONE_SIGN else "Theo các biển trong ảnh, ") + (u if u.startswith("{") else u[:1].lower() + u[1:])
 
 
@@ -115,7 +118,15 @@ class Fill:
     """One method per group of items: draws the blanks of pattern `t` and builds the program."""
 
     def __init__(self, rng: random.Random):
+        from vqa.kb import load_catalog
+
         self.r, self.g = rng, g.Gen(rng)
+        self.orders = {s.key for s in load_catalog().signs if s.code.startswith(("P.", "R."))}      # signs that ban or order
+
+    def _orders(self, y: dict) -> bool:
+        """Could the selected sign ban, allow or order anything? Not a warning or an information sign."""
+        return y.get("meaning", next(iter(self.orders))) in self.orders and y.get("category") not in ("warning", "information") \
+            and y.get("shape") != "triangle" and y.get("background") != "yellow"
 
     def veh(self, t: str, blank: str = "xe", pool: dict[str, str] | None = None, extra: float = .12, every: float = 0) -> tuple[str, dict]:
         if re.search(rf"\b(đi|lái|chạy) (cả )?\{{{blank}\}}", t, re.I):
@@ -136,9 +147,11 @@ class Fill:
             b = self.g.pick(pool)
         return a, b
 
-    def sign(self, t: str, **kw: float) -> tuple[str, dict]:
+    def sign(self, t: str, orders: bool = False, **kw: float) -> tuple[str, dict]:
         while True:
             s, y, _ = self.g.sel(**kw)
+            if orders and not self._orders(y):
+                continue
             if len(re.findall(r"\b(?:ảnh|hình)\b(?! (?:tam|chữ|vuông|bát|tròn))", t.replace("{biển}", s))) < 2:
                 if not {"meaning", "category", "only"} & set(y) and not PHOTO.search(t.replace("{biển}", s)) and self.r.random() < PHOTO_SHARE:
                     s += " trong ảnh"
@@ -163,7 +176,7 @@ class Fill:
             elif item in ("forbidden_window", "forbidden_any"):
                 out["khoảng_giờ"], p["when"], _ = G.window("all" if item == "forbidden_window" else "any")
             elif item.endswith("_sign"):
-                out["biển"], p["sign"] = self.sign(t, named=.5)
+                out["biển"], p["sign"] = self.sign(t, orders=True, named=.5)
             elif item == "rule_permitted":
                 out["nơi"], p["place"] = pick(g.RULE_PLACES)
                 p["intent"] = item
@@ -200,8 +213,9 @@ class Fill:
                 out["thao_tác"], p["maneuver"] = pick(MOVES)
                 p["intent"] = "rule_permitted"
             elif item == "multi_speed_lane":
-                parts = [{"intent": "speed_limit"}, {"intent": "lanes_for", "vehicle": w}]
-                return out, P(intent="multi", parts=parts[::-1] if re.search("làn (đường )?nào", t, re.I).start() < re.search("tối đa|nhất", t, re.I).start() else parts)
+                speed = re.search("tối đa|nhất", t, re.I).start()          # a vehicle named first is the one whose speed is asked
+                parts = [{"intent": "speed_limit", **({"vehicle": w} if t.index("{xe}") < speed else {})}, {"intent": "lanes_for", "vehicle": w}]
+                return out, P(intent="multi", parts=parts[::-1] if re.search("làn (đường )?nào", t, re.I).start() < speed else parts)
             return out, P(**p)
         if item in ("speed_limit_is", "speed_limit_min_is"):
             s = G.speed()
@@ -225,7 +239,7 @@ class Fill:
             return {"biển": s}, P(intent="meaning", sign=dict(y), aspect="placement")
         if item in ("meaning", "meaning_group", "meaning_conduct", "meaning_scope", "meaning_article", "applies_to", "ban_times_sign", "multi",
                     "sign_applies", "is_sign_group"):
-            s, y = self.sign(t, **({"named": .3, "cat": 0} if item in ("is_sign_group", "meaning_group") else {"named": .35, "cat": .12}))
+            s, y = self.sign(t, orders=item in ("ban_times_sign", "sign_applies"), **({"named": .3, "cat": 0} if item in ("is_sign_group", "meaning_group") else {"named": .35, "cat": .12}))
             out, p = {"biển": s}, {"sign": y}
             if item == "multi":
                 parts = [{"intent": "meaning", **p}, {"intent": "meaning", **p, "aspect": "group"}]
@@ -369,7 +383,7 @@ class Fill:
             return ({"các_biển": listed([f'"{n}"' for _, n in ks], t, "các_biển")},
                     P(intent="choose", options=[{"label": n, "claim": {"intent": "present", "meaning": k}, "expect": item == "choose_sign_present"} for k, n in ks]))
         if item.startswith("multi") or item in ("which_vehicles_sign", "which_vehicles_allowed_sign", "sign_applies_both"):
-            s, sy = self.sign(t, named=.35, cat=.12)
+            s, sy = self.sign(t, orders=not item.startswith("multi"), named=.35, cat=.12)
             if item.startswith("multi"):
                 return {"biển": s}, P(intent="multi", parts=[only(), only(aspect=item.removeprefix("multi_"))])
             if item == "sign_applies_both":

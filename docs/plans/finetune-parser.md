@@ -35,7 +35,7 @@ A new profile, **`system_b_ft`**: B-Qwen with the parser changed to the tuned 9B
 
 1. **Refresh the gold (done, 2026-12-27).** Some of the 83 programs predate newer question types. I list each question whose gold disagrees with the current query language, with no model names or scores shown; the owner decides. The new version is committed, then **all stored runs are rescored once** and the table above is updated. No gold change after training starts.
 2. **Add coverage.** The 83 questions use 11 of the 43 question types (plus out-of-scope). A second test set, `synthetic_heldout`, has at least 5 questions for each type, with wordings never trained on. It is reported apart, never mixed with the 83.
-3. **A development set for choices.** `parser_dev`: about 60 real train questions outside every other set, programs checked by the owner. Checkpoints, data mix and settings are chosen on this set only.
+3. **A development set for choices.** `parser_dev`: about 60 real train questions outside every other set, programs checked by the owner. **Picked 2026-12-27:** 60 questions on 56 photos (`data/splits/parser_dev.json`, ids only; `eval/finetune/parser_dev.py`), spread over rough question kinds rather than in the dataset's proportions, without near copies of a gold, train_dev or prompt-example question. No training question nearly copies one. Claude drafted the programs from the parser rules, without the tested models' output, and rechecked them against the dataset's answers; the owner accepted them on 2026-12-27 (`data/annotations/parser_dev/parser_dev_v1.jsonl`, locked). Checkpoints, data mix and settings are chosen on this set only.
 4. **The 83 gold questions and train_dev are run once, on the final model.**
 
 | Set | Used for | In training? |
@@ -50,7 +50,7 @@ A new profile, **`system_b_ft`**: B-Qwen with the parser changed to the tuned 9B
 
 | Source | Size | How labels are made |
 |---|---|---|
-| Synthetic, program first | 5,925 | ChatGPT drafts question patterns with blanks; code fills the blanks and writes the program from the same values (see "How the synthetic questions are made") |
+| Synthetic, program first | 5,926 | ChatGPT drafts question patterns with blanks; code fills the blanks and writes the program from the same values (see "How the synthetic questions are made") |
 | Real train questions | up to about 150 | The 27B proposes a program, the owner corrects it |
 
 - **All 43 types,** plus out-of-scope questions, missing details, some informal wording, and questions typed without a capital letter or question mark. Numbers, times, signs and vehicles vary.
@@ -64,18 +64,28 @@ A new profile, **`system_b_ft`**: B-Qwen with the parser changed to the tuned 9B
 
 The first plan was plain templates reworded by the 27B. A trial on 50 questions gave stiff wording, and 7 of the 111 rewordings kept by the checks (6%) changed the meaning. The owner chose ChatGPT-drafted patterns instead: a pattern belongs to an item, the item fixes the program, and a person can read every pattern.
 
-1. **Patterns.** 149 items cover the 43 types and out of scope; the last 59 were added for the program forms that only Claude's templates covered. ChatGPT drafted them from our prompts, which held no dataset question; clumsy ones were removed. 1,305 are kept. `eval/finetune/patterns.py` checks them.
+1. **Patterns.** 149 items cover the 43 types and out of scope; the last 59 were added for the program forms that only Claude's templates covered. ChatGPT drafted them from our prompts, which held no dataset question; clumsy ones were removed. 1,302 are kept. `eval/finetune/patterns.py` checks them.
 2. **Filling.** `eval/finetune/from_patterns.py` draws the vehicles, signs, times and numbers, builds the program from them and has the parser's validator check it. All 227 signs are named at least 3 times.
 3. **Style.** The first set was 37% chatty, against 1% of 297 real train questions outside the gold, train_dev and the validation set. The owner asked for a rebalance, and ChatGPT then drafted formal patterns for the 31 items left with few. Now 9% are chatty and 36% mention the photo (real: 43%). Only these shares were taken from the real questions.
 4. **`synthetic_heldout`.** 594 questions, from one to four patterns per item that training never uses, chosen as the least like the others. None is chatty, so it doesn't measure chatty wording.
-5. **Coverage.** The questions use 169 program forms, including all 64 that only Claude's templates (`gen_data.py`) covered before; those templates are no longer used. The build stops if `synthetic_heldout` tests a form that training lacks.
+5. **Coverage.** The questions use 170 program forms, including all 64 that only Claude's templates (`gen_data.py`) covered before; those templates are no longer used. The build stops if `synthetic_heldout` tests a form that training lacks.
 
 | | Training | `synthetic_heldout` |
 |---|---|---|
-| Questions, all from ChatGPT's patterns | 5,925 | 594 |
+| Questions, all from ChatGPT's patterns | 5,926 | 594 |
 | Query types (43 and out of scope) | 44 | 44 |
 
-**Not done yet:** the check of 200 random questions (`review_200.csv`) by the team, `parser_dev`, and the real train questions. Right of way (30 questions) and traffic-light meaning (15) stay thin, because their patterns have almost nothing to vary. The patterns and the data are local files, not in the repo.
+**First check of 200 (assistant, 2026-12-27).** 4 of the 200 should have failed and 4 more were odd, against a limit of 10. Five causes were fixed in the generator, the data was rebuilt and a new sheet of 200 was drawn:
+
+- "{xe} đi làn nào và tốc độ tối đa là bao nhiêu?" now asks the speed limit for that vehicle; before, the program dropped it.
+- Three clumsy patterns were removed.
+- The place is no longer said twice ("Ở đây … trong ảnh").
+- Questions about bans, permission or hours no longer name a warning or information sign.
+- "Có phải biển … đây không?" now counts as chatty, so it is drawn less often.
+
+The assistant wrote the generator, so this doesn't replace the team's check.
+
+**Not done yet:** the check of the new 200 (`review_200.csv`) by the team, and the real train questions. Right of way (30 questions) and traffic-light meaning (15) stay thin, because their patterns have almost nothing to vary. The patterns and the data are local files, not in the repo.
 
 ## 5. Training
 

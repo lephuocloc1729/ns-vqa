@@ -837,11 +837,13 @@ def near(a: frozenset[str], tests: Iterable[frozenset[str]]) -> bool:
 
 
 def test_questions() -> list[str]:
-    """Questions that must stay out of training: the gold and train_dev. The validation set is not
+    """Questions that must stay out of training: the gold, train_dev and parser_dev. The validation set is not
     read (CLAUDE.md); nothing here comes from a dataset question."""
+    from eval.finetune import parser_dev
     from eval.finetune.checks import _dev_questions, gold_questions
 
-    return [q["question"] for q in [*gold_questions(), *_dev_questions()]]
+    picked = parser_dev.questions() if parser_dev.SPLIT.exists() else []
+    return [q["question"] for q in [*gold_questions(), *_dev_questions(), *picked]]
 
 
 def generate(scale: float = 1.0, heldout_per_type: int = 6, seed: int = SEED, engine: Any = None,
