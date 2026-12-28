@@ -1,6 +1,6 @@
 # Plan: a fine-tuned question parser for the resit (approved, 2026-12-27)
 
-Status: **approved by the owner on 2026-12-27** ("Approve, refresh gold"). GPU sessions still need the owner's go-ahead each time. The first defense failed; the committee requires at least one fine-tuned model in the pipeline, reported at the resit on **2027-01-20**. Nothing here touches the benchmark, its records or the private test.
+Status: **approved by the owner on 2026-12-27** ("Approve, refresh gold"). GPU sessions still need the owner's go-ahead each time. The first defense failed; the committee requires at least one fine-tuned model in the pipeline, reported at the resit on **2027-01-20**. Nothing here changes the benchmark or its records; the one private run of the fine-tuned system is in part 6.
 
 ## 1. Goal
 
@@ -28,7 +28,7 @@ Measured on 2026-12-27 (`docs/runbooks/finetune-checks.md`, runs in `eval/runs/f
 
 A new profile, **`system_b_ft`**: B-Qwen with the parser changed to the tuned 9B and the `mini` prompt. Perception and the writer stay on the untuned 27B, so one thing changes. `phase54`, `system_b*` and every freeze record stay as they are; a new switch goes in `LATER_SWITCHES`.
 
-**Built 2026-12-28, not yet run on a GPU.** No new switch was needed: the profile sets the existing `parser_model` and `parser_version`. The `mini` prompt is now `prompts/parser/v18-mini/`, the same text the model was trained and tested with. The parser has its own server, and the profile refuses one that serves another model id. GPU steps: `docs/runbooks/finetune-checks.md`, "The full self-hosted run".
+**Built and run on train_dev on 2026-12-28; the answers are not graded yet. Both models fit on one RTX 5090 (30.8 GB at the peak).** No new switch was needed: the profile sets the existing `parser_model` and `parser_version`. The `mini` prompt is now `prompts/parser/v18-mini/`, the same text the model was trained and tested with. The parser has its own server, and the profile refuses one that serves another model id. GPU steps: `docs/runbooks/finetune-checks.md`, "The full self-hosted run".
 
 - **Memory, to test:** today's settings need about 34 GB for both models and an RTX 5090 has 32 GB. The 9B parser needs no vision part and far less context with `mini`, so both may fit. If not, the evaluation runs one model at a time and the live demo needs a larger GPU.
 - **Optional, only if the committee asks:** offer it in the web app's system switch.
@@ -135,7 +135,12 @@ The assistant wrote the generator, so this doesn't replace the team's check.
 
 The committee's requirement is a fine-tuned model in the pipeline, properly evaluated; that holds whichever row applies.
 
-**No private test run.** The current rules allow none, and this plan doesn't ask for one.
+**One private test run** (owner, 2026-12-28: "Run private test only"; before this the plan had none). `system_b_ft` runs once on the 146 private questions, on B-Qwen's stored photo readings from the ablation, so only the parser differs.
+- **Fixed before the run:** the model, prompt, rules and comparison (B-Qwen's ablation run 1, 49.3%) are frozen in `eval/frozen_private_ft.json`. An undecided question counts as wrong. The result is reported whatever it is, with the paired difference and its range, and nothing is changed after it.
+- **Decided after the parser's final test** (66/83) and after seeing that `system_b_ft` decides 75 of 87 train_dev questions, but before any grade of those answers. The thesis says the row was added after the first defense.
+- **Checked first, counts only:** today's rules give B-Qwen's December verdict on all 130 questions the rules ran, and no private question or near copy is in the training data (7,104 questions).
+- **Grading:** Yes/No by mapping; Natural QA by ChatGPT, then the owner. An answer the owner already graded word for word in the ablation keeps that grade.
+- **The public test is not run** (owner's choice).
 
 **Thesis:** Chapter 1 lists fine-tuning as out of scope and must change; add the method to Chapter 3, results to Chapter 4 and the limits to Chapter 6.
 

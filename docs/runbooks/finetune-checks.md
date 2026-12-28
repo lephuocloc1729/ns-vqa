@@ -198,7 +198,7 @@ Commit first, so the run's record names the exact code. Then a new RTX 5090 (the
 6. **Score, then compare** with the stored 9B and 27B runs: `parse-score` and `dev-score` as in "Tests 2 to 4". New train_dev answers go to the owner for blind grading, mixed with the 27B's.
 7. **Destroy the machine** after checking that both `*_final_*` files are on the Mac.
 
-## The full self-hosted run with the fine-tuned parser (`system_b_ft`; not run yet)
+## The full self-hosted run with the fine-tuned parser (`system_b_ft`)
 
 The first measurement of the whole self-hosted system with the tuned parser: the 27B reads the photo, the tuned 9B parses, the rules decide, the 27B writes. It runs on train_dev only, needs the owner's go-ahead for the GPU, and makes no Claude call. The private test is not touched.
 
@@ -395,6 +395,23 @@ The rules on System A's stored scenes, worded by code, no fallback; only the par
 - **The target "no lower than the 27B's" is missed** on the point estimate. The fine-tuned parser decides 4 more questions than either, but not more correctly.
 - **Six grades were questioned before scoring** (rows 5, 11, 15, 17, 26, 30 seemed not to match the rubric); the owner kept them. With the rubric's reading of those rows the figures would be 62.6%, 64.4% and 67.8%: the same order.
 - **Not the self-hosted system's accuracy:** the scenes are Claude's.
+
+### The full self-hosted run (2026-12-28; grading not done yet)
+
+Both systems at commit `b161ba9` on one RTX 5090, the 87 train_dev questions, no Claude call. The setup check passed first (64 of 69, as before).
+
+| System | Decided by the rules |
+|---|---|
+| B-Qwen with the fine-tuned 9B parser (`system_b_ft`) | 75/87 |
+| B-Qwen, 27B parser (`system_b_qwen`) | 70/87 |
+
+- **Only the parser differs:** the photo readings are the same on all 87 questions. The tuned system alone decides 7, B-Qwen alone decides 2.
+- **Decided isn't correct:** accuracy waits for ChatGPT's grades and then the owner's.
+- **Memory:** both models fit on one 32 GB card. 23.8 GB with the 27B alone, 30.5 GB with both, 30.8 GB at the peak of the two runs.
+- **Against the final test's programs:** 85 of 87 are the same. `train_418` was parsed differently this time; `train_462`'s program is not recorded, because its photo couldn't be read.
+- **One unreadable photo:** the 27B's reading of `train_462`'s photo runs past the token limit, in both systems (about 4 minutes each) and also in December. It counts as not decided for both.
+- **Time:** the tuned parser takes about 1.6 s a question through the tunnel, from about 540 prompt tokens. B-Qwen ran on stored programs, so the two systems' times per question can't be compared.
+- **Runs:** `system_b_ft_fb762d3a8490.jsonl` and `system_b_qwen_052ae5b7a558.jsonl` in `eval/runs/perception/` (gitignored, read-only).
 
 ## Decision rules (fix them before the first result)
 

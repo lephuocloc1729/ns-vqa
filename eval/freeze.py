@@ -238,6 +238,16 @@ for _p in ("system_b_yolo", "system_b_qwen"):
 WHAT["system_b_yolo"] = "B-YOLO (plan parts 5 and 7): YOLO decides every code, the 27B reads numbers and plates"
 WHAT["system_b_qwen"] = "B-Qwen (plan parts 5 and 7): the 27B reads the whole photo, no YOLO backup"
 
+# B-Qwen with the fine-tuned parser (owner, 2026-12-28; docs/plans/finetune-parser.md): equal to app/api/profiles.py's
+# system_b_ft. eval/e2e_private_ft.py pins it in its own record for its one private run.
+PROFILES["system_b_ft"] = {**PROFILES["system_b_qwen"], "parser_model": "local:qwen3.5-9b-parser-ft",
+                           "parser_version": "v18-mini"}
+EXCLUDED_SWITCHES["system_b_ft"] = EXCLUDED_SWITCHES["system_b_qwen"]
+LATER_SWITCHES["system_b_ft"] = ()
+WHAT["system_b_ft"] = "B-Qwen with the fine-tuned Qwen3.5-9B as its question parser and the short prompt"
+for _s in (CODE_HASHED_FROM, V6_SWITCH_FROM, SWITCHES48_FROM, SYSTEM_B_PROFILES):
+    _s.add("system_b_ft")
+
 def system_b_identity(c) -> dict[str, Any]:
     """What else fixes System B's answers: the YOLO weights, the reader and scope prompts, and
     which local model serves each role."""
