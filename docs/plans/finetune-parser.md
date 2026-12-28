@@ -36,7 +36,7 @@ A new profile, **`system_b_ft`**: B-Qwen with the parser changed to the tuned 9B
 1. **Refresh the gold (done, 2026-12-27).** Some of the 83 programs predate newer question types. I list each question whose gold disagrees with the current query language, with no model names or scores shown; the owner decides. The new version is committed, then **all stored runs are rescored once** and the table above is updated. No gold change after training starts.
 2. **Add coverage.** The 83 questions use 11 of the 43 question types (plus out-of-scope). A second test set, `synthetic_heldout`, has at least 5 questions for each type, with wordings never trained on. It is reported apart, never mixed with the 83.
 3. **A development set for choices.** `parser_dev`: about 60 real train questions outside every other set, programs checked by the owner. **Picked 2026-12-27:** 60 questions on 56 photos (`data/splits/parser_dev.json`, ids only; `eval/finetune/parser_dev.py`), spread over rough question kinds rather than in the dataset's proportions, without near copies of a gold, train_dev or prompt-example question. No training question nearly copies one. Claude drafted the programs from the parser rules, without the tested models' output, and rechecked them against the dataset's answers; the owner accepted them on 2026-12-27 (`data/annotations/parser_dev/parser_dev_v1.jsonl`, locked). Checkpoints, data mix and settings are chosen on this set only.
-4. **The 83 gold questions and train_dev are run once, on the final model.**
+4. **The 83 gold questions and train_dev are run once, on the final model.** A second version, if part 6 calls for one, gets a new test set instead.
 
 | Set | Used for | In training? |
 |---|---|---|
@@ -51,11 +51,16 @@ A new profile, **`system_b_ft`**: B-Qwen with the parser changed to the tuned 9B
 | Source | Size | How labels are made |
 |---|---|---|
 | Synthetic, program first | 5,926 | ChatGPT drafts question patterns with blanks; code fills the blanks and writes the program from the same values (see "How the synthetic questions are made") |
-| Real train questions | up to about 150 | The 27B proposes a program, the owner corrects it |
+| Real train questions | up to about 150 | ChatGPT proposes a program from the parser's rules (owner, 2026-12-27; first planned with the 27B), the owner corrects it |
 
 - **All 43 types,** plus out-of-scope questions, missing details, some informal wording, and questions typed without a capital letter or question mark. Numbers, times, signs and vehicles vary.
 - **Every program passes the parser's own validator.** Patterns are checked by code (the right blanks, no number of their own, the same kind of question), exact and near copies of any test question are dropped, and the owner reads a random 200. If more than 5% of those are wrong, the generator is fixed and the sample repeated.
 - **Real questions come from the train split only,** outside the validation set, train_dev, the gold and `parser_dev`. That leaves 297 questions; 160 of them are also outside train_dev2 and the parser prompt's examples, and `parser_dev` is drawn from those 160.
+- **Second round (from 2026-12-27; the last one unless the final run misses the target, part 6).** Run 1 got 24 of 60 `parser_dev` questions right and 59 of 60 made-up ones, so the data is widened before another training:
+  - code now fills the blanks with signs described by shape and colours, loads, sizes and seats, two acts together ("dừng, đỗ") and plain "xe" (`eval/finetune/round2.py`);
+  - ChatGPT writes patterns for 24 new question forms (six of them out of scope) and everyday names for 187 signs;
+  - 150 real train questions are picked (`data/splits/finetune_real.json`, ids only; `eval/finetune/real_train.py`), none on a `parser_dev` photo; five were left out afterwards (owner, 2026-12-27): one nearly repeats a `parser_dev` question, and the owner removed four while reviewing, so 145 remain; each enters training three times. ChatGPT gets these questions without ids, answers or photos; its rules file has made-up examples only. 36 of them are also examples of the parser prompt, so their reviewed programs show how well it drafts;
+  - These changes were guided by `parser_dev` errors, so its score is somewhat optimistic from here on. The gold and train_dev stay unseen until the final run.
 - **No Claude output as training data** unless the owner has checked Anthropic's terms on it. The templates of the 2026-12-27 trial were written by Claude and serve the technical trial only. Since 2026-12-27 no question in the training or test data comes from them.
 - **The thesis states how the data was made:** ChatGPT drafted the patterns, code filled them in, Claude wrote the code (which also supplies the words for vehicles, places and signs and openings such as "Theo các biển trong ảnh") and removed clumsy patterns, and the team checked a sample.
 - **Two rounds at most:** after the first model, read its `parser_dev` errors, add data for those patterns, train once more.
@@ -93,7 +98,8 @@ The assistant wrote the generator, so this doesn't replace the team's check.
 
 - **Base:** `Qwen/Qwen3.5-9B` (Apache-2.0), revision pinned. LoRA in bf16, rank 16, ordinary attention and MLP layers only, loss on the reply only. Script: `eval/finetune/train_lora.py`.
 - **Trial first** (runbook, test 5): train on the 599 trial questions, convert, serve in llama.cpp, compare the served model with the trained one. **Real training starts only after it passes.** If it can't be fixed in 2 days, merge the LoRA into the weights; if that fails too, stop and ask the owner.
-- **Few settings:** two learning rates and up to 3 epochs, chosen on `parser_dev`. The adapter is saved after every epoch; `checks.py choose` scores them all (runbook, "The real training").
+- **OpenAI's terms:** the owner checked them for training on ChatGPT-drafted patterns and accepted them (2026-12-27, before the real training).
+- **Few settings:** two learning rates (2e-4 and 1e-4, fixed before the first result) and up to 3 epochs, chosen on `parser_dev`. The adapter is saved after every epoch; `checks.py choose` scores them all (runbook, "The real training").
 - **Prompt:** `mini`. If it misses the target on `parser_dev`, try `short` (6,700 tokens) and report both.
 - **Served as** the same Q4_K_M base as the "before" row plus the adapter, so only the training differs.
 - **Records:** data hash, seed, versions, loss curve, hours and cost. The adapter is kept on private storage, not in the public repo.
@@ -107,7 +113,25 @@ The assistant wrote the generator, so this doesn't replace the team's check.
 5. **Cost:** prompt tokens, time per question, GPU memory.
 6. **Limits:** small test set, synthetic data, little expected effect on final accuracy.
 
-**If the target is missed,** the before-and-after result is reported as it is. The requirement is a fine-tuned model in the pipeline, properly evaluated.
+**What each result means** (owner, 2026-12-28, fixed before the final run). The final model is run 2, epoch 3 (`eval/finetune/final_model.json`).
+
+| Gold questions right | What we do |
+|---|---|
+| 57 or more of 83 (68.5% or more) | Target met: this version goes into the pipeline |
+| 56 or fewer | Report the result as it is, then **train one second version** ("If it's less than 68.5%, improve it with another version") |
+
+- **Parsing meets the target but train_dev decides fewer than 69 of 87:** report both; no second version for this alone.
+- **11 or fewer right** (no better than the untuned 9B with `mini`): look for a setup mistake first. Only a proven setup mistake voids the run, and it's reported.
+- **Never:** a second final run of the same version, a change to the gold or the target after the result, or another epoch presented as the final model.
+
+**The second version, only if needed:**
+1. **A new test set, before training:** the 49 `public_holdout` questions, none used to train or choose a fine-tuned model. Once the gold's mistakes have been read, the gold is no longer a fair test. Claude drafts the programs from the parser rules without any tested model's output, the owner checks them, and the file is locked by its sha256.
+2. **New training data** guided by the mistakes on the gold and `parser_dev`. The test questions themselves (gold, train_dev, `parser_dev`, the new set) are still never trained on. The version is chosen on `parser_dev`, with the same choice rule.
+3. **One run on the new set,** for the second version, the first version and the untuned 27B with `full`. Target: within 5 points of the 27B on that set.
+4. **Both versions are reported,** the first with its gold score. If the second also misses, we stop there and use the one that is better on the new set.
+5. **Limits to state:** 49 questions is a small set, and some were read earlier for the Chapter 4 error analysis.
+
+The committee's requirement is a fine-tuned model in the pipeline, properly evaluated; that holds whichever row applies.
 
 **No private test run.** The current rules allow none, and this plan doesn't ask for one.
 
@@ -122,6 +146,7 @@ The assistant wrote the generator, so this doesn't replace the team's check.
 | Jan 4–6 | Fix what the samples show; label real questions | Correct up to 150 programs |
 | Jan 7–9 | Train round 1, read errors, round 2 | GPU go-ahead |
 | Jan 10–11 | Final model frozen; one run on the gold and train_dev | Grade new answers |
+| By Jan 11, only if the target is missed | Second version: new test set, data, training, one run | Check 49 programs, GPU go-ahead |
 | Jan 12–16 | Thesis chapters, slides, demo profile | Rewrite and rehearse |
 | Jan 17–19 | Spare days | |
 
@@ -146,4 +171,4 @@ GPU: roughly 10–15 hours of an RTX 5090 in 3 or 4 sessions. This is an estimat
 3. `system_b_ft` as the place it runs (the self-hosted system, not SignCite's Claude parser).
 4. The checking work: about 60 + 150 programs and 200 samples.
 5. GPU hours for the trial.
-6. **Open, before real training:** OpenAI's terms on using ChatGPT's output, for the question patterns. The owner has not checked them yet. (The questions from Claude's templates were replaced on 2026-12-27, owner's choice.)
+6. **Settled (owner, 2026-12-27):** OpenAI's terms on using ChatGPT's output, for the question patterns. The owner checked and accepted them before the real training. (The questions from Claude's templates were replaced on 2026-12-27, owner's choice.)

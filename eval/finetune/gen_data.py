@@ -130,6 +130,7 @@ class Gen:
             keys[n.casefold()].add(k)
         self.signs = sorted({(k, n) for k, n in rows if len(keys[n.casefold()]) == 1 and '"' not in n})
         self.turns: dict[str, list] = {}
+        self.other: dict[str, list[str]] = {}               # everyday names (round2.other_names)
 
     # ---------------------------------------------------------- slots
     def pick(self, d: dict[str, Any]) -> tuple[str, Any]:
@@ -139,7 +140,8 @@ class Gen:
         """Every catalog sign in turn, so each template family covers the whole list."""
         if not self.turns.get(who):
             self.turns[who] = self.r.sample(self.signs, len(self.signs))
-        return self.turns[who].pop()
+        k, n = self.turns[who].pop()
+        return (k, self.r.choice(self.other[k])) if k in self.other and self.r.random() < .5 else (k, n)
 
     def veh(self, pool: dict[str, str] | None = None, every: float = 0.0, extra: float = 0.15) -> tuple[str, dict, list[str]]:
         r = self.r

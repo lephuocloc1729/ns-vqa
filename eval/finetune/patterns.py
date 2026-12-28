@@ -76,13 +76,27 @@ MORE: dict[str, tuple[str, bool | None]] = {
     "right_of_way_roundabout": ("", False), "oos_unrelated": ("", None), "oos_parking": ("", None), "oos_pedestrian": ("", None),
     "oos_symbol": ("hình", False), "oos_need_not": ("", True)}
 ITEMS.update(MORE)
+# fourth list (second round, 2026-12-27): forms of real questions that run 1 got wrong because no pattern had them
+NEWER: dict[str, tuple[str, bool | None]] = {
+    "choose_vehicles_sign": ("biển các_xe hành_động", False), "choose_vehicles_banned_sign": ("biển các_xe", False),
+    "choose_vehicles_time": ("giờ các_xe hành_động", False), "times_each": ("xe hành_động các_giờ", True), "vehicles_each": ("các_xe hành_động", True),
+    "choose_violators": ("các_xe hành_động", False), "explain_violators": ("các_xe hành_động", False),
+    "choose_sign_missing_group": ("các_nhóm_biển", False), "speed_breaks": ("tốc_độ", True), "speed_breaks_vehicle": ("xe tốc_độ", True),
+    "act_breaks": (XA, True), "which_vehicles_banned_by": ("biển", False), "meaning_warns": ("biển_cảnh_báo", False),
+    "meaning_guides": ("biển_chỉ_dẫn", False), "meaning_way": ("biển_hiệu_lệnh", False), "is_sign_says": ("điều_báo", True),
+    "limits_of_road": ("", False), "load_limit_time": ("xe hành_động giờ", True),
+    "oos_road_side": ("", None), "oos_behaviour": ("", None), "oos_why_rule": ("", False), "oos_vehicle_state": ("", None),
+    "oos_papers": ("", None), "oos_crash": ("", None)}
+ITEMS.update(NEWER)
 # words without which the question no longer means its program
 NEEDS = {"rule_speed_road": "ngoài khu dân cư", "rule_light_past": "qua vạch dừng", "rule_reverse": r"\blùi\b", "all_of_priority": "ưu tiên",
          "all_of_day": r"\bchỉ\b|duy nhất|ngoài \{ngày\}", "must_yield_roundabout": "vòng xuyến|vòng xoay", "right_of_way_roundabout": "vòng xuyến|vòng xoay",
          "count_less": r"ít hơn|dưới|chưa đến|(nhỏ|thấp) hơn (?!hoặc)", "count_more": r"\bhơn\b|\btrên \{số\}|vượt quá", "count_max": "không quá|tối đa|nhiều nhất|không vượt quá|không nhiều hơn|không lớn hơn|nhỏ hơn hoặc bằng",
          "speed_limit_min_lane": "tối thiểu|thấp nhất|chậm nhất|ít nhất|giới hạn dưới", "speed_limit_min_is_vehicle": "tối thiểu|thấp nhất|chậm nhất|ít nhất|giới hạn dưới",
          "all_of_limits": "tối thiểu|thấp nhất|chậm nhất|ít nhất|giới hạn dưới", "verify_no_group": "không", "permitted_window": "suốt|toàn bộ|liên tục|cả khoảng|trong khoảng|từ đầu đến cuối|bất kỳ lúc nào",
-         "multi_article": r"\bđiều\b"}
+         "multi_article": r"\bđiều\b", "explain_violators": "vì sao|tại sao|lý do|nguyên nhân|căn cứ|điều gì khiến", "choose_violators": "vi phạm|sai|trái quy định|phạt|không chấp hành",
+         "speed_breaks": "vi phạm|quá tốc độ|trái quy định|sai", "speed_breaks_vehicle": "vi phạm|quá tốc độ|trái quy định|sai",
+         "act_breaks": "vi phạm|trái quy định|sai", "oos_why_rule": "vì sao|tại sao|lý do|mục đích|nguyên nhân|nhằm|đặc điểm nào|yếu tố nào", "limits_of_road": "tối thiểu|thấp nhất|chậm nhất|thấp hơn"}
 YES_NO = re.compile(r"\b(không|hông|ko|chưa|chứ|à|hả|đúng hay sai|phải không|thôi ạ|có khi nào)\b|\bsao\?$")
 TRUE_FALSE = re.compile(r"đúng hay sai|đúng không|phải không|phải hông|\bcó phải\b(?! gọi)")
 DRIVES = re.compile(r"\b(đi|lái|chạy) \{xe\}", re.I)        # not for a hand cart, or for "all vehicles"

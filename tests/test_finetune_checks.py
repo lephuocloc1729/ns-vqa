@@ -307,7 +307,14 @@ def test_choosing_needs_an_adapter_or_the_untuned_model(tmp_path, quiet_log):
         k.choose(MODEL_ID, LoraServer({}, adapters=0).url, out_dir=tmp_path, questions=QS)
 
 
-def test_the_gold_is_for_the_final_adapter_only():
+@pytest.fixture
+def approved(tmp_path, monkeypatch):
+    f = tmp_path / "final_model.json"
+    f.write_text(json.dumps({"adapter": "run1/epoch1.gguf", "model": "m", "prompt": "mini"}))
+    monkeypatch.setattr(k, "FINAL_MODEL", f)
+
+
+def test_the_gold_is_for_the_final_adapter_only(approved):
     plain, one, three = (LoraServer({}, adapters=n).url for n in (0, 1, 3))
     assert k.final_adapter(plain, False) is None and k.final_adapter(one, True) == "run1/epoch1.gguf"
     for url, final, why in ((one, False, "choose on parser_dev"), (three, True, "exactly one"), (plain, True, "no adapter")):
@@ -315,7 +322,24 @@ def test_the_gold_is_for_the_final_adapter_only():
             k.final_adapter(url, final)
 
 
-def test_the_final_model_runs_once(tmp_path, monkeypatch):
+def test_the_final_run_refuses_any_model_but_the_approved_one(approved, tmp_path, monkeypatch):
+    monkeypatch.setattr(c, "OUT", tmp_path)
+    monkeypatch.setattr(k, "gold_questions", lambda: pytest.fail("the gold was read"))
+    url = LoraServer({}).url
+    for model, prompt in (("m", "full"), ("other", "mini")):
+        with pytest.raises(SystemExit, match="--final is for m with the prompt mini"):
+            k.main(["parse", "--model", model, "--prompt", prompt, "--final", "--base-url", url])
+    k.FINAL_MODEL.write_text(json.dumps({"adapter": "run2/epoch1.gguf", "model": "m", "prompt": "mini"}))
+    with pytest.raises(SystemExit, match="not the approved run2/epoch1.gguf"):
+        k.main(["parse", "--model", "m", "--prompt", "mini", "--final", "--base-url", url])
+
+
+def test_the_approved_model_is_recorded_in_full():
+    d = json.loads((k.ROOT / "eval" / "finetune" / "final_model.json").read_text(encoding="utf-8"))
+    assert d["prompt"] in c.PROMPTS and all(len(d[x]) == 64 for x in ("adapter_sha256", "model_sha256", "train_sha256"))
+
+
+def test_the_final_model_runs_once(approved, tmp_path, monkeypatch):
     monkeypatch.setattr(c, "OUT", tmp_path)
     monkeypatch.setattr(k, "gold_questions", lambda: pytest.fail("the gold was read"))
     args = ["parse", "--model", "m", "--prompt", "mini", "--final", "--base-url", LoraServer({}).url]

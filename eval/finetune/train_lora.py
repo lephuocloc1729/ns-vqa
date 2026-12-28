@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.metadata
 import json
 import math
 import random
@@ -71,6 +72,13 @@ def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def version(package: str) -> str | None:
+    try:
+        return importlib.metadata.version(package)
+    except importlib.metadata.PackageNotFoundError:
+        return None
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--train", type=Path, required=True)
@@ -94,6 +102,8 @@ def main() -> None:
     from peft import LoraConfig, get_peft_model
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
+    if version("flash-linear-attention") is None:
+        print("WARNING: flash-linear-attention is not installed: a step takes about 48 s instead of 2 s", flush=True)
     torch.manual_seed(a.seed)
     if any(a.out.glob("adapter*")):
         raise SystemExit(f"{a.out} already holds adapters: give another --out")
@@ -127,7 +137,8 @@ def main() -> None:
              "first_loss": losses[0], "last_loss": losses[-1], "epochs": epochs, "losses": losses,
              "train_sha256": sha256(a.train), "heldout_sha256": sha256(a.heldout), "train_examples": len(train),
              "gpu": torch.cuda.get_device_name(0), "torch": torch.__version__,
-             "transformers": transformers.__version__, "peft": peft.__version__}
+             "transformers": transformers.__version__, "peft": peft.__version__,
+             "flash_linear_attention": version("flash-linear-attention")}
         (a.out / "run.json").write_text(json.dumps(x, indent=1), encoding="utf-8")
         return x
 

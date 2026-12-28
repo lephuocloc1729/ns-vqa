@@ -10,6 +10,8 @@ import pytest
 
 from eval.finetune import from_patterns as fp
 from eval.finetune import patterns as pt
+from eval.finetune import real_train as rt
+from eval.finetune import round2 as r2
 from eval.finetune.trial_data import reply_text
 from vqa.reasoning.engine import Engine
 
@@ -19,6 +21,11 @@ SPECIAL = {"multi": "{biển} nghĩa là gì, thuộc nhóm nào?", "multi_speed
 @pytest.fixture(scope="module")
 def engine():
     return Engine()
+
+
+def classes(wire):
+    """Every vehicle class of a program."""
+    return re.findall(r'"vehicle_class": "(\w+)"', json.dumps(wire))
 
 
 def pattern(item):
@@ -46,7 +53,7 @@ def test_two_part_questions_keep_their_order():
 
 def test_one_driver_does_not_drive_every_vehicle():
     fill = fp.Fill(random.Random(1))
-    got = {fill.make("permitted", "Người điều khiển {xe} có được {hành_động} không?")[1]["program"]["vehicle"]["vehicle_class"] for _ in range(300)}
+    got = {k for _ in range(300) for k in classes(fill.make("permitted", "Người điều khiển {xe} có được {hành_động} không?")[1])}
     assert "every_vehicle" not in got and "hand_cart" in got
 
 
@@ -61,7 +68,7 @@ def test_two_vehicles_are_different_kinds():
 
 def test_nobody_rides_a_hand_cart():
     fill = fp.Fill(random.Random(1))
-    got = {fill.make("permitted", "Đi {xe} thì {hành_động} được không?")[1]["program"]["vehicle"]["vehicle_class"] for _ in range(300)}
+    got = {k for _ in range(300) for k in classes(fill.make("permitted", "Đi {xe} thì {hành_động} được không?")[1])}
     assert not got & {"hand_cart", "animal_cart", "rudimentary", "every_vehicle"}
 
 
@@ -175,3 +182,139 @@ def test_the_place_is_not_said_twice(item, text):
 
 def test_the_spoken_is_sign_form_counts_as_chatty():
     assert fp.CHATTY.search("Có phải biển {tên_biển} đây không?") and not fp.CHATTY.search("Đây có phải biển {tên_biển} không?")
+
+
+def programs(item, t, n=400):
+    fill = fp.Fill(random.Random(3))
+    return [(fp.write(t, v), w["program"]) for v, w in (fill.make(item, t) for _ in range(n))]
+
+
+def test_two_acts_asked_together_are_two_claims():
+    got = [(q, p) for q, p in programs("permitted", "Ở đây {xe} có được {hành_động} không?") if p["intent"] == "all_of"]
+    assert got and all(len(p["claims"]) == 2 for _, p in got)
+    q, p = next((q, p) for q, p in got if "dừng, đỗ" in q)
+    assert [k["action"] for k in p["claims"]] == ["stop", "park"]
+
+
+def test_a_plain_vehicle_word_names_no_vehicle():
+    got = [q for q, p in programs("speed_limit", "Ở đây, {xe} chạy tối đa bao nhiêu?") if "vehicle" not in p]
+    assert got and set(got) == {"Ở đây, xe chạy tối đa bao nhiêu?"}
+    assert all("vehicle" in p for _, p in programs("speed_limit", "Các loại {xe} chạy tối đa bao nhiêu?"))
+
+
+def test_a_sign_described_by_look(engine):
+    r = random.Random(2)
+    for _ in range(300):
+        s, sel = r2.look(r)
+        for word, colour in r2.COLOURS.items():
+            assert (f"nền {word}" in s) == (sel.get("background") == colour) and (f"viền {word}" in s) == (sel.get("border") == colour)
+        assert ("shape" in sel) == any(w in s.split(" có hình ")[0] for w in ("tròn", "tam giác", "chữ nhật", "vuông"))
+    assert r2.picture(random.Random(1), True)[1] == {"only": True} and "meaning" in r2.picture(random.Random(1), False)[1]
+
+
+def test_weights_sizes_and_seats():
+    r = random.Random(2)
+    field = {"trên": "gt", "dưới": "lt"}
+    for _ in range(500):
+        s, w = r2.vehicle(r, fp.g.ONE)
+        (f, n), = ((k, v) for k, v in w.items() if k != "vehicle_class")
+        assert r2.number(n) in s and all((f"{word} " in s) == f.endswith(end) for word, end in field.items())
+        if "tấn" in s or re.search(r"\d[tT]\b", s):
+            assert f.startswith("gross" if re.search("tổng|toàn bộ|xe nặng", s) else "load")
+
+
+def test_everyday_sign_names(tmp_path):
+    f = tmp_path / "names.csv"
+    f.write_text("khoa,ten\na,biển đường trơn\na,Cấm vượt\nb,đường trơn\nb,chỗ hay trượt\nx,lạ\n", encoding="utf-8")
+    # the name of two signs, another sign's official name and an unknown key are refused
+    assert r2.other_names(f, [("a", "Đường trơn trượt"), ("b", "Trơn"), ("c", "Cấm vượt")]) == {"b": ["chỗ hay trượt"]}
+
+
+def test_real_questions_stay_apart():
+    ids = set(rt.pd._split("finetune_real")["questions"])
+    assert len(ids) == 150
+    for other in ("train_validation", "train_dev", "parser_dev"):
+        assert not ids & set(rt.pd._split(other)["questions"]), other
+    from eval.finetune.checks import gold_rows
+    assert not ids & {r["id"] for r in gold_rows()}
+
+
+def test_a_list_of_vehicles_asked_yes_or_no_is_all_of():
+    for q, p in programs("vehicles_each", "{các_xe} có được {hành_động} không?", 50):
+        assert p["intent"] == "all_of" and len(p["claims"]) >= 2 and " và " in q and " hay " not in q
+
+
+def test_drafts_of_the_27b_become_sheet_rows(engine):
+    reply = '{"program": {"intent": "speed_limit", "sign": null}}'
+    good, bad = rt.drafts([{"id": "a", "query": {"x": 1}, "raw": ["not json", reply]}, {"id": "b", "query": None, "raw": ["?"]}])
+    assert good == {"id": "a", "program": {"program": {"intent": "speed_limit"}}, "note": ""} and bad["note"]
+    rows = rt.pd.sheet([good, bad], [{"id": "a", "question": "q"}, {"id": "b", "question": "r"}], engine)
+    assert [r["id"] for r in rows] == ["b", "a"]               # the ones with a note come first
+
+
+def test_vehicle_lists_have_two_to_five_names():
+    n = Counter(len(p["options"]) for _, p in programs("choose_violators", "{các_xe} cùng {hành_động}, xe nào vi phạm?"))
+    assert set(n) == {2, 3, 4, 5} and n[3] == max(n.values())
+
+
+def test_chatgpt_replies_become_drafts(engine):
+    qs = {f"q00{n}": {"id": f"t{n}", "question": "?"} for n in range(1, 7)}
+    limit = {"program": {"intent": "speed_limit"}}
+    text = "\n".join(["```", json.dumps({"q": "q001", "reply": limit, "nghia": "x", "chua_chac": False}), json.dumps({"q": "q002", "reply": limit, "chua_chac": True}),
+                      json.dumps({"q": "q003", "reply": {"program": {"intent": "is_sign", "sign": {"only": True}, "meaning": "no_such_sign"}}}),
+                      json.dumps({"q": "q004", "reply": {"program": {"intent": "nonsense"}}}), json.dumps({"q": "q005", "reply": limit}), "{broken", "```"])
+    got, info = rt.read([text], engine, qs, known={"t1": {"program": {"intent": "speed_limit", "kind": "max"}}, "t5": {"program": {"intent": "signal_meaning"}}})
+    notes = {r["id"]: r["note"] for r in got}
+    assert notes["t1"] == "" and "sure" in notes["t2"] and notes["t3"].startswith("refused") and notes["t4"].startswith("refused")
+    assert "differs" in notes["t5"] and "no program" in notes["t6"]
+    assert info == {"answered": 5, "of": 6, "unreadable_lines": 1, "same_as_reviewed": "1/2", "with_a_note": 5}
+    assert len(rt.pd.sheet(got, list(qs.values()), engine)) == 6
+
+
+def test_the_rules_file_holds_no_dataset_question():
+    if not (fp.g.OUT / "plain.jsonl").exists():
+        pytest.skip("the made-up data is local")
+    text = rt.rules()
+    assert "## Sign catalog" in text and not [q["id"] for q in rt.pd.train_questions() if q["question"] in text]
+    assert not [r["id"] for r in rt.c.jsonl(rt.c.ROOT / "prompts/parser/v18/fewshot.jsonl") if r["question"] in text]
+
+
+def test_two_habits_of_the_drafts_are_flagged(engine):
+    qs = {"q001": {"id": "a", "question": "?"}, "q002": {"id": "b", "question": "?"}}
+    text = '{"q": "q001", "reply": {"program": {"intent": "speed_limit", "vehicle": {"vehicle_class": "vehicle"}}}}\n{"q": "q002", "reply": {"out_of_scope": true, "out_of_scope_reason": "x"}}'
+    a, b = rt.read([text], engine, qs)[0]
+    assert "leave the vehicle out" in a["note"] and "no query type fits" in b["note"]
+
+
+def test_empty_fields_of_a_draft_are_dropped(engine):
+    text = '{"q": "q001", "reply": {"program": {"intent": "required", "action": "turn_right", "lane": null}, "missing_slots": ["lane"]}}'
+    (r,), _ = rt.read([text], engine, {"q001": {"id": "a", "question": "?"}})
+    assert r["note"] == "" and r["program"] == {"program": {"intent": "required", "action": "turn_right"}, "missing_slots": ["lane"]}
+
+
+def test_flagged_drafts_go_back_to_chatgpt_without_the_reviewed_program(engine):
+    qs = {"q001": {"id": "a", "question": "Xe đi được không?"}, "q002": {"id": "b", "question": "Biển gì?"}, "q003": {"id": "c", "question": "Tốc độ?"}}
+    first = """{"q": "q001", "reply": {"program": {"intent": "speed_limit", "vehicle": {"vehicle_class": "vehicle"}}}}
+{"q": "q002", "reply": {"program": {"intent": "meaning", "sign": {}}}}
+{"q": "q003", "reply": {"program": {"intent": "speed_limit"}}}"""
+    known = {"b": {"program": {"intent": "meaning", "sign": {"shape": "octagon"}}}}
+    blocks = rt.again([first], engine, qs, known)
+    assert [b[:4] for b in blocks] == ["q001", "q002"] and "octagon" not in "".join(blocks)
+    fixed = '{"q": "q001", "reply": {"program": {"intent": "speed_limit"}}}'
+    a, b, _ = rt.read([first], engine, qs, known, [fixed])[0]
+    assert a["program"] == {"program": {"intent": "speed_limit"}} and a["note"].startswith("changed in the second pass")
+    assert "changed" not in b["note"]
+
+
+def test_a_reworded_out_of_scope_reason_is_not_a_change(engine):
+    line = '{{"q": "q001", "reply": {{"out_of_scope": true, "out_of_scope_reason": "{}"}}}}'
+    (r,), _ = rt.read([line.format("one")], engine, {"q001": {"id": "a", "question": "?"}}, None, [line.format("two")])
+    assert "changed" not in r["note"] and r["program"]["out_of_scope_reason"] == "two"
+
+
+def test_a_question_left_out_is_not_used_and_the_others_keep_their_code():
+    d = rt.pd._split("finetune_real")
+    used = {q["id"] for q in rt.questions()}
+    assert used == set(d["questions"]) - set(d["left_out"]) and len(used) == 145
+    codes = rt.codes()
+    assert all(codes[f"q{n:03d}"]["id"] == i for n, i in enumerate(d["questions"], 1) if i in used)

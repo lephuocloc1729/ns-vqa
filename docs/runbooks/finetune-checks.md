@@ -114,8 +114,9 @@ A new instance needs only steps 1, 3 and 4 of "On the GPU" and the 9B's weights 
    ```
 2. **Install,** in a new environment that sees the template's torch:
    ```bash
-   python -m venv --system-site-packages /workspace/ft && /workspace/ft/bin/pip install transformers==5.27.1 peft==0.22.0 accelerate safetensors sentencepiece && /workspace/ft/bin/pip install /workspace/llama.cpp/gguf-py
+   python -m venv --system-site-packages /workspace/ft && /workspace/ft/bin/pip install transformers==5.27.1 peft==0.22.0 flash-linear-attention==0.6.2 accelerate safetensors sentencepiece && /workspace/ft/bin/pip install /workspace/llama.cpp/gguf-py
    ```
+   `flash-linear-attention` matters: without it Qwen3.5's linear-attention layers use a slow PyTorch version (48 s a step instead of about 2 s).
 3. **Two training steps first,** to prove conversion before the real trial:
    ```bash
    cd /workspace && ft/bin/python train_lora.py --train train.jsonl --heldout heldout.jsonl --out trial_quick --max-steps 2
@@ -150,8 +151,9 @@ One run per learning rate, 3 epochs each. The trainer refuses an `--out` folder 
    scp -C -i ~/.ssh/vast_gpu_ed25519 -P <port> eval/finetune/train_lora.py eval/runs/finetune/data/train.jsonl eval/runs/finetune/data/heldout_chat.jsonl root@<host>:/workspace/
    ```
    ```bash
-   cd /workspace && ft/bin/python train_lora.py --train train.jsonl --heldout heldout_chat.jsonl --out run1 --lr 2e-4
+   cd /workspace && ft/bin/python train_lora.py --train train.jsonl --heldout held60.jsonl --out run1 --lr 2e-4
    ```
+   Then the same with `--out run2 --lr 1e-4`. `held60.jsonl` is every tenth held-out question (`awk 'NR%10==1' heldout_chat.jsonl > held60.jsonl`): enough to compare the trained and served models, without an extra half hour of slow answers per run.
 2. **Convert every epoch** (same for `run2`):
    ```bash
    cd /workspace && for E in 1 2 3; do ft/bin/python llama.cpp/convert_lora_to_gguf.py run1/adapter_epoch$E --base-model-id Qwen/Qwen3.5-9B --outtype f16 --outfile run1/epoch$E.gguf; done
@@ -162,7 +164,7 @@ One run per learning rate, 3 epochs each. The trainer refuses an `--out` folder 
    .venv/bin/python -m eval.finetune.checks choose --model qwen3.5-9b-q4_k_m --untuned
    ```
    **Rule, fixed before the first result:** the most questions right wins; on a tie, fewer epochs, then the lower learning rate. One question is 1.7 points on 60, so small gaps are chance: this picks a model, it isn't a result to report.
-5. **The final model, once.** Serve the 9B with the chosen adapter only. Both commands refuse a second run, and refuse any adapter without `--final`:
+5. **The final model, once** (setup: "The final test session" below). Serve the 9B with the chosen adapter only. Both commands refuse a second run, any adapter without `--final`, and any model but the one in `eval/finetune/final_model.json`:
    ```bash
    .venv/bin/python -m eval.finetune.checks parse --model qwen3.5-9b-q4_k_m --prompt mini --final
    ```
@@ -170,6 +172,31 @@ One run per learning rate, 3 epochs each. The trainer refuses an `--out` folder 
    .venv/bin/python -m eval.finetune.checks dev-parse --model qwen3.5-9b-q4_k_m --prompt mini --final
    ```
 6. **Keep the records:** copy each `run.json` (settings, data hash, versions, losses) and the chosen adapter to private storage before destroying the instance.
+
+## The final test session (short: no training, no 27B)
+
+Commit first, so the run's record names the exact code. Then a new RTX 5090 (the same GPU type as the runs it's compared with):
+
+1. **Set up** llama.cpp (step 1 of "On the GPU") and the 9B's weights only. Copy the approved adapter:
+   ```bash
+   ssh -i ~/.ssh/vast_gpu_ed25519 -p <port> root@<host> mkdir -p /workspace/round2_b
+   ```
+   ```bash
+   scp -i ~/.ssh/vast_gpu_ed25519 -P <port> eval/runs/finetune/round2_b/epoch3.gguf root@<host>:/workspace/round2_b/
+   ```
+2. **Check both hashes** on the machine against `eval/finetune/final_model.json`:
+   ```bash
+   sha256sum /workspace/round2_b/epoch3.gguf /workspace/models/9b/qwen3.5-9b-Q4_K_M.gguf
+   ```
+3. **Serve the 9B** (the command above without `--mmproj`) plus `--lora /workspace/round2_b/epoch3.gguf`, and open the tunnel.
+4. **Prove the setup on made-up questions first.** It must pass, near the 64 of 69 of 2026-12-27:
+   ```bash
+   .venv/bin/python -m eval.finetune.checks lora --model qwen3.5-9b-q4_k_m --heldout eval/runs/finetune/data/held60.jsonl --hf eval/runs/finetune/round2_b/hf_predictions.jsonl
+   ```
+   It switches the adapter off and on, and leaves it on.
+5. **Run the two final commands** (step 5 above). If the server dies partway, nothing is saved or shown, so the run may be started again; once a file is written, it's final.
+6. **Score, then compare** with the stored 9B and 27B runs: `parse-score` and `dev-score` as in "Tests 2 to 4". New train_dev answers go to the owner for blind grading, mixed with the 27B's.
+7. **Destroy the machine** after checking that both `*_final_*` files are on the Mac.
 
 ## Results (2026-12-27, gold v3)
 
@@ -184,6 +211,95 @@ One run per learning rate, 3 epochs each. The trainer refuses an `--out` folder 
 - **First scored with gold v2** (39.8% and 55.4% with `full`), then once with v3.
 - **Parser chosen by the owner,** for the same accuracy with a shorter prompt: the 9B is 9.6 points behind with `full` and loses 50.6 without it. Perception had the larger gap but too few photos (`docs/plans/finetune-parser.md`).
 - **Slow uploads:** the Mac reached this machine at 40 KB/s, so repeated request parts were sent once through a small relay that rebuilt each request and checked its hash.
+
+## Result of test 5 (2026-12-27): passed
+
+RTX 5090, torch 2.14.1+cu130, transformers 5.27.1, peft 0.22.0, flash-linear-attention 0.6.2, llama.cpp `441d045`.
+
+| Check | Result | Needed |
+|---|---|---|
+| Held-out questions right, adapter off and on | 5/57 and 53/57 | at least 20% of the questions more |
+| Served model gives the same program as the trained one | 54/57 | at least 80% |
+
+- **Training:** 225 steps in 6.6 minutes, peak 21.2 GB, loss 1.71 to 0.0002. The 9B with one adapter takes 9.1 GB when served.
+- **Three adapters on one server** load and switch one at a time with `checks.py choose` (tried with `--limit 3`, not scored).
+- **What went wrong in the 4 questions where an answer was wrong or differed:** three "Từ … tới … lúc nào … cũng bị cấm" questions became `all_of` or `choose`, and one sign key was misspelled (`chi_danh_dia_gioi`). With `mini` the model must know the keys by heart, so check sign keys first when reading `parser_dev` errors.
+- These are the uniform trial questions: the scores say the tools work, not how good the parser will be.
+- **Estimate for the real training:** 2,223 steps, about 65 minutes per learning rate, plus the held-out answers.
+
+## Run 1 on `parser_dev` (2026-12-27; for choosing, not a result to report)
+
+Learning rate 2e-4, 5,926 questions, 67 minutes, peak 21.5 GB. 60 real train questions:
+
+| Parser | Prompt | Right |
+|---|---|---|
+| 9B, untuned | `mini` | 3/60 (5.0%) |
+| Run 1, epoch 1 | `mini` | 19/60 (31.7%) |
+| **Run 1, epochs 2 and 3** | `mini` | **24/60 (40.0%)** |
+| Run 1, epoch 3 | `short` | 24/60 (40.0%) |
+| 9B, untuned | `full` | 27/60 (45.0%) |
+
+- **Made-up held-out questions (60 of the 594):** 59 right, and the served model gives the trained one's program on all 60. So training and serving work; the gap is between made-up and real questions.
+- **The server's reply grammar is not the cause:** first replies without it score 23, with it 24.
+- **Why it misses:** the training data lacks what real questions contain. It has no white background, no sign described by three features, no "dừng, đỗ" pair, almost no "chuyên chở" (6) or "có hình" (2), and only 8 out-of-scope reasons. On unseen wording the model also adds slots nobody asked for (`side`, `lane`, `road_divided`).
+- **Run 2 (1e-4) was held back:** it would learn from the same data. Rule fixed before the scores: a data fault means fixing the data first.
+- **Not measured:** the 27B on `parser_dev`.
+
+## Second round: ChatGPT drafts the real questions
+
+The training data is widened after run 1 (`docs/plans/finetune-parser.md`, part 4): 6,861 made-up questions, plus 145 real train questions whose programs ChatGPT drafts and the owner corrects. Run 1's data is kept in `eval/runs/finetune/data/round1/`. No GPU is needed until the training.
+
+1. **Files for ChatGPT** (local, `eval/runs/finetune/real/`): `rules.md` and three batches of 50. Each batch goes into a new chat with `rules.md` attached:
+   ```bash
+   .venv/bin/python -m eval.finetune.real_train ask
+   ```
+2. **Its replies,** saved as `reply_1.txt` to `reply_3.txt` in the same folder. Refused, missing and unsure programs come first in the sheet:
+   ```bash
+   .venv/bin/python -m eval.finetune.real_train read && .venv/bin/python -m eval.finetune.real_train sheet
+   ```
+3. **The owner** corrects wrong programs in `review.csv`, then marks every row `y`.
+4. **Add them to the training data** (each three times), then train as in "The real training":
+   ```bash
+   .venv/bin/python -m eval.finetune.real_train import && .venv/bin/python -m eval.finetune.reword assemble
+   ```
+
+The first drafts matched 32 of the 36 programs already reviewed (2026-12-27). `real_train again` writes the flagged drafts to `again_1.txt` and `again_2.txt` for a second ChatGPT pass; save its replies as `fixed_1.txt` and `fixed_2.txt`, then run `read` and `sheet` again. The match rate after that pass is not a fair measure, because the pass was told where to look.
+
+The 27B can draft them instead (`real_train draft`). Its `parser_dev` score, still unmeasured, needs `checks choose --model qwen3.5-27b-q4_k_m --untuned --prompt full` on any later GPU session.
+
+### Second round, run 1 on `parser_dev` (2026-12-27; for choosing, not a result to report)
+
+Learning rate 2e-4, 7,296 rows (6,861 made-up questions, 145 real ones three times each), 94 minutes, peak 22.4 GB, RTX 5090:
+
+| Parser | Prompt | Right |
+|---|---|---|
+| 9B, untuned | `full` | 27/60 (45.0%) |
+| 27B, untuned | `full` | 37/60 (61.7%) |
+| Epoch 1 | `mini` | 37/60 (61.7%) |
+| Epoch 2 | `mini` | 39/60 (65.0%) |
+| **Epoch 3** | `mini` | **40/60 (66.7%)** |
+
+- **Epoch 3 minus the 27B:** +5.0 points [-8.3, +18.3], so level with it, not shown to be better. Minus the untuned 9B with `full`: +21.7 [+8.3, +35.0].
+- **Optimistic:** the new data was guided by errors on these same 60 questions.
+- **Epoch 1 was scored first on the processor while training went on:** 35/60, against 37/60 on the GPU. Scores move by a question or two between machines.
+- **Served against trained (epoch 3):** the same program on 66 of 69 held-out questions; 62 and 63 of 69 right.
+- **Don't set `HF_HUB_OFFLINE`** for training: transformers fetches a kernel (`kernels-community/fla`) on its first run.
+
+### Second round, run 2 on `parser_dev` (2026-12-27; for choosing, not a result to report)
+
+Learning rate 1e-4, everything else as in run 1, 89 minutes:
+
+| Parser | Prompt | Right |
+|---|---|---|
+| Epoch 1 | `mini` | 40/60 (66.7%) |
+| Epoch 2 | `mini` | 39/60 (65.0%) |
+| **Epoch 3** | `mini` | **44/60 (73.3%)** |
+
+- **The choice rule picks run 2, epoch 3** (most questions right). **Approved by the owner on 2026-12-28 as the final model** (`eval/finetune/final_model.json`); the final run accepts no other.
+- **Epoch 3 minus run 1's epoch 3:** +6.7 points [-3.3, +16.7]; minus the untuned 27B with `full`: +11.7 [-3.3, +26.7]. Neither gap is shown to be more than chance.
+- **Optimistic twice over:** the data was guided by errors on these 60 questions, and this is the best of six versions scored on them.
+- **Served against trained:** the same program on 61 of 69 held-out questions (the check asks for 80%); 64 and 61 of 69 right.
+- **Files:** `eval/runs/finetune/round2_a/` and `round2_b/` (gitignored): every epoch's GGUF, epoch 3's original adapter, `run.json`, the log, and `round2_b/round2_versions.txt`. Hashes checked before the machine was destroyed.
 
 ## Decision rules (fix them before the first result)
 
@@ -205,5 +321,4 @@ One question is about 1.2 points on 83, so gaps under 10 points can be chance.
 
 ## Not verified yet
 
-- `train_lora.py` has not run on a GPU or with the real model. Its training loop, per-epoch saving and records are tested with a tiny stand-in model on the Mac. Step 3 is its first real run.
-- Commit 441d045's converter has the Qwen3.5 and LoRA code (read on 2026-12-27), but no adapter has been converted with it yet.
+- Run 2, and the 27B on `parser_dev`.

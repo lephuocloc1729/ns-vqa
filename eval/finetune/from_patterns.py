@@ -25,12 +25,18 @@ if str(ROOT) not in sys.path:
 
 from eval.finetune import gen_data as g  # noqa: E402
 from eval.finetune import patterns as pt  # noqa: E402
+from eval.finetune import round2 as r2  # noqa: E402
 
 DEFAULT = 50
 ROWS = {"is_sign": 500, "present": 300, "verify": 90, "permitted": 120, "forbidden": 100, "permitted_time": 80, "permitted_sign": 80,
-        "forbidden_sign": 80, "meaning": 110, "meaning_conduct": 70, "speed_ok": 80, "choose": 80, "count": 70, "guide": 60,
+        "forbidden_sign": 80, "meaning": 260, "meaning_conduct": 120, "speed_ok": 80, "choose": 80, "count": 110, "guide": 60,
         "forbidden_time": 30, "permitted_when": 30}         # clock times, odd/even days and dates
 MORE_ROWS = 14                   # per item of the third list (rarer program forms)
+NEWER_ROWS = 40                  # per item of the fourth list
+# second round: how often a blank gets a value of round2.py (2026-12-27, from the kinds run 1 got wrong on parser_dev)
+SPEC, NO_KIND, PAIR, LOOK, PICTURE = .25, .07, .12, .4, .06
+SINGLE = {"permitted", "forbidden", "permitted_time", "speed_ok", "speed_limit", "speed_limit_min", "lanes_for", "ban_times", "required"}
+PAIRED = {"permitted", "forbidden", "permitted_time", "forbidden_window", "permitted_sign", "forbidden_sign", "forbidden_time"}
 SIGN_ROWS = 3                    # every sign of the catalog is named at least this often in training
 HELD, HELD_TYPE = 4, 6            # held-out questions per item, and per query type at least
 RIDE = {k: v for k, v in g.ONE.items() if v not in ("hand_cart", "animal_cart", "rudimentary", "motor_vehicle", "special_machine")}
@@ -73,6 +79,9 @@ CODES = ("P.102", "P.130", "P.131a", "P.127", "R.301a", "R.303", "W.207", "W.224
 SYMBOLS = ("cái giường", "cây xăng", "dao và nĩa", "chiếc lều", "tách cà phê", "chiếc điện thoại", "vòi nước", "chữ thập đỏ")
 OOS = {"oos_unrelated": "not about traffic signs or rules", "oos_parking": "how to park by an information sign", "oos_pedestrian": "yielding to pedestrians",
        "oos_symbol": "what a board's symbols stand for", "oos_need_not": "what a driver need not do"}
+OOS_NEW = {"oos_road_side": "which side of the road or of the median a vehicle is on", "oos_behaviour": "driving behaviour the signs do not cover",
+          "oos_why_rule": "why the rule exists", "oos_vehicle_state": "a fact about a vehicle in the photo", "oos_papers": "licences, papers and insurance",
+          "oos_crash": "who is at fault in a crash"}
 AT_END = {"count", "count_is", "count_is_min", "present", "present_group"}
 
 # a class next to one of its own kind ("ô tô con hay ô tô") makes no real comparison
@@ -121,18 +130,23 @@ class Fill:
         from vqa.kb import load_catalog
 
         self.r, self.g = rng, g.Gen(rng)
+        self.g.other = r2.other_names(g.OUT / "names.csv", self.g.signs)
         self.orders = {s.key for s in load_catalog().signs if s.code.startswith(("P.", "R."))}      # signs that ban or order
+        warn = {s.key for s in load_catalog().signs if s.code.startswith("W.")}
+        self.warnings = [(k, n) for k, n in self.g.signs if k in warn] + [(k, n) for k, ns in self.g.other.items() if k in warn for n in ns]
 
     def _orders(self, y: dict) -> bool:
         """Could the selected sign ban, allow or order anything? Not a warning or an information sign."""
         return y.get("meaning", next(iter(self.orders))) in self.orders and y.get("category") not in ("warning", "information") \
-            and y.get("shape") != "triangle" and y.get("background") != "yellow"
+            and y.get("shape") not in ("triangle", "square") and y.get("background") != "yellow"
 
     def veh(self, t: str, blank: str = "xe", pool: dict[str, str] | None = None, extra: float = .12, every: float = 0) -> tuple[str, dict]:
         if re.search(rf"\b(đi|lái|chạy) (cả )?\{{{blank}\}}", t, re.I):
             pool, every = {k: v for k, v in (pool or g.ONE).items() if k in RIDE}, 0
         if f"người điều khiển {{{blank}}}" in t.lower():            # not "the driver of all vehicles"
             every = 0
+        if extra and blank == "xe" and self.r.random() < SPEC and (got := r2.vehicle(self.r, pool or g.ONE)):
+            return got
         return self.g.veh(pool, extra=extra, every=every)[:2]
 
     def two(self, t: str) -> tuple[tuple[str, dict], tuple[str, dict]]:
@@ -147,19 +161,31 @@ class Fill:
             b = self.g.pick(pool)
         return a, b
 
-    def sign(self, t: str, orders: bool = False, **kw: float) -> tuple[str, dict]:
+    def sign(self, t: str, orders: bool = False, what: bool = False, **kw: float) -> tuple[str, dict]:
+        """`what`: the question asks what the sign is, so a picture alone doesn't name it."""
         while True:
-            s, y, _ = self.g.sel(**kw)
+            x = self.r.random()
+            s, y = r2.look(self.r) if x < LOOK else r2.picture(self.r, what) if x < LOOK + PICTURE else self.g.sel(**kw)[:2]
             if orders and not self._orders(y):
                 continue
-            if len(re.findall(r"\b(?:ảnh|hình)\b(?! (?:tam|chữ|vuông|bát|tròn))", t.replace("{biển}", s))) < 2:
+            if "meaning" in y and re.search(r"Tên gọi|là biển (gì|nào)", t):       # "tên gọi của biển cấm vượt là gì"
+                continue
+            if len(re.findall(r"(?<!có )\b(?:ảnh|hình)\b(?! (?:tam|chữ|vuông|bát|tròn))", t.replace("{biển}", s))) < 2:
                 if not {"meaning", "category", "only"} & set(y) and not PHOTO.search(t.replace("{biển}", s)) and self.r.random() < PHOTO_SHARE:
                     s += " trong ảnh"
                 return s, y
 
     def make(self, item: str, t: str) -> Made:
-        if item in pt.MORE:
-            return self.more(item, t)
+        values, wire = self.newer(item, t) if item in pt.NEWER else self.more(item, t) if item in pt.MORE else self.first(item, t)
+        p = wire.get("program") or {}
+        if item in PAIRED and self.r.random() < PAIR:                            # "dừng, đỗ": one claim per act
+            said, acts = self.g.pick(r2.PAIRS)
+            return {**values, "hành_động": said}, g.P(intent="all_of", claims=[{**p, "action": a} for a in acts])
+        if item in SINGLE and r2.NO_KIND.search(t) and self.r.random() < NO_KIND:   # "xe có được đỗ không": no vehicle named
+            return {**values, "xe": "xe"}, g.P(**{k: v for k, v in p.items() if k != "vehicle"})
+        return values, wire
+
+    def first(self, item: str, t: str) -> Made:
         r, G, P, pick = self.r, self.g, g.P, self.g.pick
         if item in ("permitted", "forbidden", "required", "explain", "ban_times", "permitted_time", "forbidden_window", "forbidden_any",
                     "permitted_sign", "forbidden_sign", "rule_permitted", "rule_light"):
@@ -239,7 +265,7 @@ class Fill:
             return {"biển": s}, P(intent="meaning", sign=dict(y), aspect="placement")
         if item in ("meaning", "meaning_group", "meaning_conduct", "meaning_scope", "meaning_article", "applies_to", "ban_times_sign", "multi",
                     "sign_applies", "is_sign_group"):
-            s, y = self.sign(t, orders=item in ("ban_times_sign", "sign_applies"), **({"named": .3, "cat": 0} if item in ("is_sign_group", "meaning_group") else {"named": .35, "cat": .12}))
+            s, y = self.sign(t, orders=item in ("ban_times_sign", "sign_applies"), what=item in ("meaning", "meaning_group", "multi", "is_sign_group"), **({"named": .3, "cat": 0} if item in ("is_sign_group", "meaning_group") else {"named": .35, "cat": .12}))
             out, p = {"biển": s}, {"sign": y}
             if item == "multi":
                 parts = [{"intent": "meaning", **p}, {"intent": "meaning", **p, "aspect": "group"}]
@@ -263,7 +289,7 @@ class Fill:
             s, v = pick(g.CATS)
             return {"nhóm_biển": s}, P(intent="present", category=v)
         if item in ("count", "count_is", "count_is_min"):
-            s, y = pick(GROUPS)
+            s, y = r2.look(r, picture=0, where=0, group=.4) if r.random() < LOOK else pick(GROUPS)
             n = r.randint(1, 6)
             if item == "count":
                 return {"nhóm_biển": s}, P(intent="count", sign=dict(y))
@@ -347,6 +373,78 @@ class Fill:
             return {"lỗi": r.choice(g.FAULTS)}, {"out_of_scope": True, "out_of_scope_reason": why}
         raise KeyError(item)
 
+    def newer(self, item: str, t: str) -> Made:
+        """The items of the fourth list (patterns.NEWER)."""
+        r, G, P, pick = self.r, self.g, g.P, self.g.pick
+        if item in OOS_NEW:
+            return {}, {"out_of_scope": True, "out_of_scope_reason": OOS_NEW[item]}
+        if "{các_xe}" in t:
+            names = {**{k: v for k, v in g.ONE.items() if v not in ("motor_vehicle", "rudimentary")}}
+            vs: list[tuple[str, dict]] = []
+            want = r.choice((2, 3, 3, 4, 5))
+            for n in r.sample(list(names), len(names)):
+                if len(vs) < want and not any(overlap(names[n], w["vehicle_class"]) for _, w in vs):
+                    vs.append((n, {"vehicle_class": names[n]}))
+            if r.random() < .15:
+                vs[0] = ("xe ưu tiên", {"vehicle_class": "motor_vehicle", "priority": True})
+            a, x = pick({k: v for k, v in g.ACTS.items() if v != "honk"})
+            out = {"các_xe": listed([n for n, _ in vs], t, "các_xe"), "hành_động": a}
+            k: dict[str, Any] = {"intent": "forbidden" if item in ("choose_vehicles_banned_sign", "choose_violators", "explain_violators") else "permitted", "action": x}
+            if "{biển}" in t:
+                out["biển"], k["sign"] = self.sign(t, orders=True, named=.2, cat=.1)
+            if item == "choose_vehicles_banned_sign":
+                k["action"] = "enter"
+            if "{giờ}" in t:
+                out["giờ"], k["when"], _ = G.clock()
+            if item in ("vehicles_each", "choose_violators", "explain_violators"):      # all of them do it: "và"
+                out["các_xe"] = ", ".join(n for n, _ in vs[:-1]) + f" và {vs[-1][0]}"
+            if item == "vehicles_each":                    # yes or no for the whole list
+                return out, P(intent="all_of", claims=[{**k, "vehicle": w} for _, w in vs])
+            p = {"intent": "choose", "options": [{"label": n, "claim": {**k, "vehicle": w}} for n, w in vs]}
+            return out, P(intent="explain", program=p) if item == "explain_violators" else P(**p)
+        if item == "times_each":
+            (v, w), (a, x), hs = self.veh(t), pick(g.ACTS), sorted(r.sample(range(24), r.choice((2, 3, 4))))
+            return ({"xe": v, "hành_động": a, "các_giờ": ", ".join(f"{h} giờ" for h in hs[:-1]) + f" và {hs[-1]} giờ"},
+                    P(intent="choose", options=[{"label": f"{h} giờ", "claim": {"intent": "permitted", "action": x, "vehicle": w, "when": {"time": f"{h:02d}:00"}}} for h in hs]))
+        if item == "choose_sign_missing_group":
+            cats = {k: v for k, v in g.CATS.items() if k != "biển báo nguy hiểm"}
+            ks = r.sample(list(cats), r.choice((2, 3)))
+            return ({"các_nhóm_biển": listed(ks, t, "các_nhóm_biển")},
+                    P(intent="choose", options=[{"label": n, "claim": {"intent": "present", "category": cats[n]}, "expect": False} for n in ks]))
+        if item.startswith("speed_breaks"):
+            s, out, k = G.speed(), {}, {}
+            if "vehicle" in item:
+                out["xe"], k["vehicle"] = self.veh(t, pool=g.MOTOR)
+            return {**out, "tốc_độ": f"{s} km/h"}, P(intent="verify", claim={"intent": "speed_ok", "speed_kmh": s, **k}, expect=False)
+        if item in ("act_breaks", "load_limit_time"):
+            (v, w), (a, x) = self.veh(t), pick(g.ACTS)
+            if item == "act_breaks":                       # a named act that breaks a rule = a banned act (parser v18)
+                return {"xe": v, "hành_động": a}, P(intent="forbidden", action=x, vehicle=w)
+            while not set(w) - {"vehicle_class"}:
+                v, w = r2.vehicle(r, g.ONE) or (v, w)
+            s, u, _ = G.clock()
+            return {"xe": v, "hành_động": a, "giờ": s}, P(intent="permitted", action=x, vehicle=w, when=u)
+        if item == "which_vehicles_banned_by":
+            s, y = self.sign(t, orders=True, named=.2, cat=.1)
+            return {"biển": s}, P(intent="which_vehicles", sign=y)
+        if item == "limits_of_road":
+            return {}, P(intent="speed_limit", kind="range")
+        if item == "is_sign_says":
+            k, n = r.choice(self.warnings)
+            while re.search(r"^(đi chậm|chú ý|chiều cao|sắp|cảnh báo)|nguy hiểm khác|phía trước|\(", n, re.I):           # not "phía trước có ..."
+                k, n = r.choice(self.warnings)
+            n = n[:1].lower() + n[1:]
+            return {"điều_báo": n if re.match("có |giao (nhau|với)|kết thúc|hết |ùn tắc|hay |là |bên (phải|trái) có |cấm |phải ", n) else f"có {n}"}, P(intent="is_sign", sign={"only": True}, meaning=k)
+        blank = pt.ITEMS[item][0]
+        of = {"meaning_warns": ({"biển cảnh báo trong ảnh": {"category": "warning"}, "biển tam giác nền vàng viền đỏ": {"shape": "triangle", "background": "yellow", "border": "red"},
+                                 "biển hình tam giác": {"shape": "triangle"}, "biển nền vàng": {"background": "yellow"}}, None),
+              "meaning_guides": ({"biển chỉ dẫn trong ảnh": {"category": "information"}, "biển chữ nhật nền xanh": {"shape": "rectangle", "background": "blue"},
+                                  "biển hình vuông nền xanh": {"shape": "square", "background": "blue"}, "biển chữ nhật nền xanh, chữ trắng": {"shape": "rectangle", "background": "blue"}}, None),
+              "meaning_way": ({"biển hiệu lệnh trong ảnh": {"category": "mandatory"}, "biển tròn nền xanh": {"shape": "circle", "background": "blue"}}, "conduct")}
+        looks, aspect = of[item]
+        s, y = pick(looks) if r.random() < .55 else (r.choice(("biển này", "biển báo này")), {"only": True})
+        return {blank: s}, P(intent="meaning", sign=dict(y), **({"aspect": aspect} if aspect else {}))
+
     def more(self, item: str, t: str) -> Made:
         """The items of the third list (patterns.MORE)."""
         r, G, P, pick = self.r, self.g, g.P, self.g.pick
@@ -383,7 +481,7 @@ class Fill:
             return ({"các_biển": listed([f'"{n}"' for _, n in ks], t, "các_biển")},
                     P(intent="choose", options=[{"label": n, "claim": {"intent": "present", "meaning": k}, "expect": item == "choose_sign_present"} for k, n in ks]))
         if item.startswith("multi") or item in ("which_vehicles_sign", "which_vehicles_allowed_sign", "sign_applies_both"):
-            s, sy = self.sign(t, orders=not item.startswith("multi"), named=.35, cat=.12)
+            s, sy = self.sign(t, orders=not item.startswith("multi"), what=item.startswith("multi"), named=.35, cat=.12)
             if item.startswith("multi"):
                 return {"biển": s}, P(intent="multi", parts=[only(), only(aspect=item.removeprefix("multi_"))])
             if item == "sign_applies_both":
@@ -592,7 +690,7 @@ def generate(rows: list[dict[str, str]], seed: int = g.SEED, engine: Any = None,
     for item, (ts, hs) in parts.items():
         kind = json.loads(reply_text(fill.make(item, ts[0])[1], engine)).get("program", {"intent": "out_of_scope"})["intent"]
         held += draw(item, hs, max(HELD, -(-HELD_TYPE // types[kind])))
-    plain = [r for item, (ts, _) in parts.items() for r in draw(item, ts, ROWS.get(item, MORE_ROWS if item in pt.MORE else DEFAULT))]
+    plain = [r for item, (ts, _) in parts.items() for r in draw(item, ts, ROWS.get(item, NEWER_ROWS if item in pt.NEWER else MORE_ROWS if item in pt.MORE else DEFAULT))]
     for _ in range(8 if "present" in parts else 0):       # a sign whose question was dropped as too close to a test question
         named = Counter(m for r in plain for m in re.findall(r'"meaning":"(\w+)"', r["reply"]))
         short = [s for s in fill.g.signs for _ in range(SIGN_ROWS - named[s[0]])]
@@ -600,17 +698,18 @@ def generate(rows: list[dict[str, str]], seed: int = g.SEED, engine: Any = None,
             break
         fill.g.turns["present"] = short
         plain += draw("present", rng.sample(parts["present"][0], len(parts["present"][0])), len(short))
+    known = {form(json.loads(r["reply"])) for r in plain}
+    lost = [r for r in held if form(json.loads(r["reply"])) not in known]       # a rare mix of blanks that training never drew
+    held = [r for r in held if r not in lost]
     rng.shuffle(plain)
     for tag, rs in (("plain", plain), ("held", held)):
         for i, r in enumerate(rs):
             r["id"] = f"{tag}_{i:05d}"
-    return plain, held, {"too_close_to_a_test_question": near, "forms": len({form(json.loads(r["reply"])) for r in plain})}
+    return plain, held, {"too_close_to_a_test_question": near, "held_out_dropped_as_never_trained": len(lost), "forms": len(known)}
 
 
 def main() -> None:
     plain, held, info = generate(pt.load(), tests=g.test_questions())
-    if lost := {form(json.loads(r["reply"])) for r in held} - {form(json.loads(r["reply"])) for r in plain}:
-        sys.exit(f"tested but never trained: {lost}")
     for name, rows in (("plain", plain), ("heldout", held)):
         (g.OUT / f"{name}.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
         print(f"{name}: {len(rows)} questions {dict(Counter(r['source'] for r in rows))}, {len({r['type'] for r in rows})} types\n"

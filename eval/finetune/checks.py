@@ -51,6 +51,8 @@ from eval.report import wilson_ci  # noqa: E402
 GOLD = ROOT / "data" / "annotations" / "gold_intents_v1" / "gold_intents_v3.jsonl"
 # locked on 2026-12-27, before any training (docs/plans/finetune-parser.md, part 3)
 GOLD_SHA256 = "8d7e5944e71d99e636553f24d566455df6535bc9ee8ad1e0879a5cffc632c3e1"
+# the model the owner approved for the single run on the gold and train_dev
+FINAL_MODEL = ROOT / "eval" / "finetune" / "final_model.json"
 VALIDATION = ROOT / "data" / "splits" / "train_validation.json"
 # stored references (gitignored model outputs); a missing one is skipped with a note
 CLAUDE_PARSES = ROOT / "logs" / "parser_eval" / "pred_claude-sonnet-5-5_medium_v18_20261120-163440.jsonl"
@@ -380,7 +382,10 @@ def final_adapter(base_url: str, final: bool) -> str | None:
                          "are for the final model, once (--final)")
     if len(have) != 1 or have[0]["scale"] != 1:
         raise SystemExit("--final needs exactly one adapter, at scale 1")
-    return adapter_name(have[0])
+    want = json.loads(FINAL_MODEL.read_text(encoding="utf-8"))["adapter"]
+    if adapter_name(have[0]) != want:
+        raise SystemExit(f"the server has {adapter_name(have[0])}, not the approved {want}")
+    return want
 
 
 def choose(model: str, base_url: str, prompt: str = "mini", *, untuned: bool = False, threads: int = 3,
@@ -485,6 +490,10 @@ def main(argv: list[str] | None = None) -> None:
         adapter, name = final_adapter(a.base_url, a.final), f"{a.cmd}_{'final_' if a.final else ''}{a.model}_{a.prompt}"
         if a.final and a.limit:
             raise SystemExit("--final is one full run: no --limit")
+        if a.final:
+            ok = json.loads(FINAL_MODEL.read_text(encoding="utf-8"))
+            if (a.model, a.prompt) != (ok["model"], ok["prompt"]):
+                raise SystemExit(f"--final is for {ok['model']} with the prompt {ok['prompt']}")
         if a.final and (old := sorted(c.OUT.glob(f"{a.cmd}_final_*.jsonl"))):
             raise SystemExit(f"the final model already had its one run: {old[0].name}")
         qs = (gold_questions() if a.cmd == "parse" else _dev_questions())[:a.limit]
