@@ -28,6 +28,8 @@ Measured on 2026-12-27 (`docs/runbooks/finetune-checks.md`, runs in `eval/runs/f
 
 A new profile, **`system_b_ft`**: B-Qwen with the parser changed to the tuned 9B and the `mini` prompt. Perception and the writer stay on the untuned 27B, so one thing changes. `phase54`, `system_b*` and every freeze record stay as they are; a new switch goes in `LATER_SWITCHES`.
 
+**Built 2026-12-28, not yet run on a GPU.** No new switch was needed: the profile sets the existing `parser_model` and `parser_version`. The `mini` prompt is now `prompts/parser/v18-mini/`, the same text the model was trained and tested with. The parser has its own server, and the profile refuses one that serves another model id. GPU steps: `docs/runbooks/finetune-checks.md`, "The full self-hosted run".
+
 - **Memory, to test:** today's settings need about 34 GB for both models and an RTX 5090 has 32 GB. The 9B parser needs no vision part and far less context with `mini`, so both may fit. If not, the evaluation runs one model at a time and the live demo needs a larger GPU.
 - **Optional, only if the committee asks:** offer it in the web app's system switch.
 

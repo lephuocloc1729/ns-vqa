@@ -65,6 +65,14 @@ PROFILES["system_b2"] = {**PROFILES["system_b"], "vlm_first": True, "guide_readi
 PROFILES["system_b_yolo"] = {**PROFILES["system_b"], "read_plates": True}
 # system_b_qwen (B-Qwen): the vision model reads the whole photo and its boards; no YOLO backup.
 PROFILES["system_b_qwen"] = {**PROFILES["system_b2"], "yolo_backup": False}
+# system_b_ft (owner, 2026-12-27/28; docs/plans/finetune-parser.md): B-Qwen with the fine-tuned Qwen3.5-9B
+# as its question parser, and the short prompt it was trained with. Perception and the writer stay on the
+# 27B, so only the parser differs. The parser has its own server (VQA_LOCAL_PARSER_BASE_URL), started with
+# the adapter and this alias: the client refuses a server that lists another id, so an untuned 9B or the
+# 27B can't take its place. Not frozen, no private run.
+FINETUNED_PARSER = "local:qwen3.5-9b-parser-ft"
+PROFILES["system_b_ft"] = {**PROFILES["system_b_qwen"], "parser_model": FINETUNED_PARSER,
+                           "parser_version": "v18-mini"}
 
 
 def pipeline_config(settings: Settings, profile: str | None = None,

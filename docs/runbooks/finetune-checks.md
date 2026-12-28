@@ -198,6 +198,54 @@ Commit first, so the run's record names the exact code. Then a new RTX 5090 (the
 6. **Score, then compare** with the stored 9B and 27B runs: `parse-score` and `dev-score` as in "Tests 2 to 4". New train_dev answers go to the owner for blind grading, mixed with the 27B's.
 7. **Destroy the machine** after checking that both `*_final_*` files are on the Mac.
 
+## The full self-hosted run with the fine-tuned parser (`system_b_ft`; not run yet)
+
+The first measurement of the whole self-hosted system with the tuned parser: the 27B reads the photo, the tuned 9B parses, the rules decide, the 27B writes. It runs on train_dev only, needs the owner's go-ahead for the GPU, and makes no Claude call. The private test is not touched.
+
+Before renting: the run refuses a git tree with uncommitted changes, so commit or set aside everything first.
+
+1. **Set up** llama.cpp and the 9B with the adapter, and check both hashes, as in steps 1 and 2 above. Also download the 27B and its mmproj ("On the GPU").
+2. **Serve the 27B on port 18080** (about 24 GB with these settings, the ones the stored runs used):
+   ```bash
+   /workspace/llama.cpp/build/bin/llama-server --model /workspace/models/27b/Qwen3.5-27B-Q4_K_M.gguf --mmproj /workspace/models/27b/mmproj-F16.gguf --alias qwen3.5-27b-q4_k_m --host 127.0.0.1 --port 18080 --n-gpu-layers 99 --flash-attn on --jinja --reasoning off --parallel 3 --ctx-size 98304
+   ```
+3. **Serve the 9B on port 18081**, without a vision part and with a small context (8,192 tokens for each of 3 questions at once). The alias must be exactly this one: the profile refuses a server that lists another.
+   ```bash
+   /workspace/llama.cpp/build/bin/llama-server --model /workspace/models/9b/qwen3.5-9b-Q4_K_M.gguf --lora /workspace/round2_b/epoch3.gguf --alias qwen3.5-9b-parser-ft --host 127.0.0.1 --port 18081 --n-gpu-layers 99 --flash-attn on --jinja --reasoning off --parallel 3 --ctx-size 24576
+   ```
+   The alias is only a label. The adapter's sha256 and the `--lora` flag are what prove it's the tuned model.
+4. **Memory check** with both loaded, and again during step 6. Write down both figures:
+   ```bash
+   nvidia-smi --query-gpu=memory.used,memory.total --format=csv
+   ```
+   If they don't fit, serve one at a time (below).
+5. **Open a tunnel** to both ports and set, on the Mac, in the same terminal as step 6 (with no other `VQA_LOCAL_*` set):
+   ```bash
+   export VQA_LOCAL_BASE_URL=http://127.0.0.1:18080/v1 VQA_LOCAL_MODEL=qwen3.5-27b-q4_k_m VQA_LOCAL_PARSER_BASE_URL=http://127.0.0.1:18081/v1
+   ```
+6. **Run both systems** on the same code. B-Qwen uses the 27B's stored programs. Both reuse the 27B's stored readings of the photos (`cache/scenes/system_b_dev`), so the parser is what differs:
+   ```bash
+   .venv/bin/python eval/compare_perception.py run --system system_b_ft
+   ```
+   ```bash
+   .venv/bin/python eval/compare_perception.py run --system system_b_qwen
+   ```
+7. **Compare**, then destroy the machine once both files are on the Mac:
+   ```bash
+   .venv/bin/python eval/compare_perception.py agree --runs eval/runs/perception/system_b_ft_<id>.jsonl eval/runs/perception/system_b_qwen_<id>.jsonl
+   ```
+
+**If both models don't fit:** serve only the 9B and parse to a file, stop it, then serve only the 27B and run from that file. The answers are made the same way:
+```bash
+.venv/bin/python eval/compare_perception.py parse --system system_b_ft --programs eval/runs/perception/programs_ft.jsonl
+```
+```bash
+.venv/bin/python eval/compare_perception.py run --system system_b_ft --programs eval/runs/perception/programs_ft.jsonl
+```
+
+- **Not a second final test.** The model stays as approved and nothing is chosen from this run. Its programs should match the final run's on the 87 questions; report any that don't.
+- **Accuracy needs grades.** Decided counts come at once, but the 27B words these answers, so new texts need the owner's grades. `grade_answers.py` handles the earlier comparison only and must be extended for these two files.
+
 ## Results (2026-12-27, gold v3)
 
 | | 9B | 27B |
@@ -300,6 +348,38 @@ Learning rate 1e-4, everything else as in run 1, 89 minutes:
 - **Optimistic twice over:** the data was guided by errors on these 60 questions, and this is the best of six versions scored on them.
 - **Served against trained:** the same program on 61 of 69 held-out questions (the check asks for 80%); 64 and 61 of 69 right.
 - **Files:** `eval/runs/finetune/round2_a/` and `round2_b/` (gitignored): every epoch's GGUF, epoch 3's original adapter, `run.json`, the log, and `round2_b/round2_versions.txt`. Hashes checked before the machine was destroyed.
+
+### The final run (2026-12-28, once; the result to report)
+
+The approved model (run 2, epoch 3) at commit `e80cb8d`, on a new RTX 5090. The setup check passed first (64 of 69 made-up questions, as on 2026-12-27).
+
+| Parser | Prompt | Gold (83) | 95% range | train_dev decided (87) | New answers to grade |
+|---|---|---|---|---|---|
+| 9B, untuned | `mini` | 11 (13.3%) | 7.6-22.2% | 56 | 43 |
+| 9B, untuned | `full` | 53 (63.9%) | 53.1-73.4% | 69 | 16 |
+| 27B, untuned | `full` | 61 (73.5%) | 63.1-81.8% | 69 | 12 |
+| **9B, fine-tuned** | `mini` | **66 (79.5%)** | 69.6-86.8% | **73** | 18 |
+
+- **Two targets are met:** 57 or more of 83, and 69 or more of 87. No second version is needed (plan, part 6). The third, train_dev accuracy no lower than the 27B's, is missed by 2.9 points (below).
+- **Paired differences on the gold:** +66.3 points [+56.6, +75.9] over the untuned 9B with the same prompt; +15.7 [+3.6, +27.7] over the untuned 9B with `full`; +6.0 [-4.8, +18.1] over the 27B, so level with it, not shown to be better.
+- **Claude's stored parses** score 91.5% on the gold's 47 public_dev questions, where the fine-tuned 9B scores 78.7%.
+- **Decided isn't correct:** see the graded answers below.
+- **Runs:** `parse_final_qwen3.5-9b-q4_k_m_mini_65a1c3db0df3.jsonl` and `dev-parse_final_qwen3.5-9b-q4_k_m_mini_eca1936b86fe.jsonl` in `eval/runs/finetune/` (gitignored, read-only).
+
+### Effect on answers: train_dev after the owner's grading (2026-12-28)
+
+The rules on System A's stored scenes, worded by code, no fallback; only the parser differs. The owner graded the 36 new answers without parser names (`eval/finetune/grade_answers.py`); answers System A also gave keep their grade.
+
+| Parser | Prompt | Decided | Right when decided | Overall accuracy |
+|---|---|---|---|---|
+| 9B, untuned | `full` | 69/87 | 56 (81.2%) | 64.4% |
+| **9B, fine-tuned** | `mini` | 73/87 | 58 (79.5%) | **66.7%** |
+| 27B, untuned | `full` | 69/87 | 60.5 (87.7%) | 69.5% |
+
+- **Fine-tuned minus the untuned 9B with `full`:** +2.3 points [-6.3, +10.3]; **minus the 27B:** -2.9 [-10.3, +4.6]. Neither gap is shown to be more than chance.
+- **The target "no lower than the 27B's" is missed** on the point estimate. The fine-tuned parser decides 4 more questions than either, but not more correctly.
+- **Six grades were questioned before scoring** (rows 5, 11, 15, 17, 26, 30 seemed not to match the rubric); the owner kept them. With the rubric's reading of those rows the figures would be 62.6%, 64.4% and 67.8%: the same order.
+- **Not the self-hosted system's accuracy:** the scenes are Claude's.
 
 ## Decision rules (fix them before the first result)
 

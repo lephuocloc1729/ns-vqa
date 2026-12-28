@@ -8,6 +8,10 @@ order so the prompt is byte-identical between runs (prompt caching is a prefix
 match). Few-shot examples come only from the train split and the development half
 of the public test (checked by the parser tests); they are fixed per version,
 never chosen per question.
+
+A version in SPEC_ONLY is its spec.md alone: no catalog and no examples. `v18-mini` is the prompt
+the fine-tuned parser was trained with (docs/plans/finetune-parser.md); an untuned model can't use
+it well, because the sign keys must come from the model itself.
 """
 
 from __future__ import annotations
@@ -18,10 +22,13 @@ from pathlib import Path
 
 from vqa.kb import load_catalog
 
+SPEC_ONLY = frozenset({"v18-mini"})
 PROMPTS_DIR = Path(__file__).resolve().parents[2] / "prompts" / "parser"
 
 
 def examples(version: str = "v6") -> list[dict]:
+    if version in SPEC_ONLY:
+        return []
     path = PROMPTS_DIR / version / "fewshot.jsonl"
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()
             if line.strip()]
@@ -40,6 +47,8 @@ def catalog_table(version: str | None = None) -> str:
 @lru_cache(maxsize=8)
 def system_prompt(version: str = "v6") -> str:
     spec = (PROMPTS_DIR / version / "spec.md").read_text(encoding="utf-8").strip()
+    if version in SPEC_ONLY:
+        return spec + "\n"
     shots = []
     for ex in examples(version):
         shots.append(f"Question: {ex['question']}\nAnswer: "
