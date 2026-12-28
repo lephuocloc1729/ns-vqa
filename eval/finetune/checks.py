@@ -130,7 +130,7 @@ def _pct(x: float | None) -> str:
 
 
 def _label(head: dict) -> str:
-    return " / ".join(str(head[k]) for k in ("model", "prompt", "adapter", "run_id") if head.get(k))
+    return " / ".join(str(head[k]) for k in ("model", "prompt", "adapter", "names_retry", "run_id") if head.get(k))
 
 
 def choose_score(paths: list[Path], gold: list[dict] | None = None) -> dict[str, Any]:
@@ -389,8 +389,10 @@ def final_adapter(base_url: str, final: bool) -> str | None:
 
 
 def choose(model: str, base_url: str, prompt: str = "mini", *, untuned: bool = False, threads: int = 3,
-           limit: int | None = None, out_dir: Path = c.OUT, questions: list[dict] | None = None) -> list[Path]:
-    """parser_dev with each adapter the server holds, one at a time, and without any (`untuned`)."""
+           limit: int | None = None, out_dir: Path = c.OUT, questions: list[dict] | None = None,
+           names_retry: str | None = None) -> list[Path]:
+    """parser_dev with each adapter the server holds, one at a time, and without any (`untuned`).
+    `names_retry`: the second try lists the real sign names (prompts/parser-retry/<version>)."""
     if questions is None:
         from eval.finetune import parser_dev as pd
 
@@ -408,10 +410,11 @@ def choose(model: str, base_url: str, prompt: str = "mini", *, untuned: bool = F
         if have:
             use_adapter(base_url, which)
         print(f"{name}:")
-        rows = c.parse_all(c.make_parser(model, prompt, base_url), qs, threads)
-        out.append(c.write_run(f"choose_{name.removesuffix('.gguf').replace('/', '-')}_{prompt}",
+        rows = c.parse_all(c.make_parser(model, prompt, base_url, names_retry=names_retry), qs, threads)
+        out.append(c.write_run(f"choose_{name.removesuffix('.gguf').replace('/', '-')}_{prompt}"
+                               + (f"_names-{names_retry}" if names_retry else ""),
                                {"kind": "choose", "model": model, "prompt": prompt, "adapter": name, "limit": limit,
-                                "prompt_chars": len(c.prompt_text(prompt))}, rows, out_dir))
+                                **({"names_retry": names_retry} if names_retry else {}), "prompt_chars": len(c.prompt_text(prompt))}, rows, out_dir))
         print("->", out[-1])
     return out
 
@@ -480,6 +483,7 @@ def main(argv: list[str] | None = None) -> None:
         if name == "choose":
             s.add_argument("--prompt", choices=c.PROMPTS, default="mini")
             s.add_argument("--untuned", action="store_true", help="also without any adapter")
+            s.add_argument("--names-retry", metavar="VERSION", help="the second try lists the real sign names (v1)")
         if name == "lora":
             s.add_argument("--heldout", type=Path, default=c.OUT / "trial" / "heldout.jsonl")
             s.add_argument("--hf", type=Path, required=True, help="hf_predictions.jsonl from train_lora.py")
@@ -504,7 +508,8 @@ def main(argv: list[str] | None = None) -> None:
     elif a.cmd == "signs":
         print("->", signs(a.model, a.base_url, limit=a.limit))
     elif a.cmd == "choose":
-        runs = choose(a.model, a.base_url, a.prompt, untuned=a.untuned, threads=a.threads, limit=a.limit)
+        runs = choose(a.model, a.base_url, a.prompt, untuned=a.untuned, threads=a.threads, limit=a.limit,
+                      names_retry=a.names_retry)
         if a.limit is None:
             choose_score(runs)
     elif a.cmd == "lora":

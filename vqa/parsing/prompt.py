@@ -17,6 +17,8 @@ it well, because the sign keys must come from the model itself.
 from __future__ import annotations
 
 import json
+import re
+import unicodedata
 from functools import lru_cache
 from pathlib import Path
 
@@ -24,6 +26,8 @@ from vqa.kb import load_catalog
 
 SPEC_ONLY = frozenset({"v18-mini"})
 PROMPTS_DIR = Path(__file__).resolve().parents[2] / "prompts" / "parser"
+RETRY_DIR = PROMPTS_DIR.parent / "parser-retry"
+UNKNOWN_NAME = re.compile(r"unknown sign meaning '([^']+)'")
 
 
 def examples(version: str = "v6") -> list[dict]:
@@ -42,6 +46,32 @@ def catalog_table(version: str | None = None) -> str:
     for s in listed_signs(load_catalog(), "parser", version):
         lines.append(f"{s.code} | {s.key} | {', '.join(s.tags)} | {s.name_vi}")
     return "\n".join(lines)
+
+
+def _plain(name: str) -> str:
+    t = unicodedata.normalize("NFD", name.lower().replace("đ", "d"))
+    return re.sub(r"[^a-z0-9]+", "_", "".join(c for c in t if not unicodedata.combining(c))).strip("_")
+
+
+@lru_cache(maxsize=8)
+def sign_names(version: str) -> str:
+    """Every sign name a `meaning` may use, one per line, with the Vietnamese name where the key isn't
+    simply that name without accents; then the tags."""
+    from vqa.kb import listed_signs
+
+    signs = listed_signs(load_catalog(), "parser", version)
+    lines = [s.key if _plain(s.name_vi) == s.key else f"{s.key} | {s.name_vi}" for s in signs]
+    return "\n".join([*lines, *sorted({t for s in signs for t in s.tags} - {s.key for s in signs})])
+
+
+def names_retry(errors: list[str], version: str, retry_version: str) -> str | None:
+    """The second try's message when the first used sign names that don't exist: the names themselves
+    (prompts/parser-retry/<retry_version>/names.md). None for any other error."""
+    unknown = list(dict.fromkeys(m for e in errors for m in UNKNOWN_NAME.findall(e)))
+    if not unknown:
+        return None
+    text = (RETRY_DIR / retry_version / "names.md").read_text(encoding="utf-8").strip()
+    return text.replace("{unknown}", ", ".join(unknown)).replace("{names}", sign_names(version))
 
 
 @lru_cache(maxsize=8)

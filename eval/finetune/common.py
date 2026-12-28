@@ -39,11 +39,12 @@ def prompt_text(size: str) -> str:
 
 
 def make_parser(model: str, prompt: str, base_url: str = DEFAULT_BASE_URL, *, timeout: float = 300.0,
-                engine: Any = None) -> ClaudeParser:
+                engine: Any = None, names_retry: str | None = None) -> ClaudeParser:
     """The production parser (schema-constrained reply, validator, one retry) on a local server,
     with the chosen prompt size. `model` is the server's --alias."""
     llm = LocalLLMClient(model=f"local:{model.removeprefix('local:')}", base_url=base_url, timeout=timeout)
-    p = ClaudeParser(llm=llm, effort=None, prompt_version=PARSER_VERSION, context_year=CONTEXT_YEAR, engine=engine)
+    p = ClaudeParser(llm=llm, effort=None, prompt_version=PARSER_VERSION, context_year=CONTEXT_YEAR, engine=engine,
+                     names_retry_version=names_retry)
     p._system = prompt_text(prompt)
     from eval.compare_perception import serialize_prolog   # Prolog is global per process: one call at a time
 

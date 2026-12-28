@@ -396,24 +396,26 @@ The rules on System A's stored scenes, worded by code, no fallback; only the par
 - **Six grades were questioned before scoring** (rows 5, 11, 15, 17, 26, 30 seemed not to match the rubric); the owner kept them. With the rubric's reading of those rows the figures would be 62.6%, 64.4% and 67.8%: the same order.
 - **Not the self-hosted system's accuracy:** the scenes are Claude's.
 
-### The full self-hosted run (2026-12-28; grading not done yet)
+### The full self-hosted run (2026-12-28; graded by the owner)
 
 Both systems at commit `b161ba9` on one RTX 5090, the 87 train_dev questions, no Claude call. The setup check passed first (64 of 69, as before).
 
-| System | Decided by the rules |
-|---|---|
-| B-Qwen with the fine-tuned 9B parser (`system_b_ft`) | 75/87 |
-| B-Qwen, 27B parser (`system_b_qwen`) | 70/87 |
+| System | Decided by the rules | Right | Overall accuracy |
+|---|---|---|---|
+| B-Qwen with the fine-tuned 9B parser (`system_b_ft`) | 75/87 | 53 | 60.9% |
+| B-Qwen, 27B parser (`system_b_qwen`) | 70/87 | 56 | 64.4% |
 
 - **Only the parser differs:** the photo readings are the same on all 87 questions. The tuned system alone decides 7, B-Qwen alone decides 2.
-- **Decided isn't correct:** accuracy waits for ChatGPT's grades and then the owner's.
+- **Difference:** -3.4 points, 95% range -9.2 to +2.3. The tuned system is better on 2, worse on 5, the same on 80. No clear difference, but the plan's target (accuracy no lower than the 27B's) is not met.
+- **Grading:** ChatGPT first, then the owner, who changed 14 of 93 grades (all 0.5s, to 1 or 0). With ChatGPT's grades: 59.2% and 62.1%.
+- **The tuned parser answers when it should hold back:** of the 7 questions only it decided, 2 were right and 5 wrong; on 4 of those 5 the 27B said out of scope. It also chose a wrong valid program on 4 questions the 27B got right (`train_138`, `train_219`, `train_269`, `train_272`). Invalid programs explain none of the 5 it lost.
 - **Memory:** both models fit on one 32 GB card. 23.8 GB with the 27B alone, 30.5 GB with both, 30.8 GB at the peak of the two runs.
 - **Against the final test's programs:** 85 of 87 are the same. `train_418` was parsed differently this time; `train_462`'s program is not recorded, because its photo couldn't be read.
 - **One unreadable photo:** the 27B's reading of `train_462`'s photo runs past the token limit, in both systems (about 4 minutes each) and also in December. It counts as not decided for both.
 - **Time:** the tuned parser takes about 1.6 s a question through the tunnel, from about 540 prompt tokens. B-Qwen ran on stored programs, so the two systems' times per question can't be compared.
 - **Runs:** `system_b_ft_fb762d3a8490.jsonl` and `system_b_qwen_052ae5b7a558.jsonl` in `eval/runs/perception/` (gitignored, read-only).
 
-### The private runs (2026-12-28; grading not done yet)
+### The private runs (2026-12-28; graded by the owner)
 
 `eval/e2e_private_ft.py`, one run per row, 146 questions, B-Qwen's stored photo readings, the 27B as writer, no Claude call. Only the parser differs.
 
@@ -425,9 +427,47 @@ Both systems at commit `b161ba9` on one RTX 5090, the 87 train_dev questions, no
 
 - **On Yes/No, the fine-tuned parser is behind the untuned one:** better on 4 questions, worse on 12 (exact sign test, p = 0.077). Against the 27B it is better on 7 and worse on 11 (p = 0.48).
 - **Where the 12 were lost:** 5 had no valid program, 3 had a program the rules left undecided, and 4 were decided wrongly.
-- **Overall accuracy waits for the 76 Natural QA questions.** 39 answers of each new run are word for word answers the owner graded in December and keep that grade.
-- **Grading** (`eval/finetune/grade_private.py`): one page of 44 rows, 27 new answers from both runs and 17 of B-Qwen's mixed in as a check. ChatGPT first, then the owner. The assistant never sees the grades; only the final totals are printed.
+- **Grading** (`eval/finetune/grade_private.py`): one page of 44 rows, 27 new answers from both runs and 17 of B-Qwen's mixed in as a check. ChatGPT first, then the owner, who changed 11 of its grades. 39 answers of each new run kept their December grade. All 17 check rows got December's grade again.
+
+Final result, the owner's grades, an undecided question counted as wrong (`private_ft_report_private-ft-c810db73f0e9.json`):
+
+| Parser | Overall (146) | Yes/No (70) | Natural QA (76) |
+|---|---|---|---|
+| Untuned 9B, full prompt | 71.0 (48.6%) | 35 | 36.0 |
+| Fine-tuned 9B, short prompt | 67.5 (46.2%) | 27 | 40.5 |
+| 27B, full prompt (B-Qwen, run 1) | 72.0 (49.3%) | 31 | 41.0 |
+
+| Difference | Points | 95% range | Better / worse / same |
+|---|---|---|---|
+| Fine-tuned minus untuned | -2.4 | -9.9 to +4.8 | 14 / 17 / 115 |
+| Fine-tuned minus 27B | -3.1 | -10.3 to +4.1 | 12 / 17 / 117 |
+| Untuned minus 27B | -0.7 | -7.5 to +5.8 | 12 / 14 / 120 |
+
+- **No difference is clear:** every range includes zero. Fine-tuning didn't improve final accuracy on the private test, although it improved parsing on the gold set (66/83 against 53/83).
 - Both results are reported whatever they are. Nothing is tuned or run again because of them.
+
+### Why the fine-tuned parser gives invalid programs (2026-12-28)
+
+From the saved outputs of the final model on `parser_dev` (60) and train_dev (87). The private runs were not read for this. 5 of 147 programs were invalid:
+
+- **4 of 5 use a sign name that isn't in the catalog** (`train_116`, `train_152`, `train_292`, `train_380`); one leaves out a required number (`train_231`).
+- **The `mini` prompt has no list of names.** The model must remember 233 of them, and training shows each one a median of 5 times in 7,296 examples (6 never).
+- **The retry rescued none of the 5.** Its message tells the model to use the name "exactly as written in the sign catalog table", which `mini` doesn't contain; 4 of the 5 second replies repeat the first one.
+- **Matching to the nearest name isn't safe:** it finds a plausible name for some, but no right one for others.
+- **Not the cause:** too few yes/no questions in training (about half the examples are). On `parser_dev` the fine-tuned parser gets 14 of 19 Yes/No programs right, the untuned one with the full prompt 9 of 19. train_dev has no Yes/No questions, so it can't show a Yes/No problem.
+- **Limit:** invalid programs are 4 of the 16 `parser_dev` errors; the other 12 are valid programs with a wrong or extra detail, or a wrong out-of-scope reply.
+
+### The better retry (built 2026-12-28, not tried on the model yet)
+
+`ClaudeParser(names_retry_version="v1")`: when the first try uses a sign name that doesn't exist, the second try gets all the real names (`prompts/parser-retry/v1/names.md`, about 8,900 characters). The first try, other errors and every profile are unchanged; no profile uses it. On the saved failures it applies to 4 of the 5 (not `train_231`).
+
+Trial, with the final adapter alone on the server (8,192 tokens or more per slot):
+
+```bash
+.venv/bin/python -m eval.finetune.checks choose --model qwen3.5-9b-q4_k_m --base-url http://127.0.0.1:18081/v1 --names-retry v1
+```
+
+**Decision rule, fixed before the trial:** compare with the final model's `parser_dev` run (44 of 60 right). Use it only if at least 2 of the 4 invalid programs become right and none becomes a valid but wrong program. A wrong program can turn an honest "undecided" into a wrong answer. With 4 cases this is a small test, so the thesis would give it as a count, not a percentage. A system that uses it is a new version: the private result stays as reported and isn't run again.
 
 ## Decision rules (fix them before the first result)
 
