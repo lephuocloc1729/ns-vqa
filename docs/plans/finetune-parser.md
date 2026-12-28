@@ -141,6 +141,7 @@ The committee's requirement is a fine-tuned model in the pipeline, properly eval
 - **Checked first, counts only:** today's rules give B-Qwen's December verdict on all 130 questions the rules ran, and no private question or near copy is in the training data (7,104 questions).
 - **Grading:** Yes/No by mapping; Natural QA by ChatGPT, then the owner. An answer the owner already graded word for word in the ablation keeps that grade.
 - **The public test is not run** (owner's choice).
+- **The "before" row** (owner, 2026-12-28: "untuned 9B full prompt on private test only"). The untuned 9B with the full prompt, its best setting, runs once the same way, frozen in `eval/frozen_private_untuned9b.json`. It was added after the fine-tuned run's decided and Yes/No counts were seen and before any Natural QA grade. It is reported whatever it is, even if it beats the fine-tuned parser. Its answers are graded on the same mixed page.
 
 **Thesis:** Chapter 1 lists fine-tuning as out of scope and must change; add the method to Chapter 3, results to Chapter 4 and the limits to Chapter 6.
 

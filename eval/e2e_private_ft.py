@@ -17,6 +17,10 @@ ignoring the replay folder. It runs once; the sentinel is written before the fir
     .venv/bin/python eval/e2e_private_ft.py preflight               # counts only, no model call
     .venv/bin/python eval/e2e_private_ft.py freeze                  # once, on the GPU session
     .venv/bin/python eval/e2e_private_ft.py run --confirm-frozen
+
+**The "before" row (owner, 2026-12-28: "untuned 9B full prompt on private test only").** The same system with the
+untuned 9B and the full prompt, once, with `--row untuned` after `freeze` and `run`: its own freeze record, sentinel,
+run id and aggregate, the same scenes, and a parser server without the adapter.
 """
 
 from __future__ import annotations
@@ -30,6 +34,7 @@ import tempfile
 import urllib.request
 import uuid
 from collections import Counter
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
@@ -43,15 +48,32 @@ from eval import e2e_private_ablation as ab  # noqa: E402
 from eval import freeze  # noqa: E402
 from eval.compare_perception import NoClaude  # noqa: E402
 
-PROFILE = "system_b_ft"
 SOURCE = ab.B2_RUN                                      # its scenes, as row qwen's run 1 read them
-FROZEN = ROOT / "eval" / "frozen_private_ft.json"
-SENTINEL = ROOT / "eval" / "private_ft_ran.json"
 QWEN_SENTINEL = ROOT / "eval" / "private_ablation_qwen_ran.json"
 FINAL_MODEL = ROOT / "eval" / "finetune" / "final_model.json"
 TRAIN = ROOT / "eval" / "runs" / "finetune" / "data" / "train.jsonl"
-RUN_PREFIX = "private-ft-"
-AGGREGATE_PREFIX = "private_ft_aggregate_"
+
+
+@dataclass(frozen=True)
+class Row:
+    profile: str
+    what: str
+    frozen: Path
+    sentinel: Path
+    run_prefix: str
+    aggregate_prefix: str
+    adapter: bool                                       # the parser's server has the approved adapter, or none
+
+
+ROWS = {
+    "ft": Row("system_b_ft", "the self-hosted system with the fine-tuned parser on the private test, one run (owner, 2026-12-28)",
+              ROOT / "eval" / "frozen_private_ft.json", ROOT / "eval" / "private_ft_ran.json", "private-ft-",
+              "private_ft_aggregate_", True),
+    "untuned": Row("system_b_9b", "the self-hosted system with the untuned 9B parser and the full prompt on the private "
+                                  "test, one run (owner, 2026-12-28)",
+                   ROOT / "eval" / "frozen_private_untuned9b.json", ROOT / "eval" / "private_untuned9b_ran.json",
+                   "private-untuned9b-", "private_untuned9b_aggregate_", False)}
+SENTINEL = ROWS["ft"].sentinel
 
 
 def qwen_run(sentinel: Path = QWEN_SENTINEL) -> str:
@@ -118,47 +140,56 @@ def preflight() -> dict[str, Any]:
 
 # ---------------------------------------------------------------- the freeze record
 
-def live_record(replay_root: Path = ab.REPLAY, sentinel: Path = QWEN_SENTINEL) -> dict[str, Any]:
-    rec = {"what": "the self-hosted system with the fine-tuned parser on the private test, one run (owner, 2026-12-28)",
-           "profile": "private_ft",
-           "system": freeze.live(profile=PROFILE),
-           "final_model": json.loads(FINAL_MODEL.read_text(encoding="utf-8")),
+def live_record(replay_root: Path = ab.REPLAY, sentinel: Path = QWEN_SENTINEL, row: str = "ft") -> dict[str, Any]:
+    final = json.loads(FINAL_MODEL.read_text(encoding="utf-8"))
+    rec = {"what": ROWS[row].what,
+           "profile": f"private_{row}",
+           "system": freeze.live(profile=ROWS[row].profile),
+           **({"final_model": final} if ROWS[row].adapter else
+              {"parser_file": {k: final[k] for k in ("model", "model_sha256")}, "adapter": None}),
            "scenes_from": {"run": SOURCE, "records_sha256": ab.source_sha(SOURCE, replay_root)},
            "compared_with": {"row": "ablation row qwen, run 1", "run": qwen_run(sentinel)}}
     return json.loads(json.dumps(rec, default=str))
 
 
-def write_frozen(path: Path = FROZEN, replay_root: Path = ab.REPLAY, sentinel: Path = QWEN_SENTINEL) -> Path:
+def write_frozen(path: Path | None = None, replay_root: Path = ab.REPLAY, sentinel: Path = QWEN_SENTINEL,
+                 row: str = "ft") -> Path:
+    path = path or ROWS[row].frozen
     if Path(path).exists():
         raise SystemExit(f"{Path(path).name} exists; the freeze is written once")
-    Path(path).write_text(json.dumps(live_record(replay_root, sentinel), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    Path(path).write_text(json.dumps(live_record(replay_root, sentinel, row), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"freeze record -> {path}")
     return Path(path)
 
 
 # ---------------------------------------------------------------- the run
 
-def guards(*, frozen: Path = FROZEN, sentinel: Path = SENTINEL, qwen_sentinel: Path = QWEN_SENTINEL,
+def guards(*, row: str = "ft", frozen: Path | None = None, sentinel: Path | None = None, qwen_sentinel: Path = QWEN_SENTINEL,
            replay_root: Path = ab.REPLAY, out_dir: Path = ep.OUT, git=freeze.git_state, ignored=ep.git_ignores) -> dict:
+    frozen, sentinel = frozen or ROWS[row].frozen, sentinel or ROWS[row].sentinel
     g = git()
     if not g["clean"]:
         raise SystemExit("the git working tree is not clean: commit or remove these first:\n  " + "\n  ".join(g["dirty"]))
     if not Path(frozen).exists():
         raise SystemExit(f"{Path(frozen).name} is missing: write it first (freeze)")
-    if d := freeze.diff(freeze.load(frozen), live_record(replay_root, qwen_sentinel)):
+    if d := freeze.diff(freeze.load(frozen), live_record(replay_root, qwen_sentinel, row)):
         raise SystemExit("the live configuration differs from the freeze record:\n  " + "\n  ".join(d))
-    if Path(sentinel).exists() or list(Path(out_dir).glob(f"{AGGREGATE_PREFIX}*.json")):
-        raise SystemExit("the fine-tuned system has already run on the private test; it runs once")
+    if Path(sentinel).exists() or list(Path(out_dir).glob(f"{ROWS[row].aggregate_prefix}*.json")):
+        raise SystemExit(f"row {row} has already run on the private test; it runs once")
     if not ignored(Path(replay_root) / "probe"):
         raise SystemExit(f"git does not ignore {replay_root}: the replay records must stay local")
     return g
 
 
-def adapter_on(base_url: str) -> None:
-    """The parser's server must have the approved adapter loaded, alone and at full strength."""
+def adapter_on(base_url: str, wanted: bool = True) -> None:
+    """The parser's server must have the approved adapter loaded, alone and at full strength, or (`wanted=False`) none."""
     url = f"{base_url.rstrip('/').removesuffix('/v1')}/lora-adapters"
     with urllib.request.urlopen(url, timeout=30) as r:
         got = json.loads(r.read())
+    if not wanted:
+        if got:
+            raise SystemExit(f"the untuned parser's server must serve no adapter, not {got}")
+        return
     want = json.loads(FINAL_MODEL.read_text(encoding="utf-8"))["adapter"]
     if len(got) != 1 or got[0].get("scale") != 1.0 or not str(got[0].get("path", "")).endswith(want):
         raise SystemExit(f"the parser's server must serve {want} alone at scale 1, not {got}")
@@ -180,26 +211,29 @@ def check_servers(pipe, adapter: Callable[[str], None] = adapter_on) -> dict[str
     return served
 
 
-def run(*, confirm_frozen: bool = False, questions: list[dict] | None = None, image_path=None,
-        out_dir: Path = ep.OUT, frozen: Path = FROZEN, sentinel: Path = SENTINEL, qwen_sentinel: Path = QWEN_SENTINEL,
-        replay_root: Path = ab.REPLAY, git=freeze.git_state, ignored=ep.git_ignores,
-        expected: dict | None = ep.EXPECTED, adapter: Callable[[str], None] = adapter_on) -> Path:
+def run(*, row: str = "ft", confirm_frozen: bool = False, questions: list[dict] | None = None, image_path=None,
+        out_dir: Path = ep.OUT, frozen: Path | None = None, sentinel: Path | None = None,
+        qwen_sentinel: Path = QWEN_SENTINEL, replay_root: Path = ab.REPLAY, git=freeze.git_state, ignored=ep.git_ignores,
+        expected: dict | None = ep.EXPECTED, adapter: Callable[[str], None] | None = None) -> Path:
     from vqa.pipeline import Pipeline
 
     if not confirm_frozen:
         raise SystemExit("the private run uses its frozen configuration: pass --confirm-frozen")
-    g = guards(frozen=frozen, sentinel=sentinel, qwen_sentinel=qwen_sentinel, replay_root=replay_root, out_dir=out_dir,
+    spec = ROWS[row]
+    frozen, sentinel = frozen or spec.frozen, sentinel or spec.sentinel
+    adapter = adapter or (lambda url: adapter_on(url, spec.adapter))
+    g = guards(row=row, frozen=frozen, sentinel=sentinel, qwen_sentinel=qwen_sentinel, replay_root=replay_root, out_dir=out_dir,
                git=git, ignored=ignored)
     image_path = image_path or ep.image_file
     qs = questions if questions is not None else ep.load_questions()
     counts = ep.preflight(qs, image_path, expected=expected)
     images = {i: image_path(i) for i in sorted({q["image_id"] for q in qs})}
 
-    run_id = f"{RUN_PREFIX}{uuid.uuid4().hex[:12]}"
+    run_id = f"{spec.run_prefix}{uuid.uuid4().hex[:12]}"
     replay = Path(replay_root) / run_id
     replay.mkdir(parents=True)
     ab.copy_scenes(SOURCE, replay / "scenes", replay_root)
-    pipe = Pipeline(freeze.pipeline_config(PROFILE, cache_dir=replay / "scenes", cache_only=False, answer_fallback=False),
+    pipe = Pipeline(freeze.pipeline_config(spec.profile, cache_dir=replay / "scenes", cache_only=False, answer_fallback=False),
                     sdk=NoClaude())
     served = check_servers(pipe, adapter)                      # stops here, before the sentinel, on any gap
     failed = ab.stored_failed_reads(replay_root, SOURCE)
@@ -209,7 +243,7 @@ def run(*, confirm_frozen: bool = False, questions: list[dict] | None = None, im
     ab.use_scenes(pipe, scenes)
 
     now = lambda: dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")  # noqa: E731
-    mark = {"what": "the fine-tuned parser's one private run (owner, 2026-12-28); its existence blocks a second run",
+    mark = {"what": f"{spec.what}; its existence blocks a second run",
             "run_id": run_id, "started": now(), "git_commit": g["commit"], "status": "started",
             "frozen_record_sha256": hashlib.sha256(Path(frozen).read_bytes()).hexdigest(),
             "replay_dir": f"{Path(replay_root).name}/{run_id}"}
@@ -241,12 +275,12 @@ def run(*, confirm_frozen: bool = False, questions: list[dict] | None = None, im
             gf.flush()
             records.append({k: rec.get(k) for k in (*ep._KEEP, "parse_status")})
             print(f"[{n}/{len(qs)}]", flush=True)               # a counter only
-    report = {"what": "system_b_ft on the private test, one run, aggregate only", "run_id": run_id, **counts,
+    report = {"what": f"{spec.profile} on the private test, one run, aggregate only", "run_id": run_id, **counts,
               "started": mark["started"], "finished": now(), "git_commit": g["commit"], "served": served,
               "stored_failed_reads": len(failed), "parse_status": dict(Counter(r["parse_status"] for r in records)),
               "frozen_record_sha256": mark["frozen_record_sha256"],
               "grading": "Yes/No by mapping; Natural QA by the owner's hand", **ep.aggregate(records)}
-    out = Path(out_dir) / f"{AGGREGATE_PREFIX}{run_id}.json"
+    out = Path(out_dir) / f"{spec.aggregate_prefix}{run_id}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(report, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
     mark.update(status="finished", finished=report["finished"], report=out.name)
@@ -259,15 +293,17 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("preflight")
-    sub.add_parser("freeze")
-    sub.add_parser("run").add_argument("--confirm-frozen", action="store_true")
+    fz, rn = sub.add_parser("freeze"), sub.add_parser("run")
+    rn.add_argument("--confirm-frozen", action="store_true")
+    for x in (fz, rn):
+        x.add_argument("--row", choices=list(ROWS), default="ft")
     a = ap.parse_args()
     if a.cmd == "preflight":
         preflight()
     elif a.cmd == "freeze":
-        write_frozen()
+        write_frozen(row=a.row)
     else:
-        run(confirm_frozen=a.confirm_frozen)
+        run(row=a.row, confirm_frozen=a.confirm_frozen)
 
 
 if __name__ == "__main__":

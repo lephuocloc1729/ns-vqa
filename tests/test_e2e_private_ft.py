@@ -15,7 +15,7 @@ from tests.test_e2e_eval import fake_set  # noqa: F401
 from tests.test_e2e_private_ablation import env  # noqa: F401
 from tests.test_e2e_private_system_b import CLEAN, PROGS, SECRET_QS, TWO
 from tests.test_finetuned_profile import FT_ID, MINI
-from tests.test_system_b import SCENE, WRITER, KeyedServer
+from tests.test_system_b import PARSER, SCENE, WRITER, KeyedServer
 
 
 @pytest.fixture
@@ -65,6 +65,27 @@ def test_it_runs_once_parses_live_reads_no_photo_and_writes_no_secret(e, capsys)
         _run(e)
 
 
+def test_the_untuned_row_differs_only_in_the_parser_and_has_its_own_files(e, monkeypatch):
+    ft_row, un = ft.ROWS["ft"], ft.ROWS["untuned"]
+    a, b, q = (fz.PROFILES[x] for x in ("system_b_ft", "system_b_9b", "system_b_qwen"))
+    assert {k for k in b if b[k] != q[k]} == {"parser_model"} and b["parser_version"] == "v18"
+    assert {k for k in a if a[k] != b[k]} == {"parser_model", "parser_version"}
+    assert not {ft_row.frozen, ft_row.sentinel, ft_row.run_prefix, ft_row.aggregate_prefix} & \
+        {un.frozen, un.sentinel, un.run_prefix, un.aggregate_prefix}
+    nine = KeyedServer({PARSER: lambda req: next(p for s, p in PROGS.items() if s in req["messages"][1]["content"])},
+                       served="qwen3.5-9b-q4_k_m")
+    monkeypatch.setenv("VQA_LOCAL_PARSER_BASE_URL", nine.url)
+    frozen = ft.write_frozen(e.root / "frozen_un.json", e.replay, e.qwen, row="untuned")
+    rec = json.loads(frozen.read_text())
+    assert rec["adapter"] is None and "final_model" not in rec
+    try:
+        out = _run(e, row="untuned", frozen=frozen, sentinel=e.root / "un_ran.json")
+    finally:
+        nine.close()
+    assert nine.requests == [PARSER] * len(SECRET_QS) and out.name.startswith("private_untuned9b_aggregate_")
+    assert not (e.root / "ft_ran.json").exists()
+
+
 @pytest.mark.parametrize("kw, why", [({"confirm_frozen": False}, "confirm-frozen"),
                                      ({"git": lambda: {"clean": False, "dirty": ["x"], "commit": "c"}}, "not clean"),
                                      ({"ignored": lambda p: False}, "does not ignore")])
@@ -108,6 +129,17 @@ def test_the_adapter_check(monkeypatch):
         else:
             with pytest.raises(SystemExit, match="must serve"):
                 ft.adapter_on("http://x/v1")
+
+
+def test_the_untuned_server_must_have_no_adapter(monkeypatch):
+    import io
+    for got, ok in (([], True), ([{"path": "x.gguf", "scale": 0.0}], False)):
+        monkeypatch.setattr(ft.urllib.request, "urlopen", lambda *a, g=got, **k: io.BytesIO(json.dumps(g).encode()))
+        if ok:
+            ft.adapter_on("http://x/v1", False)
+        else:
+            with pytest.raises(SystemExit, match="no adapter"):
+                ft.adapter_on("http://x/v1", False)
 
 
 def test_the_training_overlap_counts_exact_and_near_questions(tmp_path, monkeypatch):
