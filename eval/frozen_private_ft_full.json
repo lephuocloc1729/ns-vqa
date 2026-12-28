@@ -1,0 +1,177 @@
+{
+  "what": "the self-hosted system with the fine-tuned parser and the full prompt on the private test, one run (owner, 2026-12-28; decided after the other two runs' scores were known)",
+  "profile": "private_ft_full",
+  "system": {
+    "what": "B-Qwen with the fine-tuned Qwen3.5-9B as its question parser and the full prompt",
+    "profile": "system_b_ft_full",
+    "pipeline_config": {
+      "perception_model": "claude-haiku-5-5",
+      "scene_version": "v5",
+      "scene_fallback": false,
+      "parser_model": "local:qwen3.5-9b-parser-ft",
+      "parser_effort": null,
+      "parser_version": "v18",
+      "context_year": 2025,
+      "writer_version": "v3",
+      "answer_fallback_version": "v2",
+      "guide_reading": true,
+      "reading_policy": "higher_confidence",
+      "scene_rerun": false,
+      "scope_check": true,
+      "no_signs_direct": true,
+      "perception_backend": "yolo",
+      "vision_model": "local",
+      "writer_model": "local",
+      "answer_fallback_model": "local",
+      "vlm_when_empty": false,
+      "vlm_when_undecided": false,
+      "vlm_first": true,
+      "read_plates": false,
+      "yolo_backup": false,
+      "scope_always": false,
+      "scope_version": "v1",
+      "sign_meaning_template": false,
+      "unread_plates": false,
+      "ask_missing_fact": false,
+      "complete_time_windows": false,
+      "missing_slot_guard": false,
+      "suspected_copies": false
+    },
+    "run_specific_fields": [
+      "cache_dir",
+      "cache_only",
+      "max_spend"
+    ],
+    "scene_fallback": {
+      "policy": "crop_always",
+      "chosen_policy": "crop_always",
+      "drop_own_alt_on_agree": true,
+      "tiles": true,
+      "crops": true,
+      "describe": {
+        "tile": "scene/v5-tile@d5269387761f",
+        "crop": "scene/v5-crop@cee1140f62d7",
+        "policy": "crop_always",
+        "drop_own_alt_on_agree": true
+      }
+    },
+    "prompts": {
+      "scene": {
+        "id": "scene/v5@7a3291ea5dff",
+        "sha256": "7a3291ea5dff2e1c3704fdbe035f33741b3f58f76037874cd18f79ecea21792a",
+        "model": "claude-haiku-5-5",
+        "effort": "medium",
+        "max_tokens": 8000
+      },
+      "scene_tile": {
+        "id": "scene/v5-tile@d5269387761f",
+        "sha256": "d5269387761fa32478358622966022d4ac75fe27c9b9e3be813bed68a009d598",
+        "model": "claude-haiku-5-5",
+        "effort": "medium",
+        "max_tokens": 8000
+      },
+      "scene_crop": {
+        "id": "scene/v5-crop@cee1140f62d7",
+        "sha256": "cee1140f62d7533306c43fd906ed4955b1d3bae790ce06a52fd72d0ed4a91dec",
+        "model": "claude-haiku-5-5",
+        "effort": "medium",
+        "max_tokens": 3000
+      },
+      "parser": {
+        "id": "parser/v18@b370b923cccb",
+        "sha256": "b370b923cccb21e55b4c0842fdb73d1cced4d5871124eb445ce88aa30d0d0c5d",
+        "model": "local:qwen3.5-9b-parser-ft",
+        "effort": null
+      },
+      "answer": {
+        "id": "answer/v3@7d0f2b8ddf1f",
+        "sha256": "7d0f2b8ddf1fad80f06b7e56346ebeced17e60616409089c2557b6030a1a810b",
+        "model": "claude-haiku-5-5",
+        "effort": "low",
+        "max_tokens": 1200
+      },
+      "answer_fallback": {
+        "id": "answer_fallback/v2@8678a19681a9",
+        "sha256": "8678a19681a93267548117372239d113225880ff45f937dc694fce358a9828f5",
+        "model": "claude-sonnet-5-5",
+        "effort": "medium",
+        "max_tokens": 1500,
+        "output_schema": "schema.json"
+      },
+      "judge": {
+        "id": "judge/v1@7c500c35df27",
+        "sha256": "7c500c35df277ba23e7f0cf39ab66e6bca81c84f13a4ea6316f52d2ff9426c57",
+        "model": "claude-opus-5-5",
+        "effort": "medium",
+        "max_tokens": 1500
+      },
+      "guide": {
+        "id": "scene/v5-guide@b217c43f3b57",
+        "sha256": "b217c43f3b57e8b7333c91b147a8b60c0302f8c8681432f1981fcf57c24eb31c",
+        "model": "claude-haiku-5-5",
+        "effort": "medium",
+        "max_tokens": 6000,
+        "on": true
+      }
+    },
+    "excluded_switches": [
+      "answer_fallback"
+    ],
+    "engine_code": {
+      "files": 76,
+      "sha256": "28dcf880059c2c283d9c8f2bb5b7f624b8892da537d8c9158a2b6a4b7500376d",
+      "covers": [
+        "vqa/**/*.py",
+        "kb/**/*.pl",
+        "kb/**/*.yaml"
+      ]
+    },
+    "v6_fields_off": [
+      "signals"
+    ],
+    "engine_switches": {
+      "asked_only": true,
+      "confusable_pairs": false,
+      "one_sign_g1": true,
+      "several_signs": true,
+      "sign_chart_signs": 20,
+      "sign_charts": true,
+      "stated_exceptions": false
+    },
+    "system_b": {
+      "yolo": {
+        "manifest": "models/yolo26m_vtsdb100.yaml",
+        "sha256": "3750a9ecec127485d4c4c520fe98ee12317cd1da14707a3d3419fc76390f6e94",
+        "classes": 92
+      },
+      "reader_prompt": "yolo-reader/v1@b2b8515fde05",
+      "scope_prompt": "scope/v1@de7b62393e51",
+      "local_models": {
+        "parser": "local:qwen3.5-9b-parser-ft",
+        "writer": "local:qwen3.5-27b-q4_k_m",
+        "vision": "local:qwen3.5-27b-q4_k_m",
+        "answer_fallback": "local:qwen3.5-27b-q4_k_m"
+      }
+    }
+  },
+  "final_model": {
+    "adapter": "round2_b/epoch3.gguf",
+    "adapter_sha256": "9d0a637ceecb209863852b28585d9fd4c1f4ab9e48e18eda649eaaabca65dc97",
+    "model": "qwen3.5-9b-q4_k_m",
+    "model_sha256": "d784ce9eda1a5a7b51e8f705a9e6310844bf4f173654d115823c775fdea56d43",
+    "prompt": "mini",
+    "train_sha256": "1ea0ad8dca0ba6e879426109079fd3a20c9fa85b7452d70e2e57a509ae501de9",
+    "learning_rate": 0.0001,
+    "epoch": 3,
+    "parser_dev_right": "44/60",
+    "approved": "owner, 2026-12-28, before the gold or train_dev was run"
+  },
+  "scenes_from": {
+    "run": "system-b2-f5d2fdda3b4c",
+    "records_sha256": "4510f3ee0f311b0a37d2c0a6877b53bbec119eef8018f17d7d063ba98170c0ad"
+  },
+  "compared_with": {
+    "row": "ablation row qwen, run 1",
+    "run": "ablation-qwen-7370e00c7c46"
+  }
+}
