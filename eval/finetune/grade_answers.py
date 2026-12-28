@@ -7,11 +7,23 @@ Only answers System A didn't give are graded: the others keep their grade. Every
 merged and shuffled; the same answer to the same question is one row, and the page names no parser.
 Answers are worded by the code, the same way for every parser (no writer model). Everything stays in eval/runs/
 (gitignored): the page holds dataset questions, and links to the photos where they are.
+
+The full self-hosted run (`system_b_ft` against `system_b_qwen`, eval/compare_perception.py) is graded with
+`--runs`, in its own folder (grading_full/). ChatGPT grades first, then the owner regrades every row, seeing
+ChatGPT's grade; the owner's grades are the result (owner, 2026-12-28):
+
+    .venv/bin/python -m eval.finetune.grade_answers sheet --runs FT_RUN QWEN_RUN        # chatgpt_1.md, chatgpt_2.md, ...
+    .venv/bin/python -m eval.finetune.grade_answers regrade chatgpt.txt --runs FT_RUN QWEN_RUN     # sheet.html
+    .venv/bin/python -m eval.finetune.grade_answers score grades.txt --runs FT_RUN QWEN_RUN
+
+There the 27B worded the answers. Every decided answer of both systems is graded in this round, so both have the
+same graders; the stored grades of earlier B-Qwen runs aren't used.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import html
 import json
 import os
@@ -31,6 +43,7 @@ from eval.finetune import checks as k  # noqa: E402
 from eval.finetune import common as c  # noqa: E402
 
 OUT = c.OUT / "grading"
+OUT_FULL = c.OUT / "grading_full"
 SEED = 20261228
 RUNS = {"fine-tuned 9B, mini": "dev-parse_final_*.jsonl", "untuned 9B, full": "dev-parse_qwen3.5-9b-q4_k_m_full_*.jsonl"}
 
@@ -95,6 +108,133 @@ def collect(sets: dict[str, dict[str, dict]], ref: list[dict], questions: dict[s
     return out
 
 
+FULL = {"system_b_ft": "B-Qwen with the fine-tuned 9B parser", "system_b_qwen": "B-Qwen (27B parser)"}
+
+
+def full_runs(paths: list[Path]) -> tuple[dict[str, dict[str, dict]], dict[str, str]]:
+    """The two runs' records by question, and each file's sha256. They must be one run of each system, on the
+    same questions, code and models, so that only the parser differs."""
+    from eval.compare_perception import _jsonl
+
+    heads, runs, shas = {}, {}, {}
+    for path in paths:
+        head, *recs = _jsonl(path)
+        heads[head["system"]], runs[head["system"]] = head, {r["id"]: r for r in recs}
+        shas[head["system"]] = hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    if len(paths) != 2 or set(heads) != set(FULL):
+        raise SystemExit(f"--runs takes one run of each of {list(FULL)}, not {sorted(heads)}")
+    a, b = (heads[x] for x in FULL)
+    if differ := [x for x in ("git", "vision_model", "writer_model") if a.get(x) != b.get(x)]:
+        raise SystemExit(f"the two runs differ in {differ}: run both in the same session, on the same commit")
+    ft, qwen = (runs[x] for x in FULL)
+    if set(ft) != set(qwen):
+        raise SystemExit("the two runs don't hold the same questions")
+    if bad := [f"{x}: {i}" for x in FULL for i, r in runs[x].items() if "error" in r]:
+        print(f"WARNING: {len(bad)} questions stopped with an error and count as not decided: {bad}")
+    return {x: runs[x] for x in FULL}, {x: shas[x] for x in FULL}
+
+
+def collect_full(runs: dict[str, dict[str, dict]], questions: dict[str, dict]) -> list[dict]:
+    """The rows to grade: every decided answer, one row per question and answer text, shuffled."""
+    rows: dict[tuple[str, str], dict] = {}
+    for name, recs in runs.items():
+        for i, r in recs.items():
+            if r["decided"]:
+                q, text = questions[i], r["text"].strip()
+                rows.setdefault((i, text), {"id": i, "image_id": q["image_id"], "question": q["question"],
+                                            "reference": q["answer"], "answer": text, "parsers": []})["parsers"].append(name)
+    out = [rows[x] for x in sorted(rows)]
+    random.Random(SEED).shuffle(out)
+    return out
+
+
+RUBRIC = {"1": "every key fact of the correct answer is there, and nothing contradicts it. Extra correct detail and "
+               "different wording are fine.",
+          "0.5": "some key facts are there and others are missing, or the right answer comes with a wrong extra claim.",
+          "0": "the main fact is missing or wrong."}
+PART = 50                                            # rows per message to ChatGPT
+
+
+def chatgpt_parts(rows: list[dict]) -> list[str]:
+    """The messages for ChatGPT: the owner's rubric and the rows, numbered as on the owner's page. No system is
+    named, and nothing says that two systems are compared."""
+    parts = []
+    for at in range(0, len(rows), PART):
+        chunk = list(enumerate(rows, 1))[at:at + PART]
+        a, b = chunk[0][0], chunk[-1][0]
+        body = "\n\n".join(f"### {i}\nQuestion: {x['question']}\nCorrect answer: {x['reference']}\nAnswer to grade: {x['answer']}"
+                           for i, x in chunk)
+        parts.append("Grade each answer to a Vietnamese question about road signs in a photo. You don't see the photo: "
+                     "compare the answer only with the correct answer given. The same question can appear twice with "
+                     "different answers; grade each on its own.\n\n"
+                     + "\n".join(f"- {g}: {what}" for g, what in RUBRIC.items())
+                     + f"\n\nReply with one line only, a grade for every number from {a} to {b}, like this: "
+                       f"{a}=1 {a + 1}=0.5 {a + 2}=0\n\n{body}\n")
+    return parts
+
+
+def score_full(runs: dict[str, dict[str, dict]], rows: list[dict], grades: dict[int, float]) -> dict[str, list[float]]:
+    """Each system's score per question (not decided: 0), in the same question order."""
+    got = {(p, r["id"]): grades[i] for i, r in enumerate(rows, 1) for p in r["parsers"]}
+    ids = sorted(next(iter(runs.values())))
+    return {name: [got[(name, i)] if recs[i]["decided"] else 0.0 for i in ids] for name, recs in runs.items()}
+
+
+def print_full(who: str, runs: dict[str, dict[str, dict]], per: dict[str, list[float]]) -> None:
+    print(f"\n{who}\n\n| System | Decided | Right when decided | Overall accuracy |\n|---|---|---|---|")
+    for name, xs in per.items():
+        n = sum(r["decided"] for r in runs[name].values())
+        print(f"| {FULL[name]} | {n}/{len(xs)} | {sum(xs):g}/{n} | {k._pct(sum(xs) / len(xs))} |")
+    ft, qwen = per.values()
+    print(difference("Fine-tuned minus 27B parser", ft, qwen))
+    print(f"Fine-tuned better on {sum(x > y for x, y in zip(ft, qwen))}, worse on {sum(x < y for x, y in zip(ft, qwen))}, "
+          f"the same on {sum(x == y for x, y in zip(ft, qwen))}.")
+
+
+def main_full(a: argparse.Namespace) -> None:
+    from eval import e2e_dev as ed
+
+    out = OUT_FULL
+    runs, shas = full_runs(a.runs)
+    if a.cmd == "sheet":
+        if (out / "key.json").exists():
+            raise SystemExit(f"{out / 'key.json'} exists: the sheet was already made")
+        rows = collect_full(runs, {q["id"]: q for q in ed.load_questions()})
+        out.mkdir(parents=True, exist_ok=True)
+        parts = chatgpt_parts(rows)
+        for i, text in enumerate(parts, 1):
+            (out / f"chatgpt_{i}.md").write_text(text, encoding="utf-8")
+        (out / "key.json").write_text(json.dumps({"runs": shas, "rows": rows}, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"{len(rows)} rows -> {len(parts)} messages for ChatGPT in {out}")
+        return
+    key = json.loads((out / "key.json").read_text(encoding="utf-8"))
+    if key["runs"] != shas:
+        raise SystemExit("these are not the runs the sheet was made from")
+    rows, first = key["rows"], out / "chatgpt.json"
+    grades = read_grades(a.grades.read_text(encoding="utf-8"), len(rows))
+    if a.cmd == "regrade":
+        if first.exists():
+            raise SystemExit(f"{first} exists: ChatGPT's grades were already imported")
+        first.write_text(json.dumps(grades), encoding="utf-8")
+        (out / "sheet.html").write_text(page(rows, out, gs.image_path, store=f"grades-full-{shas['system_b_ft'][:12]}",
+                                             first=grades), encoding="utf-8")
+        print(f"{len(rows)} rows for the owner -> {out / 'sheet.html'}")
+        return
+    if not first.exists():
+        raise SystemExit("import ChatGPT's grades first (regrade)")
+    chatgpt = {int(i): g for i, g in json.loads(first.read_text(encoding="utf-8")).items()}
+    print_full("The owner's grades (the result):", runs, score_full(runs, rows, grades))
+    print_full("ChatGPT's grades, before the owner's:", runs, score_full(runs, rows, chatgpt))
+    changed = [f"{i}: {chatgpt[i]:g} -> {grades[i]:g}" for i in grades if grades[i] != chatgpt[i]]
+    print(f"\nThe owner kept {len(rows) - len(changed)} of {len(rows)} grades and changed {len(changed)}: {', '.join(changed) or '-'}")
+
+
+def difference(label: str, a: list[float], b: list[float]) -> str:
+    diffs = [x - y for x, y in zip(a, b)]
+    lo, hi = k.bootstrap(diffs)
+    return f"{label}: {100 * sum(diffs) / len(diffs):+.1f} points on {len(diffs)} questions [{100 * lo:+.1f}, {100 * hi:+.1f}]"
+
+
 PAGE = """<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>Grade the answers</title><style>
 body{font:17px/1.5 system-ui;max-width:900px;margin:0 auto;padding:20px 20px 170px;background:#f5f5f3;color:#1c1c1a}
@@ -106,9 +246,7 @@ button.on{background:#2d7d46;border-color:#2d7d46;color:#fff}
 footer{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid #ccc;padding:10px 20px}
 textarea{width:100%;height:52px;font:14px ui-monospace,monospace;box-sizing:border-box}</style>
 <h1>Grade the answers</h1>
-<p><b>1</b>: every key fact of the correct answer is there, and nothing contradicts it. Extra correct detail and different wording are fine.<br>
-<b>0.5</b>: some key facts are there and others are missing, or the right answer comes with a wrong extra claim.<br>
-<b>0</b>: the main fact is missing or wrong.</p><p>Your grades are kept in this browser as you go.</p>
+<p>RUBRIC</p><p>Your grades are kept in this browser as you go.</p>
 ROWS<footer><span id="n"></span> graded. When all are done, copy this line and paste it in the chat:
 <textarea id="out" readonly onclick="this.select()"></textarea></footer>
 <script>const N=COUNT,K="KEY";let g={};try{g=JSON.parse(localStorage.getItem(K)||"{}")}catch(e){}
@@ -120,16 +258,19 @@ document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)r
 try{localStorage.setItem(K,JSON.stringify(g))}catch(e){}show()});show()</script></html>"""
 
 
-def page(rows: list[dict], folder: Path, image_path=gs.image_path) -> str:
+def page(rows: list[dict], folder: Path, image_path=gs.image_path, store: str = f"grades-{SEED}",
+         first: dict[int, float] | None = None) -> str:
     parts = []
     for i, r in enumerate(rows, 1):
         src = quote(os.path.relpath(image_path(r["image_id"], "train"), folder))
         e = {x: html.escape(r[x]) for x in ("question", "reference", "answer")}
         parts.append(f'<section id="r{i}"><b>{i} of {len(rows)}</b><img loading="lazy" src="{src}" alt="photo {i}">'
                      f'<b class="t">Question</b>{e["question"]}<b class="t">Correct answer</b>{e["reference"]}'
-                     f'<b class="t">System\'s answer</b>{e["answer"]}<br>'
+                     f'<b class="t">System\'s answer</b>{e["answer"]}'
+                     + (f'<b class="t">ChatGPT\'s grade</b>{first[i]:g}' if first else "") + "<br>"
                      + "".join(f'<button data-r="{i}" data-g="{g}">{g}</button>' for g in ("1", "0.5", "0")) + "</section>")
-    return PAGE.replace("COUNT", str(len(rows))).replace("KEY", f"grades-{SEED}").replace("ROWS", "\n".join(parts))
+    rubric = "<br>\n".join(f"<b>{g}</b>: {what}" for g, what in RUBRIC.items())
+    return PAGE.replace("RUBRIC", rubric).replace("COUNT", str(len(rows))).replace("KEY", store).replace("ROWS", "\n".join(parts))
 
 
 def read_grades(text: str, n: int) -> dict[int, float]:
@@ -143,9 +284,15 @@ def read_grades(text: str, n: int) -> dict[int, float]:
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("sheet")
-    sub.add_parser("score").add_argument("grades", type=Path)
+    sheet, regrade, score = (sub.add_parser(x) for x in ("sheet", "regrade", "score"))
+    for x in (regrade, score):
+        x.add_argument("grades", type=Path)
+    for x in (sheet, regrade, score):
+        x.add_argument("--runs", nargs=2, type=Path, metavar=("FT_RUN", "QWEN_RUN"), required=x is regrade,
+                       help="grade the full self-hosted run")
     a = ap.parse_args(argv)
+    if a.runs:
+        return main_full(a)
     ref, sets, engine = k.dev_reference(), parses(), k.dev_engine()
     if a.cmd == "sheet":
         from eval import e2e_dev as ed
@@ -170,9 +317,7 @@ def main(argv: list[str] | None = None) -> None:
         print(f"| {name} | {n}/{len(ds)} | {sum(per[name]):g}/{n} | {k._pct(sum(per[name]) / len(ds))} |")
     first, *rest = per
     for name in rest:
-        diffs = [x - y for x, y in zip(per[first], per[name])]
-        lo, hi = k.bootstrap(diffs)
-        print(f"{first} minus {name}: {100 * sum(diffs) / len(diffs):+.1f} points on {len(diffs)} questions [{100 * lo:+.1f}, {100 * hi:+.1f}]")
+        print(difference(f"{first} minus {name}", per[first], per[name]))
 
 
 if __name__ == "__main__":

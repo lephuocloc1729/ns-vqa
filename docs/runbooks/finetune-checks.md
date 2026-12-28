@@ -244,7 +244,22 @@ Before renting: the run refuses a git tree with uncommitted changes, so commit o
 ```
 
 - **Not a second final test.** The model stays as approved and nothing is chosen from this run. Its programs should match the final run's on the 87 questions; report any that don't.
-- **Accuracy needs grades.** Decided counts come at once, but the 27B words these answers, so new texts need the owner's grades. `grade_answers.py` handles the earlier comparison only and must be extended for these two files.
+- **Grading** (Mac, no GPU, no API). Chosen by the owner before the run (2026-12-28: "ChatGPT grade first, then I will regrade"). Every decided answer of both systems is graded; an answer both gave is one row, and no system is named:
+  1. Make the messages for ChatGPT, 50 rows each:
+     ```bash
+     .venv/bin/python -m eval.finetune.grade_answers sheet --runs eval/runs/perception/system_b_ft_<id>.jsonl eval/runs/perception/system_b_qwen_<id>.jsonl
+     ```
+  2. The owner sends each `chatgpt_<n>.md` in a new chat and saves all the reply lines in one file. Then make the owner's page, which shows ChatGPT's grade on each row with nothing chosen:
+     ```bash
+     .venv/bin/python -m eval.finetune.grade_answers regrade chatgpt.txt --runs eval/runs/perception/system_b_ft_<id>.jsonl eval/runs/perception/system_b_qwen_<id>.jsonl
+     ```
+  3. The owner grades every row; save the page's line and score it:
+     ```bash
+     .venv/bin/python -m eval.finetune.grade_answers score grades.txt --runs eval/runs/perception/system_b_ft_<id>.jsonl eval/runs/perception/system_b_qwen_<id>.jsonl
+     ```
+  The owner's grades are the result. ChatGPT's scores and the number of changed grades are printed too. Two runs from different commits or models are refused. Everything stays in `eval/runs/finetune/grading_full/` (gitignored).
+- **Say it as it was done:** the owner graded without system names, but after seeing ChatGPT's grade, so it isn't an independent second grading.
+- **B-Qwen's older train_dev grades** (ChatGPT's) aren't used, so both systems have the same graders.
 
 ## Results (2026-12-27, gold v3)
 
