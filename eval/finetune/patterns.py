@@ -19,6 +19,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from eval.finetune import gen_data as g  # noqa: E402
+from eval.finetune import round3  # noqa: E402
 
 DIR = g.OUT / "patterns"
 XA = "xe hành_động"
@@ -88,6 +89,7 @@ NEWER: dict[str, tuple[str, bool | None]] = {
     "oos_road_side": ("", None), "oos_behaviour": ("", None), "oos_why_rule": ("", False), "oos_vehicle_state": ("", None),
     "oos_papers": ("", None), "oos_crash": ("", None)}
 ITEMS.update(NEWER)
+ITEMS.update(round3.ITEMS)                  # fifth list (the parser's second version)
 # words without which the question no longer means its program
 NEEDS = {"rule_speed_road": "ngoài khu dân cư", "rule_light_past": "qua vạch dừng", "rule_reverse": r"\blùi\b", "all_of_priority": "ưu tiên",
          "all_of_day": r"\bchỉ\b|duy nhất|ngoài \{ngày\}", "must_yield_roundabout": "vòng xuyến|vòng xoay", "right_of_way_roundabout": "vòng xuyến|vòng xoay",
@@ -97,6 +99,7 @@ NEEDS = {"rule_speed_road": "ngoài khu dân cư", "rule_light_past": "qua vạc
          "multi_article": r"\bđiều\b", "explain_violators": "vì sao|tại sao|lý do|nguyên nhân|căn cứ|điều gì khiến", "choose_violators": "vi phạm|sai|trái quy định|phạt|không chấp hành",
          "speed_breaks": "vi phạm|quá tốc độ|trái quy định|sai", "speed_breaks_vehicle": "vi phạm|quá tốc độ|trái quy định|sai",
          "act_breaks": "vi phạm|trái quy định|sai", "oos_why_rule": "vì sao|tại sao|lý do|mục đích|nguyên nhân|nhằm|đặc điểm nào|yếu tố nào", "limits_of_road": "tối thiểu|thấp nhất|chậm nhất|thấp hơn"}
+NEEDS.update(round3.NEEDS)
 YES_NO = re.compile(r"\b(không|hông|ko|chưa|chứ|à|hả|đúng hay sai|phải không|thôi ạ|có khi nào)\b|\bsao\?$")
 TRUE_FALSE = re.compile(r"đúng hay sai|đúng không|phải không|phải hông|\bcó phải\b(?! gọi)")
 DRIVES = re.compile(r"\b(đi|lái|chạy) \{xe\}", re.I)        # not for a hand cart, or for "all vehicles"

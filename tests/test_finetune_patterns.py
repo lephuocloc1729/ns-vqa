@@ -127,8 +127,12 @@ def test_few_questions_are_chatty(engine):
 
 def test_every_sign_is_taught_a_few_times(engine):
     rows = [{"ma_muc": i, "cau_hoi": t} for i, ts in {
-        "present": ("Trong ảnh có biển {tên_biển} không?", "Có biển {tên_biển} trong ảnh không?", "Ảnh này có xuất hiện biển {tên_biển} không?"),
-        "is_sign": ("Đây có phải biển {tên_biển} không?", "Biển này là biển {tên_biển} phải không?", "Biển trong ảnh có phải biển {tên_biển} không?")}.items() for t in ts]
+        "present": ("Trong ảnh có biển {tên_biển} không?", "Có biển {tên_biển} trong ảnh không?", "Ảnh này có xuất hiện biển {tên_biển} không?",
+                    "Có nhìn thấy biển {tên_biển} không?", "Biển {tên_biển} có xuất hiện không?", "Đoạn đường này có đặt biển {tên_biển} không?",
+                    "Có thể thấy biển {tên_biển} không?", "Liệu có biển {tên_biển} ở đoạn này không?"),
+        "is_sign": ("Đây có phải biển {tên_biển} không?", "Biển này là biển {tên_biển} phải không?", "Biển trong ảnh có phải biển {tên_biển} không?",
+                    "Có đúng đây là biển {tên_biển} không?", "Biển báo này có tên là {tên_biển}, đúng hay sai?", "Tên của biển này có phải là {tên_biển} không?",
+                    "Biển đang xét có phải biển {tên_biển} không?", "Có thể gọi biển này là biển {tên_biển} không?")}.items() for t in ts]
     plain, _, _ = fp.generate(rows, engine=engine, tests=[])
     named = Counter(m for r in plain for m in re.findall(r'"meaning":"(\w+)"', r["reply"]))
     assert min(named[k] for k, _ in fp.Fill(random.Random(1)).g.signs) >= fp.SIGN_ROWS
@@ -318,3 +322,8 @@ def test_a_question_left_out_is_not_used_and_the_others_keep_their_code():
     assert used == set(d["questions"]) - set(d["left_out"]) and len(used) == 145
     codes = rt.codes()
     assert all(codes[f"q{n:03d}"]["id"] == i for n, i in enumerate(d["questions"], 1) if i in used)
+
+
+def test_the_photo_is_not_named_twice():
+    t = "Ảnh này có xuất hiện biển {tên_biển} không?"
+    assert fp.with_photo("present", t) == t

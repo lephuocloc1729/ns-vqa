@@ -21,6 +21,10 @@ ignoring the replay folder. It runs once; the sentinel is written before the fir
 **The "before" row (owner, 2026-12-28: "untuned 9B full prompt on private test only").** The same system with the
 untuned 9B and the full prompt, once, with `--row untuned` after `freeze` and `run`: its own freeze record, sentinel,
 run id and aggregate, the same scenes, and a parser server without the adapter.
+
+**The fine-tuned parser with the full prompt (owner, 2026-12-28: "run on the private test").** `--row ft_full`, once: the
+approved adapter with the full prompt, on a server with 32,768 tokens per slot. It was decided after the scores of the
+other two runs were known, so it is an extra comparison and doesn't replace the fine-tuned row.
 """
 
 from __future__ import annotations
@@ -72,7 +76,11 @@ ROWS = {
     "untuned": Row("system_b_9b", "the self-hosted system with the untuned 9B parser and the full prompt on the private "
                                   "test, one run (owner, 2026-12-28)",
                    ROOT / "eval" / "frozen_private_untuned9b.json", ROOT / "eval" / "private_untuned9b_ran.json",
-                   "private-untuned9b-", "private_untuned9b_aggregate_", False)}
+                   "private-untuned9b-", "private_untuned9b_aggregate_", False),
+    "ft_full": Row("system_b_ft_full", "the self-hosted system with the fine-tuned parser and the full prompt on the private "
+                                       "test, one run (owner, 2026-12-28; decided after the other two runs' scores were known)",
+                   ROOT / "eval" / "frozen_private_ft_full.json", ROOT / "eval" / "private_ft_full_ran.json",
+                   "private-ftfull-", "private_ft_full_aggregate_", True)}
 SENTINEL = ROWS["ft"].sentinel
 
 

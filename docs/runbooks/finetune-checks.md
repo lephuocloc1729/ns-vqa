@@ -469,6 +469,65 @@ Trial, with the final adapter alone on the server (8,192 tokens or more per slot
 
 **Decision rule, fixed before the trial:** compare with the final model's `parser_dev` run (44 of 60 right). Use it only if at least 2 of the 4 invalid programs become right and none becomes a valid but wrong program. A wrong program can turn an honest "undecided" into a wrong answer. With 4 cases this is a small test, so the thesis would give it as a count, not a percentage. A system that uses it is a new version: the private result stays as reported and isn't run again.
 
+## Version 1 with the full prompt, before any more training (owner, 2026-12-28)
+
+Step 3 of the version 2 plan, done first: a good result could make a second training unnecessary. No training, no 27B; one RTX 5090. Steps 1 to 4 of "The final test session" (9B weights, adapter, hashes, the made-up questions), but serve with room for the long prompt:
+
+```bash
+/workspace/llama.cpp/build/bin/llama-server --model /workspace/models/9b/qwen3.5-9b-Q4_K_M.gguf --lora /workspace/round2_b/epoch3.gguf --alias qwen3.5-9b-q4_k_m --host 127.0.0.1 --port 18080 --n-gpu-layers 99 --flash-attn on --jinja --reasoning off --parallel 3 --ctx-size 98304
+```
+
+### The private run (owner, 2026-12-28: "run on the private test"), first
+
+It also needs the 27B for the writer, as "The full self-hosted run" serves it (port 18080), with the parser's server above on port 18081, alias `qwen3.5-9b-parser-ft`. If both don't fit in 32 GB, use two slots (`--parallel 2 --ctx-size 65536`) for the parser. Set `VQA_LOCAL_*` as in that section, freeze, commit the record, then run once:
+
+```bash
+.venv/bin/python eval/e2e_private_ft.py freeze --row ft_full
+.venv/bin/python eval/e2e_private_ft.py run --row ft_full --confirm-frozen
+```
+
+Grading: `.venv/bin/python -m eval.finetune.grade_private sheet --page full`, then `regrade --page full` and `score --page full`, run by the owner as before. Answers already graded keep their grade. The run was decided after the scores of the other two rows were known, so it is an extra comparison: it is reported whatever it gives and doesn't replace the 46.2%.
+
+### The checks on `parser_dev`, after it
+
+On the Mac, through the tunnel, the three checks on `parser_dev` (version 1: 44 of 60):
+
+```bash
+.venv/bin/python -m eval.finetune.checks choose --model qwen3.5-9b-q4_k_m --prompt full
+.venv/bin/python -m eval.finetune.checks choose --model qwen3.5-9b-q4_k_m --names-retry v1
+.venv/bin/python -m eval.finetune.checks choose --model qwen3.5-9b-q4_k_m --prompt short
+```
+
+Rules, fixed before the run: 49 or more with `full` counts as better; anything less keeps version 1 as it is. The retry has its own rule above. `parser_dev` was used to choose version 1, so none of these is a result to report. A setting that passes becomes a new version and needs the unused test set (48 `public_holdout` questions) before it replaces version 1.
+
+## Version 2, step 2: the data (no GPU; plan `docs/plans/finetune-parser-v2.md`)
+
+Local files are in `eval/runs/finetune/version2/`. Version 1's data is kept in `eval/runs/finetune/data/round2/`.
+
+1. **New question patterns.** `patterns_prompt.txt` goes into a new ChatGPT chat, then "tiếp". Its two CSV replies are saved as `v2_1.csv` and `v2_2.csv` in `eval/runs/finetune/data/patterns/`, and checked:
+   ```bash
+   .venv/bin/python -m eval.finetune.patterns
+   ```
+2. **Programs for the 57 real questions** (30 `parser_dev2`, 27 for training, mixed). `batch_1.txt` and `batch_2.txt` each go into a new chat with `rules.md` attached. The replies are saved as `reply_1.txt` and `reply_2.txt`, then:
+   ```bash
+   .venv/bin/python -m eval.finetune.version2 read && .venv/bin/python -m eval.finetune.version2 sheet
+   ```
+   The owner corrects `review.csv`, marks every row `y`, then:
+   ```bash
+   .venv/bin/python -m eval.finetune.version2 import
+   ```
+3. **The test set.** The owner corrects `test/review.csv` (48 `public_holdout` questions; the drafts are the programs Claude's parser gave in the finished phase52 run) and marks every row `y`. The import locks it, before training:
+   ```bash
+   .venv/bin/python -m eval.finetune.version2 test-import
+   ```
+   `public_natural_0059` is left out: version 1 trained on a near copy of its wording. This was decided before any result.
+4. **Build the training data** and draw the 200 samples for the owner (more than 10 wrong: fix and repeat):
+   ```bash
+   .venv/bin/python -m eval.finetune.from_patterns && .venv/bin/python -m eval.finetune.reword assemble && .venv/bin/python -m eval.finetune.reword sample
+   ```
+
+New in this data: 18 question forms from version 1's errors (4 of them out of scope), pairs that differ in one detail (the act, this sign or a named sign, with or without a time), and at least 10 questions per sign name (3 before).
+
 ## Decision rules (fix them before the first result)
 
 | Result | Choice |

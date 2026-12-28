@@ -251,8 +251,13 @@ PROFILES["system_b_9b"] = {**PROFILES["system_b_qwen"], "parser_model": "local:q
 EXCLUDED_SWITCHES["system_b_9b"] = EXCLUDED_SWITCHES["system_b_qwen"]
 LATER_SWITCHES["system_b_9b"] = ()
 WHAT["system_b_9b"] = "B-Qwen with the untuned Qwen3.5-9B as its question parser and the full prompt"
+# The fine-tuned 9B with the full prompt (owner, 2026-12-28: "run on the private test"). Only for eval/e2e_private_ft.py.
+PROFILES["system_b_ft_full"] = {**PROFILES["system_b_ft"], "parser_version": "v18"}
+EXCLUDED_SWITCHES["system_b_ft_full"] = EXCLUDED_SWITCHES["system_b_qwen"]
+LATER_SWITCHES["system_b_ft_full"] = ()
+WHAT["system_b_ft_full"] = "B-Qwen with the fine-tuned Qwen3.5-9B as its question parser and the full prompt"
 for _s in (CODE_HASHED_FROM, V6_SWITCH_FROM, SWITCHES48_FROM, SYSTEM_B_PROFILES):
-    _s.update(("system_b_ft", "system_b_9b"))
+    _s.update(("system_b_ft", "system_b_9b", "system_b_ft_full"))
 
 def system_b_identity(c) -> dict[str, Any]:
     """What else fixes System B's answers: the YOLO weights, the reader and scope prompts, and

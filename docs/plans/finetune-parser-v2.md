@@ -62,6 +62,27 @@ B's prompt is several times longer, so its training is too. A 20-step speed test
 
 **Step 7. Effect on answers** on train_dev, graded by ChatGPT and then the owner, as for v1. Its errors guided v2, so this is a development figure and the thesis labels it so. **No private run and no full-system public run for v2.**
 
+### Step 1 result (2026-12-28): passes, with a small likely gain
+
+Sorted by the assistant from the questions, both systems' programs and the stored photo readings; the photos were not looked at again. This is a judgement, not a measurement.
+
+**train_dev, 34 misses of v1's system**
+
+| Cause | Count | Questions |
+|---|---|---|
+| **The parser** | **12** | |
+| – a better program would likely give the right answer | 6 | `train_138`, `159`, `219`, `269`, `272`, `279` (the 27B got all but `159` right) |
+| – probably still not right | 6 | `train_231`, `258`, `325`, `352`, `514`, `515` |
+| The writer: right program and right rule result, reversed in the wording | 1 | `train_107`, in both systems |
+| Photo reading, rules, or something the query language can't say | 21 | the rest |
+
+- **Stop rule:** 12 is more than 8, so the plan goes on.
+- **The likely ceiling is 6 of 87 questions (about 7 points)** if v2 fixed all six and broke nothing. Expect less.
+
+**`parser_dev`, 16 errors:** 4 invented names; 4 with an extra detail nobody asked for; 2 with the wrong sign; 2 of the wrong question type; 2 wrongly called out of scope; 1 out-of-scope question answered; 1 other (`train_480`).
+
+**What this changes in step 2.** Wrongly refusing (3 over both sets) is as common as wrongly answering an out-of-scope question (3). So the new data needs pairs for both sides, not just more out-of-scope questions. Put the most weight on: the act and the sign meant, no added details, and "what does this sign mean / what should the driver do" against the more special question types.
+
 ## 4. The question sets
 
 | Set | Size | Used for | Who checks the programs |
@@ -69,14 +90,16 @@ B's prompt is several times longer, so its training is too. A 20-step speed test
 | `parser_dev` | 60 | choosing; already used to guide v1, so optimistic | done |
 | `parser_dev2` (new) | 30 real train questions, 12 of them Yes/No | choosing | ChatGPT drafts, the owner corrects |
 | More real training questions | about 27 | training | ChatGPT drafts, the owner corrects |
-| **`public_holdout` (new test)** | **49 questions, 45 photos** | **the final run, once** | the owner corrects drafts from System A's stored Claude programs |
+| **`public_holdout` (new test)** | **48 of its 49 questions** (one left out, below) | **the final run, once** | the owner corrects drafts from System A's stored Claude programs |
 | Gold (83) and train_dev (87) | | never trained on, no longer a fair test for v2 | done |
 | Validation set (110) | | not used | |
 
 - The 57 real train questions are the ones left outside every other set, without near copies of a test question. That is all there are.
 - The assistant writes no programs and no question wordings for these sets; it builds the sheets and the checks.
 - `public_holdout` was already the approved plan's test set for a second version. It is used for parsing only. Its programs are locked by sha256 before training starts.
-- **Limits:** 49 questions is a small set (about ±13 points), and some were read for the Chapter 4 error analysis.
+- **One test question is left out** (`public_natural_0059`; found 2026-12-28, before any result): version 1 trained on a real question with nearly the same words, so it would be an unfair test.
+- 25 of the 27 extra training questions share a photo with a `parser_dev` or `parser_dev2` question. The parser reads only the text, and none shares more than 57% of its words with one of those questions (the limit is 85%).
+- **Limits:** 48 questions is a small set (about ±13 points), and some were read for the Chapter 4 error analysis.
 
 ## 5. Dates
 
@@ -99,4 +122,4 @@ GPU: one RTX 5090 (32 GB), one or two sessions. A alone needs about 3 hours with
 2. Use the 49 `public_holdout` questions as the parsing test set.
 3. Check about 106 programs and 200 samples by Jan 1.
 4. The stop rules (steps 1, 3 and 5) and the stop date, Jan 8.
-5. No private run for v2.
+5. No private run for v2. (The limit on private runs was lifted on 2026-12-28; version 1 with the full prompt runs there once. A run for v2 would need the owner's word.)

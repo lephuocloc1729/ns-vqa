@@ -153,3 +153,19 @@ def test_the_training_overlap_counts_exact_and_near_questions(tmp_path, monkeypa
     got = ft.training_overlap(["đoạn đường này xe tải có được phép đi vào buổi tối hay không",
                                "Đoạn đường này xe tải có được phép đi vào buổi tối không?", "Biển gì?"], t)
     assert (got["word_for_word"], got["near_copies"]) == (1, 1)
+
+
+def test_the_full_prompt_row_is_the_tuned_parser_with_only_the_prompt_changed(e, monkeypatch):
+    a, b = fz.PROFILES["system_b_ft"], fz.PROFILES["system_b_ft_full"]
+    assert {k for k in b if a[k] != b[k]} == {"parser_version"} and b["parser_version"] == "v18"
+    rows = [(r.frozen, r.sentinel, r.run_prefix, r.aggregate_prefix) for r in ft.ROWS.values()]
+    assert all(len(set(col)) == len(rows) for col in zip(*rows)) and ft.ROWS["ft_full"].adapter
+    srv = KeyedServer({PARSER: lambda req: next(p for s, p in PROGS.items() if s in req["messages"][1]["content"])}, served=FT_ID)
+    monkeypatch.setenv("VQA_LOCAL_PARSER_BASE_URL", srv.url)
+    frozen = ft.write_frozen(e.root / "frozen_full.json", e.replay, e.qwen, row="ft_full")
+    assert "final_model" in json.loads(frozen.read_text())
+    try:
+        out = _run(e, row="ft_full", frozen=frozen, sentinel=e.root / "full_ran.json")
+    finally:
+        srv.close()
+    assert srv.requests == [PARSER] * len(SECRET_QS) and out.name.startswith("private_ft_full_aggregate_")

@@ -838,13 +838,17 @@ def near(a: frozenset[str], tests: Iterable[frozenset[str]]) -> bool:
     return any(len(a & b) >= NEAR * len(a | b) for b in tests)
 
 
-def test_questions() -> list[str]:
-    """Questions that must stay out of training: the gold, train_dev and parser_dev. The validation set is not
-    read (CLAUDE.md); nothing here comes from a dataset question."""
+def test_questions(version2: bool = True) -> list[str]:
+    """Questions that must stay out of training: the gold, train_dev, parser_dev and, for version 2, parser_dev2 and the
+    public_holdout parsing test. The validation set is not read (CLAUDE.md); nothing here comes from a dataset question."""
     from eval.finetune import parser_dev
     from eval.finetune.checks import _dev_questions, gold_questions
 
     picked = parser_dev.questions() if parser_dev.SPLIT.exists() else []
+    if version2:
+        from eval.finetune import version2 as v2
+
+        picked = [*picked, *v2.avoid()]
     return [q["question"] for q in [*gold_questions(), *_dev_questions(), *picked]]
 
 

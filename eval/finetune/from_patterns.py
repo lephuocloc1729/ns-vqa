@@ -26,6 +26,7 @@ if str(ROOT) not in sys.path:
 from eval.finetune import gen_data as g  # noqa: E402
 from eval.finetune import patterns as pt  # noqa: E402
 from eval.finetune import round2 as r2  # noqa: E402
+from eval.finetune import round3 as r3  # noqa: E402
 
 DEFAULT = 50
 ROWS = {"is_sign": 500, "present": 300, "verify": 90, "permitted": 120, "forbidden": 100, "permitted_time": 80, "permitted_sign": 80,
@@ -37,7 +38,8 @@ NEWER_ROWS = 40                  # per item of the fourth list
 SPEC, NO_KIND, PAIR, LOOK, PICTURE = .25, .07, .12, .4, .06
 SINGLE = {"permitted", "forbidden", "permitted_time", "speed_ok", "speed_limit", "speed_limit_min", "lanes_for", "ban_times", "required"}
 PAIRED = {"permitted", "forbidden", "permitted_time", "forbidden_window", "permitted_sign", "forbidden_sign", "forbidden_time"}
-SIGN_ROWS = 3                    # every sign of the catalog is named at least this often in training
+SIGN_ROWS = 10                   # every sign of the catalog is named at least this often in training (3 for version 1)
+TWIN = .3                        # share of a may/may-not question that also appears with one detail changed (version 2)
 HELD, HELD_TYPE = 4, 6            # held-out questions per item, and per query type at least
 RIDE = {k: v for k, v in g.ONE.items() if v not in ("hand_cart", "animal_cart", "rudimentary", "motor_vehicle", "special_machine")}
 FULL_SPEED = {k: v for k, v in g.MOTOR.items() if k in RIDE or v in ("motor_vehicle", "special_machine")}
@@ -111,7 +113,7 @@ def formal(item: str, t: str) -> str:
 
 def with_photo(item: str, t: str) -> str:
     """The pattern with the photo mentioned the way real questions do, or as it was."""
-    if PHOTO.search(t) or CHATTY.search(t) or "?" in t[:-1]:
+    if PHOTO.search(t) or re.match("(Ảnh|Hình|Bức ảnh) ", t) or CHATTY.search(t) or "?" in t[:-1]:
         return t
     if item in AT_END:
         return re.sub(r"(?<=_biển\})( nào)?( đúng không| phải không| không)?\?$", lambda m: f"{m[1] or ''} trong ảnh{m[2] or ''}?", t) if not HERE.search(t) and "đúng hay sai" not in t else t
@@ -176,7 +178,7 @@ class Fill:
                 return s, y
 
     def make(self, item: str, t: str) -> Made:
-        values, wire = self.newer(item, t) if item in pt.NEWER else self.more(item, t) if item in pt.MORE else self.first(item, t)
+        values, wire = r3.make(self, item, t) if item in r3.ITEMS else self.newer(item, t) if item in pt.NEWER else self.more(item, t) if item in pt.MORE else self.first(item, t)
         p = wire.get("program") or {}
         if item in PAIRED and self.r.random() < PAIR:                            # "dừng, đỗ": one claim per act
             said, acts = self.g.pick(r2.PAIRS)
@@ -652,8 +654,19 @@ def generate(rows: list[dict[str, str]], seed: int = g.SEED, engine: Any = None,
     checked: dict[str, str] = {}
     near = 0
 
-    def draw(item: str, ts: list[str], n: int) -> list[dict]:
+    def add(out: list[dict], item: str, q: str, wire: dict) -> None:
         nonlocal near
+        if g.near(g.words(q), avoid):
+            near += 1
+            return
+        key = json.dumps(wire, sort_keys=True, ensure_ascii=False)
+        if key not in checked:
+            checked[key] = reply_text(wire, engine)
+        reply = checked[key]
+        kind = json.loads(reply).get("program") or {"intent": "out_of_scope"}
+        out.append({"type": kind["intent"], "template": item, "source": "chatgpt_pattern", "question": q, "reply": reply, "keep": []})
+
+    def draw(item: str, ts: list[str], n: int, twins: bool = False) -> list[dict]:
         out, idle, k = [], 0, 0
         chat = [t for t in ts if CHATTY.search(t)]
         calm = [t for t in ts if t not in chat] or chat
@@ -674,15 +687,12 @@ def generate(rows: list[dict[str, str]], seed: int = g.SEED, engine: Any = None,
                 continue
             seen.add(g.norm(q))
             idle = 0
-            if g.near(g.words(q), avoid):
-                near += 1
-                continue
-            key = json.dumps(wire, sort_keys=True, ensure_ascii=False)
-            if key not in checked:
-                checked[key] = reply_text(wire, engine)
-            reply = checked[key]
-            kind = json.loads(reply).get("program") or {"intent": "out_of_scope"}
-            out.append({"type": kind["intent"], "template": item, "source": "chatgpt_pattern", "question": q, "reply": reply, "keep": []})
+            add(out, item, q, wire)
+            if twins and len(out) < n and rng.random() < TWIN and (two := r3.twin(fill, item, t, values, wire)):
+                q = write(two[0], two[1])
+                if g.norm(q) not in seen:
+                    seen.add(g.norm(q))
+                    add(out, item, q, two[2])
         return out
 
     types = Counter(json.loads(reply_text(fill.make(i, ts[0])[1], engine)).get("program", {"intent": "out_of_scope"})["intent"] for i, (ts, _) in parts.items())
@@ -690,14 +700,16 @@ def generate(rows: list[dict[str, str]], seed: int = g.SEED, engine: Any = None,
     for item, (ts, hs) in parts.items():
         kind = json.loads(reply_text(fill.make(item, ts[0])[1], engine)).get("program", {"intent": "out_of_scope"})["intent"]
         held += draw(item, hs, max(HELD, -(-HELD_TYPE // types[kind])))
-    plain = [r for item, (ts, _) in parts.items() for r in draw(item, ts, ROWS.get(item, NEWER_ROWS if item in pt.NEWER else MORE_ROWS if item in pt.MORE else DEFAULT))]
-    for _ in range(8 if "present" in parts else 0):       # a sign whose question was dropped as too close to a test question
+    plain = [r for item, (ts, _) in parts.items() for r in draw(item, ts, ROWS.get(item, NEWER_ROWS if item in pt.NEWER or item in r3.ITEMS else MORE_ROWS if item in pt.MORE else DEFAULT), twins=True)]
+    for _ in range(30 if "present" in parts else 0):       # a sign whose question was dropped as too close to a test question
         named = Counter(m for r in plain for m in re.findall(r'"meaning":"(\w+)"', r["reply"]))
         short = [s for s in fill.g.signs for _ in range(SIGN_ROWS - named[s[0]])]
         if not short:
             break
-        fill.g.turns["present"] = short
-        plain += draw("present", rng.sample(parts["present"][0], len(parts["present"][0])), len(short))
+        rng.shuffle(short)                                 # not the same question type for a sign every time
+        for item, some in (("present", short[::2]), ("is_sign", short[1::2])) if "is_sign" in parts else (("present", short),):
+            fill.g.turns[item] = some[:]
+            plain += draw(item, rng.sample(parts[item][0], len(parts[item][0])), len(some))
     known = {form(json.loads(r["reply"])) for r in plain}
     lost = [r for r in held if form(json.loads(r["reply"])) not in known]       # a rare mix of blanks that training never drew
     held = [r for r in held if r not in lost]

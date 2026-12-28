@@ -185,7 +185,7 @@ REAL_COPIES = 3
 
 def assemble(data: Path = g.OUT, total: int = TOTAL, seed: int = g.SEED, tests: list[str] | None = None,
              real: list[dict] | None = None) -> dict[str, Any]:
-    from eval.finetune import real_train
+    from eval.finetune import real_train, version2
 
     rng = random.Random(seed)
     plain = c.jsonl(data / "plain.jsonl")
@@ -225,7 +225,7 @@ def assemble(data: Path = g.OUT, total: int = TOTAL, seed: int = g.SEED, tests: 
             seen.add(g.norm(r["question"]))
             rows.append({"source": "plain", **r})
             missing -= got
-    for r in real_train.rows() if real is None else real:   # each real question REAL_COPIES times: they are few, and closest to use
+    for r in [*real_train.rows(), *version2.rows()] if real is None else real:   # each real question REAL_COPIES times: they are few, and closest to use
         if not g.near(g.words(r["question"]), avoid):
             rows += [r] * REAL_COPIES
     rng.shuffle(rows)

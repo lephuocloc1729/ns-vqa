@@ -16,6 +16,10 @@ or the grades: only counts and aggregates are printed.
   recorded grades.
 
 Everything stays in the gitignored replay folder (cache/private_run/ft_grading_both/).
+
+`--page full` does the same for the later run of the fine-tuned parser with the full prompt (row ft_full), in its own
+folder ft_grading_full/. The grades given on the first page are kept for the same answers, and the run is compared with
+the three rows of that page, whose recorded grades don't change.
 """
 
 from __future__ import annotations
@@ -43,6 +47,8 @@ REPORT_PREFIX = "private_ft_report_"
 
 LABEL = {"ft": "fine-tuned 9B parser, short prompt", "untuned": "untuned 9B parser, full prompt"}
 SENTINELS = {row: ft.ROWS[row].sentinel for row in LABEL}
+LABEL["ft_full"] = "fine-tuned 9B parser, full prompt"
+FULL = {"folder": "ft_grading_full", "sentinels": {"ft_full": ft.ROWS["ft_full"].sentinel}, "graded_runs": SENTINELS}
 
 
 def private_runs(sentinels: dict[str, Path]) -> dict[str, str]:
@@ -70,11 +76,16 @@ def earlier_grades(replay_root: Path, sentinel_dir: Path) -> dict[tuple[str, str
 
 
 def sheet(*, replay_root: Path = ab.REPLAY, sentinels: dict[str, Path] = SENTINELS, sentinel_dir: Path = ab.SENTINEL_DIR,
-          questions: list[dict] | None = None) -> dict[str, int]:
-    folder = Path(replay_root) / FOLDER
+          questions: list[dict] | None = None, folder: str = FOLDER, graded_runs: dict[str, Path] | None = None) -> dict[str, int]:
+    folder = Path(replay_root) / folder
     if folder.exists():
         raise SystemExit(f"{folder} exists: the grading files are made once")
     runs, graded = private_runs(sentinels), earlier_grades(replay_root, sentinel_dir)
+    for row, run in private_runs(graded_runs or {}).items():                         # the first page's grades
+        texts = ab._decided_texts(run, replay_root)
+        for r in ab._graded(row, run, replay_root, ab.OWNER_GRADES):
+            if r["id"] in texts:
+                graded.setdefault((r["id"], texts[r["id"]]), float(r["correct"]))
     qwen = ab._decided_texts(ab.finished_runs(sentinel_dir)["qwen"], replay_root)
     qs = {q["id"]: q for q in (questions if questions is not None else ep.load_questions())}
     new: dict[tuple[str, str], list[str]] = {}
@@ -104,29 +115,31 @@ def sheet(*, replay_root: Path = ab.REPLAY, sentinels: dict[str, Path] = SENTINE
     return rep
 
 
-def _load(replay_root: Path) -> tuple[Path, dict]:
-    folder = Path(replay_root) / FOLDER
+def _load(replay_root: Path, folder: str = FOLDER) -> tuple[Path, dict]:
+    folder = Path(replay_root) / folder
     if not (folder / "key.json").exists():
         raise SystemExit("make the grading files first (sheet)")
     return folder, json.loads((folder / "key.json").read_text(encoding="utf-8"))
 
 
-def regrade(text: str, *, replay_root: Path = ab.REPLAY, image_path=ep.image_file) -> Path:
-    folder, key = _load(replay_root)
+def regrade(text: str, *, replay_root: Path = ab.REPLAY, image_path=ep.image_file, folder: str = FOLDER) -> Path:
+    folder, key = _load(replay_root, folder)
     first = folder / "chatgpt.json"
     if first.exists():
         raise SystemExit("ChatGPT's grades were already imported")
     grades = ga.read_grades(text, len(key["rows"]))
     out = folder / "sheet.html"
-    out.write_text(ga.page(key["rows"], folder, lambda i, _split: image_path(i), store="grades-private-both", first=grades),
+    out.write_text(ga.page(key["rows"], folder, lambda i, _split: image_path(i), store="grades-private-both" if folder.name == FOLDER else f"grades-private-{folder.name}", first=grades),
                    encoding="utf-8")
     first.write_text(json.dumps(grades), encoding="utf-8")
     print(f"{len(grades)} grades read -> {out}")
     return out
 
 
-def score(text: str, *, replay_root: Path = ab.REPLAY, sentinel_dir: Path = ab.SENTINEL_DIR, out_dir: Path = ep.OUT) -> dict[str, Any]:
-    folder, key = _load(replay_root)
+def score(text: str, *, replay_root: Path = ab.REPLAY, sentinel_dir: Path = ab.SENTINEL_DIR, out_dir: Path = ep.OUT,
+          folder: str = FOLDER, graded_runs: dict[str, Path] | None = None) -> dict[str, Any]:
+    folder, key = _load(replay_root, folder)
+    earlier = {row: ab._graded(row, run, replay_root, ab.OWNER_GRADES) for row, run in private_runs(graded_runs or {}).items()}
     if not (folder / "chatgpt.json").exists():
         raise SystemExit("import ChatGPT's grades first (regrade)")
     owner = ga.read_grades(text, len(key["rows"]))
@@ -134,7 +147,7 @@ def score(text: str, *, replay_root: Path = ab.REPLAY, sentinel_dir: Path = ab.S
     base = {row: ab._jsonl(Path(replay_root) / run / ab.GRADES) for row, run in key["runs"].items()}
     qwen = ab._graded("qwen", ab.finished_runs(sentinel_dir)["qwen"], replay_root, ab.OWNER_GRADES)
     ids = sorted(g["id"] for g in qwen)
-    if any(sorted(g["id"] for g in b) != ids for b in base.values()):
+    if any(sorted(g["id"] for g in b) != ids for b in [*base.values(), *earlier.values()]):
         raise SystemExit("the runs don't hold the same questions")
 
     def grade_all(row: str, grades: dict[int, float]) -> list[dict]:
@@ -156,19 +169,26 @@ def score(text: str, *, replay_root: Path = ab.REPLAY, sentinel_dir: Path = ab.S
 
     def table(grades: dict[int, float]) -> tuple[dict[str, list[dict]], dict[str, Any]]:
         g = {row: grade_all(row, grades) for row in base}
+        if "ft_full" in g:
+            full = g["ft_full"]
+            return g, {"rows": {LABEL["ft_full"]: figures(full), **{LABEL[row]: figures(rs) for row, rs in earlier.items()},
+                                "27B parser (B-Qwen, run 1)": figures(qwen)},
+                       **{f"full_prompt_minus_{row}": minus(full, rs) for row, rs in (*earlier.items(), ("27b", qwen))}}
         return g, {"rows": {**{LABEL[row]: figures(rs) for row, rs in g.items()}, "27B parser (B-Qwen, run 1)": figures(qwen)},
                    "fine_tuned_minus_untuned": minus(g["ft"], g["untuned"]), "fine_tuned_minus_27b": minus(g["ft"], qwen),
                    "untuned_minus_27b": minus(g["untuned"], qwen)}
 
     mine, result = table(owner)
     checks = [(n, r) for n, r in enumerate(key["rows"], 1) if not r["rows"]]
-    rep = {"what": "the fine-tuned and the untuned 9B parser on the private test, one run each, the owner's grades, aggregate only",
+    rep = {"what": "the fine-tuned 9B parser with the full prompt on the private test, one run, the owner's grades, aggregate only"
+                   if "ft_full" in base else
+                   "the fine-tuned and the untuned 9B parser on the private test, one run each, the owner's grades, aggregate only",
            "runs": key["runs"], **result, "with_chatgpts_grades": table(chatgpt)[1],
            "grading": {"rows": len(key["rows"]), "owner_changed_chatgpts_grade": sum(owner[n] != chatgpt[n] for n in owner),
                        "kept_an_earlier_grade": {row: len(c) for row, c in key["carried"].items()}, "check_rows": len(checks),
                        "check_rows_same_as_december": sum(owner[n] == r["earlier"] for n, r in checks),
                        "check_rows_sum_now_and_december": [sum(owner[n] for n, _ in checks), sum(r["earlier"] for _, r in checks)]}}
-    out = Path(out_dir) / f"{REPORT_PREFIX}{key['runs']['ft']}.json"
+    out = Path(out_dir) / f"{REPORT_PREFIX}{key['runs'].get('ft') or key['runs']['ft_full']}.json"
     if out.exists():
         raise SystemExit(f"{out.name} exists: the runs are scored once")
     for row, rs in mine.items():
@@ -181,11 +201,16 @@ def score(text: str, *, replay_root: Path = ab.REPLAY, sentinel_dir: Path = ab.S
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("cmd", choices=["sheet", "regrade", "score"])
+    ap.add_argument("--page", choices=["both", "full"], default="both")
     a = ap.parse_args(argv)
+    page = dict(FULL) if a.page == "full" else {}
     if a.cmd == "sheet":
-        sheet()
+        sheet(**page)
+    elif a.cmd == "regrade":
+        regrade(sys.stdin.read(), **({"folder": page["folder"]} if page else {}))
     else:
-        {"regrade": regrade, "score": score}[a.cmd](sys.stdin.read())
+        page.pop("sentinels", None)
+        score(sys.stdin.read(), **page)
 
 
 if __name__ == "__main__":

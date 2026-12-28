@@ -82,3 +82,25 @@ def test_nothing_is_made_before_the_run_or_twice(world):
     gp.sheet(replay_root=replay, sentinels=marks, sentinel_dir=root, questions=QS)
     with pytest.raises(SystemExit, match="made once"):
         gp.sheet(replay_root=replay, sentinels=marks, sentinel_dir=root, questions=QS)
+
+
+def test_the_full_prompt_page_keeps_the_first_pages_grades(world, capsys):
+    root, replay, marks = world
+    _write(replay, "private-ftfull-1", {"a": "same", "b": "ft b", "c": "full c", "d": "Có.", "e": "qwen e"})
+    full = root / "full.json"
+    full.write_text(json.dumps({"status": "finished", "run_id": "private-ftfull-1"}))
+    kw = dict(replay_root=replay, sentinel_dir=root, folder="ft_grading_full", graded_runs=marks)
+    with pytest.raises(SystemExit, match="import-grades"):                     # the first page isn't scored yet
+        gp.sheet(sentinels={"ft_full": full}, questions=QS, **kw)
+    for run, g in (("private-ft-1", {"a": 1.0, "b": 0.5, "c": 1.0}), ("private-untuned9b-1", {"b": 0.5, "c": 0.0, "e": 1.0})):
+        base = [json.loads(x) for x in (replay / run / ab.GRADES).read_text().splitlines()]
+        (replay / run / ab.OWNER_GRADES).write_text("".join(json.dumps(
+            {**r, "correct": None if not r["decided"] else g.get(r["id"], r["correct"])}) + "\n" for r in base))
+    before = (replay / "private-ft-1" / ab.OWNER_GRADES).read_text()
+    rep = gp.sheet(sentinels={"ft_full": full}, questions=QS, **kw)
+    assert rep["rows"] == rep["new_answers"] == 1 and rep["keep_an_earlier_grade"] == {"ft_full": 3}
+    gp.regrade("1=1", replay_root=replay, image_path=lambda i: root / f"{i}.jpg", folder="ft_grading_full")
+    got = gp.score("1=0", out_dir=root, **kw)
+    assert [r["right"] for r in got["rows"].values()] == [3.5, 3.5, 1.5, 3.0]     # full, ft, untuned, 27B
+    assert set(got) >= {"full_prompt_minus_ft", "full_prompt_minus_untuned", "full_prompt_minus_27b"}
+    assert (replay / "private-ft-1" / ab.OWNER_GRADES).read_text() == before
