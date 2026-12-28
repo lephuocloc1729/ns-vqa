@@ -1,0 +1,11 @@
+{
+  "what": "the self-hosted system with the fine-tuned parser and the full prompt on the private test, one run (owner, 2026-12-28; decided after the other two runs' scores were known); its existence blocks a second run",
+  "run_id": "private-ftfull-88c417da9265",
+  "started": "2026-12-28T04:43:38+00:00",
+  "git_commit": "471af247f7f023237d463a371ff33598ef912b00",
+  "status": "finished",
+  "frozen_record_sha256": "d5051802a631ef57d8904a45c49e8311576938669f6e8f4e68a6f112beb300fc",
+  "replay_dir": "private_run/private-ftfull-88c417da9265",
+  "finished": "2026-12-28T04:54:14+00:00",
+  "report": "private_ft_full_aggregate_private-ftfull-88c417da9265.json"
+}

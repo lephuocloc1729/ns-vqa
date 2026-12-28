@@ -104,3 +104,26 @@ def test_the_full_prompt_page_keeps_the_first_pages_grades(world, capsys):
     assert [r["right"] for r in got["rows"].values()] == [3.5, 3.5, 1.5, 3.0]     # full, ft, untuned, 27B
     assert set(got) >= {"full_prompt_minus_ft", "full_prompt_minus_untuned", "full_prompt_minus_27b"}
     assert (replay / "private-ft-1" / ab.OWNER_GRADES).read_text() == before
+
+
+def test_half_points_are_settled_as_right_or_wrong(world, capsys):
+    root, replay, marks = world
+    f = replay / "private-ft-1" / ab.OWNER_GRADES
+    base = [json.loads(x) for x in (replay / "private-ft-1" / ab.GRADES).read_text().splitlines()]
+    f.write_text("".join(json.dumps({**r, "correct": None if not r["decided"] else {"a": 1.0, "b": 0.5, "c": 0.5}.get(r["id"], r["correct"])}) + "\n" for r in base))
+    before = f.read_text()
+    assert gp.halves(replay_root=replay, sentinels=marks, questions=QS, image_path=lambda i: root / f"{i}.jpg") == 2
+    page = (replay / gp.HALVES / "sheet.html").read_text()
+    assert "ft b" in page and "ft c" in page and "same" not in page.split("<section", 1)[1]
+    assert page.count("<button data-r=") == 4 and 'data-g="0.5"' not in page and gp.ga.RUBRIC["0.5"] not in page
+    kw = dict(replay_root=replay, sentinel_dir=root, out_dir=root)
+    with pytest.raises(SystemExit, match="1 or 0"):
+        gp.score_halves("1=0.5 2=1", **kw)
+    got = gp.score_halves("1=1 2=0", **kw)
+    t, q = got["rows"].values()
+    assert (t["right"], t["Yes/No"], t["Natural QA"], t["decided"], q["right"]) == (3.0, 1.0, 2.0, 4, 3.0)
+    assert f.read_text() == before and got["half_points_settled"] == 2
+    said = capsys.readouterr().out
+    assert "gold-" not in said and "Câu" not in said and "ft b" not in said
+    with pytest.raises(SystemExit, match="settled once"):
+        gp.score_halves("1=1 2=0", **kw)

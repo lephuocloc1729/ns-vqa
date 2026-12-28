@@ -17,6 +17,9 @@ or the grades: only counts and aggregates are printed.
 
 Everything stays in the gitignored replay folder (cache/private_run/ft_grading_both/).
 
+`halves` and `score-halves` (owner, 2026-12-28): the thesis scores every answer right or wrong, so the owner marks the
+fine-tuned run's half-point answers 1 or 0 on their own page. The recorded grades and the first report stay as they are.
+
 `--page full` does the same for the later run of the fine-tuned parser with the full prompt (row ft_full), in its own
 folder ft_grading_full/. The grades given on the first page are kept for the same answers, and the run is compared with
 the three rows of that page, whose recorded grades don't change.
@@ -27,6 +30,7 @@ from __future__ import annotations
 import argparse
 import json
 import random
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -198,11 +202,84 @@ def score(text: str, *, replay_root: Path = ab.REPLAY, sentinel_dir: Path = ab.S
     return rep
 
 
+# ---------------------------------------------------------------- half points settled as right or wrong (thesis, 4.4)
+
+HALVES = "ft_grading_halves"
+
+
+def _half_rows(run: str, replay_root: Path) -> list[dict]:
+    return [r for r in ab._graded("ft", run, replay_root, ab.OWNER_GRADES) if r["decided"] and float(r["correct"]) == 0.5]
+
+
+def halves(*, replay_root: Path = ab.REPLAY, sentinels: dict[str, Path] = SENTINELS, questions: list[dict] | None = None,
+           image_path=ep.image_file) -> int:
+    """A page with only the fine-tuned run's half-point answers, to be marked 1 or 0. The recorded grades don't change."""
+    folder = Path(replay_root) / HALVES
+    if folder.exists():
+        raise SystemExit(f"{folder} exists: the page is made once")
+    run = private_runs({"ft": sentinels["ft"]})["ft"]
+    rows, texts = _half_rows(run, replay_root), ab._decided_texts(run, replay_root)
+    if not rows:
+        raise SystemExit("no answer has a half point")
+    qs = {q["id"]: q for q in (questions if questions is not None else ep.load_questions())}
+    items = [{"id": r["id"], "image_id": qs[r["id"]]["image_id"], "question": qs[r["id"]]["question"],
+              "reference": qs[r["id"]]["answer"], "answer": texts[r["id"]]} for r in rows]
+    page = ga.page(items, folder, lambda i, _split: image_path(i), store="grades-private-halves")
+    page = re.sub(r'<button data-r="\d+" data-g="0\.5">0\.5</button>', "", page).replace(
+        f"<b>0.5</b>: {ga.RUBRIC['0.5']}<br>\n", "<b>No half points here:</b> 1 if it agrees with the correct answer on the key facts, else 0<br>\n")
+    folder.mkdir(parents=True)
+    (folder / "sheet.html").write_text(page, encoding="utf-8")
+    (folder / "key.json").write_text(json.dumps({"run": run, "ids": [r["id"] for r in rows]}), encoding="utf-8")
+    print(f"{len(rows)} half-point answers -> {folder / 'sheet.html'}")
+    return len(rows)
+
+
+def score_halves(text: str, *, replay_root: Path = ab.REPLAY, sentinel_dir: Path = ab.SENTINEL_DIR, out_dir: Path = ep.OUT) -> dict[str, Any]:
+    f = Path(replay_root) / HALVES / "key.json"
+    if not f.exists():
+        raise SystemExit("make the page first (halves)")
+    key = json.loads(f.read_text(encoding="utf-8"))
+    grades = ga.read_grades(text, len(key["ids"]))
+    if set(grades.values()) - {0.0, 1.0}:
+        raise SystemExit("every answer must be 1 or 0")
+    out = Path(out_dir) / f"{REPORT_PREFIX}{key['run']}_right_or_wrong.json"
+    if out.exists():
+        raise SystemExit(f"{out.name} exists: the half points are settled once")
+    new = {i: grades[n] for n, i in enumerate(key["ids"], 1)}
+    mine = [{**r, "correct": new.get(r["id"], r["correct"])} for r in ab._graded("ft", key["run"], replay_root, ab.OWNER_GRADES)]
+    qwen = ab._graded("qwen", ab.finished_runs(sentinel_dir)["qwen"], replay_root, ab.OWNER_GRADES)
+    a, b = ({r["id"]: float(r["correct"]) if r["decided"] else 0.0 for r in rs} for rs in (mine, qwen))
+    if set(a) != set(b) or (set(a.values()) | set(b.values())) - {0.0, 1.0}:
+        raise SystemExit("the two runs don't hold the same questions, or a grade is still not 1 or 0")
+    d = [a[i] - b[i] for i in sorted(a)]
+
+    def figures(rs: list[dict], g: dict[str, float]) -> dict[str, Any]:
+        n = sum(r["decided"] for r in rs)
+        kind = {t: sum(g[r["id"]] for r in rs if r["question_type"] == t) for t in ("Yes/No", "Natural QA")}
+        return {"questions": len(rs), "decided": n, "right": sum(g.values()), **kind, "accuracy_on_decided": sum(g.values()) / n,
+                "overall_non_decided_wrong": sum(g.values()) / len(rs)}
+
+    rep = {"what": "the fine-tuned 9B parser on the private test, every half point settled as 1 or 0 by the owner, aggregate only",
+           "run": key["run"], "half_points_settled": len(new),
+           "rows": {LABEL["ft"]: figures(mine, a), "27B parser (B-Qwen, run 1)": figures(qwen, b)},
+           "fine_tuned_minus_27b": {"difference": sum(d) / len(d), "ci95_bootstrap": ab._bootstrap(d), "better": sum(v > 0 for v in d),
+                                    "worse": sum(v < 0 for v in d), "same": sum(v == 0 for v in d)}}
+    out.write_text(json.dumps(rep, indent=1), encoding="utf-8")
+    print(json.dumps(rep, indent=1), "->", out)
+    return rep
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("cmd", choices=["sheet", "regrade", "score"])
+    ap.add_argument("cmd", choices=["sheet", "regrade", "score", "halves", "score-halves"])
     ap.add_argument("--page", choices=["both", "full"], default="both")
     a = ap.parse_args(argv)
+    if a.cmd == "halves":
+        halves()
+        return
+    if a.cmd == "score-halves":
+        score_halves(sys.stdin.read())
+        return
     page = dict(FULL) if a.page == "full" else {}
     if a.cmd == "sheet":
         sheet(**page)

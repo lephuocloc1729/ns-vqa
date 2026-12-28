@@ -445,6 +445,7 @@ Final result, the owner's grades, an undecided question counted as wrong (`priva
 
 - **No difference is clear:** every range includes zero. Fine-tuning didn't improve final accuracy on the private test, although it improved parsing on the gold set (66/83 against 53/83).
 - Both results are reported whatever they are. Nothing is tuned or run again because of them.
+- **Right or wrong only, for the thesis** (owner, 2026-12-28): the fine-tuned run's one half point was settled as right on its own page (`grade_private halves`, `score-halves`). The fine-tuned 9B then has 68 (46.6%), Natural QA 41; minus the 27B: -2.7 [-9.6, +4.1], 12 better, 16 worse, 118 the same. The table above keeps the first grades. The other rows' half points, if any, are not settled.
 
 ### Why the fine-tuned parser gives invalid programs (2026-12-28)
 
@@ -499,6 +500,31 @@ On the Mac, through the tunnel, the three checks on `parser_dev` (version 1: 44 
 ```
 
 Rules, fixed before the run: 49 or more with `full` counts as better; anything less keeps version 1 as it is. The retry has its own rule above. `parser_dev` was used to choose version 1, so none of these is a result to report. A setting that passes becomes a new version and needs the unused test set (48 `public_holdout` questions) before it replaces version 1.
+
+### Results (2026-12-28)
+
+**Private run** `private-ftfull-88c417da9265` (commit `471af24`): 146 answers, 104 decided, Yes/No 33 of 70. Parser: 126 ok, 11 out of scope, 9 invalid. Paired on Yes/No: 10 better and 4 worse than version 1 with the mini prompt (27), 5 better and 7 worse than the untuned 9B with the full prompt (35). Natural QA: 9 new answers graded, 44 kept an earlier grade; all 6 check rows got December's grade again; the owner changed 2 of ChatGPT's 15 grades. The 9B was served with one slot of 32,768 tokens, because three slots didn't fit beside the 27B.
+
+| Parser (private, 146, the owner's grades) | Overall | Yes/No (70) | Natural QA (76) |
+|---|---|---|---|
+| Fine-tuned 9B, full prompt | 72.0 (49.3%) | 33 | 39.0 |
+| Fine-tuned 9B, mini prompt (version 1) | 67.5 (46.2%) | 27 | 40.5 |
+| Untuned 9B, full prompt | 71.0 (48.6%) | 35 | 36.0 |
+| 27B, full prompt | 72.0 (49.3%) | 31 | 41.0 |
+
+Full prompt minus version 1: +3.1 points [-3.4, +9.2]; minus the untuned 9B: +0.7 [-5.5, +6.8]; minus the 27B: 0.0 [-6.2, +6.2]. No difference is clear. It was decided after the other scores were known, so it is an extra comparison; version 1's 46.2% stays the fine-tuned parser's reported result.
+
+**`parser_dev`** (60; for choosing, not a result to report), version 1's adapter:
+
+| Setting | Right | Invalid | Out-of-scope questions recognised (of 4) |
+|---|---|---|---|
+| `mini` (version 1) | 44 | 4 | 3 |
+| `full` | 44 | 0 | 0 |
+| `mini` with the better retry | 46 | 1 | 3 |
+| `short` | 43 | 1 | 3 |
+
+- **`full`: no improvement** (8 questions better, 8 worse), under the 49 the rule asks for. It removes the invalid programs and loses the out-of-scope ones.
+- **The better retry:** of the 4 invalid programs, 2 became right, 1 stayed invalid and 1 (`train_152`) became a wrong out-of-scope reply. Nothing else changed.
 
 ## Version 2, step 2: the data (no GPU; plan `docs/plans/finetune-parser-v2.md`)
 
