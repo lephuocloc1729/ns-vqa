@@ -413,6 +413,19 @@ Both systems at commit `b161ba9` on one RTX 5090, the 87 train_dev questions, no
 - **Time:** the tuned parser takes about 1.6 s a question through the tunnel, from about 540 prompt tokens. B-Qwen ran on stored programs, so the two systems' times per question can't be compared.
 - **Runs:** `system_b_ft_fb762d3a8490.jsonl` and `system_b_qwen_052ae5b7a558.jsonl` in `eval/runs/perception/` (gitignored, read-only).
 
+### The one private run (2026-12-28; grading not done yet)
+
+`eval/e2e_private_ft.py`, run id `private-ft-c810db73f0e9`, commit `581f78a`, frozen in `eval/frozen_private_ft.json`. 146 questions, B-Qwen's stored photo readings, no Claude call.
+
+| System | Decided | Yes/No right (of 70) | Parser: ok / out of scope / invalid |
+|---|---|---|---|
+| Fine-tuned 9B parser (`system_b_ft`) | 102/146 | 27 (38.6%) | 126 / 10 / 10 |
+| B-Qwen, 27B parser (ablation run 1) | 104/146 | 31 (44.3%) | 131 / 15 / 0 |
+
+- **Overall accuracy waits for the 76 Natural QA questions.** 39 of the new system's answers are word for word answers the owner graded in December and keep that grade; 19 are new.
+- **The tuned parser's weak point:** on 10 questions it gave no valid program after its retry. The 27B always did.
+- **Grading** (`eval/finetune/grade_private.py`): one page of 31 rows, the 19 new answers and 12 of B-Qwen's mixed in as a check. ChatGPT first, then the owner. The assistant never sees the grades; only the final totals are printed.
+
 ## Decision rules (fix them before the first result)
 
 | Result | Choice |
