@@ -1,0 +1,11 @@
+{
+  "what": "the fine-tuned parser's one private run (owner, 2026-12-28); its existence blocks a second run",
+  "run_id": "private-ft-c810db73f0e9",
+  "started": "2026-12-28T02:03:52+00:00",
+  "git_commit": "581f78af84393259e0e0d44f4cc43f2a2256c9ff",
+  "status": "finished",
+  "frozen_record_sha256": "c739814d85f1962ca784a3b32d8c5eb45b4978a3ac5a3441b0579d960a3c6169",
+  "replay_dir": "private_run/private-ft-c810db73f0e9",
+  "finished": "2026-12-28T02:09:58+00:00",
+  "report": "private_ft_aggregate_private-ft-c810db73f0e9.json"
+}

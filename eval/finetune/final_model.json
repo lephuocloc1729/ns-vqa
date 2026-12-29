@@ -1,0 +1,12 @@
+{
+  "adapter": "round2_b/epoch3.gguf",
+  "adapter_sha256": "9d0a637ceecb209863852b28585d9fd4c1f4ab9e48e18eda649eaaabca65dc97",
+  "model": "qwen3.5-9b-q4_k_m",
+  "model_sha256": "d784ce9eda1a5a7b51e8f705a9e6310844bf4f173654d115823c775fdea56d43",
+  "prompt": "mini",
+  "train_sha256": "1ea0ad8dca0ba6e879426109079fd3a20c9fa85b7452d70e2e57a509ae501de9",
+  "learning_rate": 0.0001,
+  "epoch": 3,
+  "parser_dev_right": "44/60",
+  "approved": "owner, 2026-12-28, before the gold or train_dev was run"
+}

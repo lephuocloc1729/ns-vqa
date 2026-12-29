@@ -25,7 +25,7 @@ from vqa.llm.client import LLMBadJSON, LLMClient, LLMError
 from vqa.llm.local_client import LocalLLMClient, client_for
 from vqa.llm.spend import SpendGuard, SpendLimitExceeded
 from vqa.parsing import validator
-from vqa.parsing.prompt import system_prompt
+from vqa.parsing.prompt import names_retry, system_prompt
 from vqa.parsing.wire import explain, from_wire, json_schema, to_query
 from vqa.perception.wire import PLACEHOLDER
 from vqa.reasoning.engine import Engine
@@ -52,7 +52,8 @@ class ClaudeParser:
     def __init__(self, *, llm: LLMClient | LocalLLMClient | None = None, model: str = DEFAULT_MODEL,
                  effort: str | None = DEFAULT_EFFORT, prompt_version: str = "v6",
                  context_year: int | None = None, engine: Engine | None = None,
-                 guard: SpendGuard | None = None, max_tokens: int = 4096) -> None:
+                 guard: SpendGuard | None = None, max_tokens: int = 4096,
+                 names_retry_version: str | None = None) -> None:
         self.llm = llm or client_for(model, role="parser", guard=guard or SpendGuard())
         if isinstance(self.llm, LocalLLMClient):   # System B: the wire schema constrains the reply
             self.llm.schemas.setdefault("parse", json_schema())
@@ -61,6 +62,9 @@ class ClaudeParser:
         self.context_year = context_year
         self.engine = engine or Engine()
         self.max_tokens = max_tokens
+        # For a prompt without the sign table (v18-mini): an invented sign name gets the real names in the
+        # one retry (prompts/parser-retry/). Off by default and in every profile: not tried on a model yet.
+        self.names_retry_version = names_retry_version
         self._system = system_prompt(prompt_version)
 
     def _user(self, question: str, signs: list[str] | None) -> str:
@@ -126,6 +130,8 @@ class ClaudeParser:
 
     def _retry(self, raw: str, errs: list[str]) -> list[dict]:
         msg = "That answer is not valid: " + "; ".join(errs) + ". Reply with only the corrected JSON object."
+        if self.names_retry_version:
+            msg = names_retry(errs, self.prompt_version, self.names_retry_version) or msg
         if self.prompt_version in self.ECHO_VERSIONS:
             return [{"role": "assistant", "content": raw or "(empty reply)"}, {"role": "user", "content": msg}]
         return [{"role": "assistant", "content": PLACEHOLDER}, {"role": "user", "content": msg}]

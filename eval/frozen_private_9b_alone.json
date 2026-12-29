@@ -1,0 +1,241 @@
+{
+  "what": "B-Qwen with the fine-tuned 9B reading the photos alone (its full reading and its sign names) on the private test, one run (owner, 2026-12-29)",
+  "profile": "private_alone",
+  "system": {
+    "what": "B-Qwen (plan parts 5 and 7): the 27B reads the whole photo, no YOLO backup",
+    "profile": "system_b_qwen",
+    "pipeline_config": {
+      "perception_model": "claude-haiku-5-5",
+      "scene_version": "v5",
+      "scene_fallback": false,
+      "parser_model": "local",
+      "parser_effort": null,
+      "parser_version": "v18",
+      "context_year": 2025,
+      "writer_version": "v3",
+      "answer_fallback_version": "v2",
+      "guide_reading": true,
+      "reading_policy": "higher_confidence",
+      "scene_rerun": false,
+      "scope_check": true,
+      "no_signs_direct": true,
+      "perception_backend": "yolo",
+      "vision_model": "local",
+      "writer_model": "local",
+      "answer_fallback_model": "local",
+      "vlm_when_empty": false,
+      "vlm_when_undecided": false,
+      "vlm_first": true,
+      "read_plates": false,
+      "yolo_backup": false
+    },
+    "run_specific_fields": [
+      "cache_dir",
+      "cache_only",
+      "max_spend"
+    ],
+    "scene_fallback": {
+      "policy": "crop_always",
+      "chosen_policy": "crop_always",
+      "drop_own_alt_on_agree": true,
+      "tiles": true,
+      "crops": true,
+      "describe": {
+        "tile": "scene/v5-tile@d5269387761f",
+        "crop": "scene/v5-crop@cee1140f62d7",
+        "policy": "crop_always",
+        "drop_own_alt_on_agree": true
+      }
+    },
+    "prompts": {
+      "scene": {
+        "id": "scene/v5@7a3291ea5dff",
+        "sha256": "7a3291ea5dff2e1c3704fdbe035f33741b3f58f76037874cd18f79ecea21792a",
+        "model": "claude-haiku-5-5",
+        "effort": "medium",
+        "max_tokens": 8000
+      },
+      "scene_tile": {
+        "id": "scene/v5-tile@d5269387761f",
+        "sha256": "d5269387761fa32478358622966022d4ac75fe27c9b9e3be813bed68a009d598",
+        "model": "claude-haiku-5-5",
+        "effort": "medium",
+        "max_tokens": 8000
+      },
+      "scene_crop": {
+        "id": "scene/v5-crop@cee1140f62d7",
+        "sha256": "cee1140f62d7533306c43fd906ed4955b1d3bae790ce06a52fd72d0ed4a91dec",
+        "model": "claude-haiku-5-5",
+        "effort": "medium",
+        "max_tokens": 3000
+      },
+      "parser": {
+        "id": "parser/v18@b370b923cccb",
+        "sha256": "b370b923cccb21e55b4c0842fdb73d1cced4d5871124eb445ce88aa30d0d0c5d",
+        "model": "local",
+        "effort": null
+      },
+      "answer": {
+        "id": "answer/v3@7d0f2b8ddf1f",
+        "sha256": "7d0f2b8ddf1fad80f06b7e56346ebeced17e60616409089c2557b6030a1a810b",
+        "model": "claude-haiku-5-5",
+        "effort": "low",
+        "max_tokens": 1200
+      },
+      "answer_fallback": {
+        "id": "answer_fallback/v2@8678a19681a9",
+        "sha256": "8678a19681a93267548117372239d113225880ff45f937dc694fce358a9828f5",
+        "model": "claude-sonnet-5-5",
+        "effort": "medium",
+        "max_tokens": 1500,
+        "output_schema": "schema.json"
+      },
+      "judge": {
+        "id": "judge/v1@7c500c35df27",
+        "sha256": "7c500c35df277ba23e7f0cf39ab66e6bca81c84f13a4ea6316f52d2ff9426c57",
+        "model": "claude-opus-5-5",
+        "effort": "medium",
+        "max_tokens": 1500
+      },
+      "guide": {
+        "id": "scene/v5-guide@b217c43f3b57",
+        "sha256": "b217c43f3b57e8b7333c91b147a8b60c0302f8c8681432f1981fcf57c24eb31c",
+        "model": "claude-haiku-5-5",
+        "effort": "medium",
+        "max_tokens": 6000,
+        "on": true
+      }
+    },
+    "excluded_switches": [
+      "answer_fallback"
+    ],
+    "engine_code": {
+      "files": 77,
+      "sha256": "0263342b11cafbdca085774d41421751d3e820e00a7219397e86418795064ee7",
+      "covers": [
+        "vqa/**/*.py",
+        "kb/**/*.pl",
+        "kb/**/*.yaml"
+      ]
+    },
+    "v6_fields_off": [
+      "signals"
+    ],
+    "engine_switches": {
+      "asked_only": true,
+      "confusable_pairs": false,
+      "one_sign_g1": true,
+      "several_signs": true,
+      "sign_chart_signs": 20,
+      "sign_charts": true,
+      "stated_exceptions": false
+    },
+    "system_b": {
+      "yolo": {
+        "manifest": "models/yolo26m_vtsdb100.yaml",
+        "sha256": "3750a9ecec127485d4c4c520fe98ee12317cd1da14707a3d3419fc76390f6e94",
+        "classes": 92
+      },
+      "reader_prompt": "yolo-reader/v1@b2b8515fde05",
+      "scope_prompt": "scope/v1@de7b62393e51",
+      "local_models": {
+        "parser": "local:qwen3.5-27b-q4_k_m",
+        "writer": "local:qwen3.5-27b-q4_k_m",
+        "vision": "local:qwen3.5-9b-signs-ft",
+        "answer_fallback": "local:qwen3.5-9b-signs-ft"
+      }
+    }
+  },
+  "scenes_from": {
+    "run": null,
+    "read_by": {
+      "model": "qwen3.5-9b-signs-ft",
+      "model_file_sha256": "d784ce9eda1a5a7b51e8f705a9e6310844bf4f173654d115823c775fdea56d43",
+      "mmproj_sha256": "97f420245a85ce129bb764e86a5e21e27d782fe6d6056c6839b9c5fdb8f38289",
+      "adapter_gguf_sha256": "b3fe1bd48d950eda3c99d33988da547867120be3809454adb871106a034f4961",
+      "llama_cpp": "441d0459869d534e94919e61c2193b4b7e8ef4a4"
+    }
+  },
+  "compared_with": {
+    "row": "qwen",
+    "run": "ablation-qwen-7370e00c7c46",
+    "records_sha256": "64656589c33fcbf2aca79d2f93512c3cf236a73a1a0ba1ae73ed9450fcb0d0f1"
+  },
+  "parses_from": {
+    "run": "system-b2-f5d2fdda3b4c",
+    "records_sha256": "4510f3ee0f311b0a37d2c0a6877b53bbec119eef8018f17d7d063ba98170c0ad"
+  },
+  "sign_names": {
+    "adapter_sha256": "0f90d4797e724f8a10b9b10be84035ef0b87ebdf8d5a77e4122acc39b80a5000",
+    "prompt_sha256": "7076f1c61827a40ce4ef55bb68a6ac73cc583767e27af581ac6c5155ec345336",
+    "listed": [
+      "DP.133",
+      "DP.135",
+      "P.101",
+      "P.102",
+      "P.103a",
+      "P.103b",
+      "P.103c",
+      "P.104",
+      "P.106a",
+      "P.106b",
+      "P.107",
+      "P.110a",
+      "P.112",
+      "P.115",
+      "P.116",
+      "P.117",
+      "P.118",
+      "P.123a",
+      "P.123b",
+      "P.124b",
+      "P.124c",
+      "P.125",
+      "P.127",
+      "P.128",
+      "P.130",
+      "P.131a",
+      "P.131b",
+      "P.131c",
+      "P.136",
+      "P.137",
+      "R.301a",
+      "R.301d",
+      "R.301e",
+      "R.302a",
+      "R.303",
+      "R.306",
+      "R.307",
+      "W.201a",
+      "W.201b",
+      "W.202a",
+      "W.203a",
+      "W.203b",
+      "W.203c",
+      "W.204",
+      "W.205a",
+      "W.205b",
+      "W.205c",
+      "W.205d",
+      "W.207a",
+      "W.207b",
+      "W.207c",
+      "W.208",
+      "W.210",
+      "W.215a",
+      "W.218",
+      "W.219",
+      "W.220",
+      "W.221b",
+      "W.224",
+      "W.225",
+      "W.227",
+      "W.236",
+      "W.239a",
+      "W.239b",
+      "W.244",
+      "W.245a"
+    ],
+    "join_sha256": "c43fb5812ef270fdabf1e7a54b9f71f381b49cbb7841e7afa3f567d347c94a73"
+  }
+}

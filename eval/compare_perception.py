@@ -17,6 +17,7 @@ train_dev may be read question by question; records go to the gitignored `eval/r
     .venv/bin/python eval/compare_perception.py run --system system_b_yolo
     .venv/bin/python eval/compare_perception.py run --system system_b_qwen
     .venv/bin/python eval/compare_perception.py run --system claude_scenes   # plan part 7: Claude's stored scenes
+    .venv/bin/python eval/compare_perception.py run --system system_b_ft     # B-Qwen with the fine-tuned parser
     .venv/bin/python eval/compare_perception.py estimate --runs RUN_A RUN_B
     .venv/bin/python eval/compare_perception.py judge --runs RUN_A RUN_B --max-spend 1
     .venv/bin/python eval/compare_perception.py report --runs RUN_A RUN_B
@@ -64,11 +65,17 @@ from eval.report import wilson_ci  # noqa: E402
 OUT = ROOT / "eval" / "runs" / "perception"
 PROGRAMS = OUT / "programs.jsonl"
 SCENE_CACHE = ROOT / "cache" / "scenes" / "system_b_dev"
-SYSTEMS = ("system_b_yolo", "system_b_qwen", "claude_scenes")
+SYSTEMS = ("system_b_yolo", "system_b_qwen", "claude_scenes", "system_b_ft", "qwen_signs")
 # claude_scenes (plan part 7, owner 2026-12-05): B-Qwen's pipeline with System A's own train_dev scenes, as
 # stored in its v18 dev run, in place of perception: Claude's perception with the 27B's parses and writer.
 CLAUDE_SCENES = ROOT / "eval" / "runs" / "e2e" / "dev_reparse_v18_916b52fcedf2.jsonl"
-PROFILE_OF = {"system_b_yolo": "system_b_yolo", "system_b_qwen": "system_b_qwen", "claude_scenes": "system_b_qwen"}
+PROFILE_OF = {"system_b_yolo": "system_b_yolo", "system_b_qwen": "system_b_qwen", "claude_scenes": "system_b_qwen",
+              "system_b_ft": "system_b_ft", "qwen_signs": "system_b_qwen"}
+# qwen_signs (docs/plans/finetune-perception-joined.md): B-Qwen's cached scenes with the fine-tuned 9B's sign names (`names`).
+# docs/plans/finetune-parser.md, part 6: B-Qwen with the fine-tuned parser. It parses each question itself,
+# through the whole pipeline, unless a programs file it parsed earlier is named (one model on the GPU at a
+# time). With the default scene cache its photos are read as B-Qwen's were.
+LIVE_PARSER = frozenset({"system_b_ft"})
 DECIDED = ("yes", "no", "value")
 
 
@@ -176,12 +183,15 @@ def reader_check(*, out_dir: Path = OUT, ids: list[str] | None = None, sdk=None,
 # ---------------------------------------------------------------- parse (once)
 
 def parse(*, out: Path = PROGRAMS, questions: list[dict] | None = None, sdk=None, threads: int = 3,
-          git=freeze.git_state) -> Path:
-    """Parse every train_dev question once with the profiles' local parser (parser v18 on the 27B)."""
+          git=freeze.git_state, system: str = "system_b_yolo") -> Path:
+    """Parse every train_dev question once with the profiles' local parser (parser v18 on the 27B), or with
+    the fine-tuned parser (`system_b_ft`, to its own file)."""
+    if system in LIVE_PARSER and out == PROGRAMS:
+        raise SystemExit(f"{system} has its own parser: name another file with --programs")
     if out.exists():
         raise SystemExit(f"{out} exists: the programs are parsed once, and both systems use them")
     qs = questions if questions is not None else ed.load_questions(with_answers=False)
-    pipe = _pipeline("system_b_yolo", sdk=sdk)
+    pipe = _pipeline(system, sdk=sdk)
     from vqa.parsing.claude_parser import ClaudeParser   # noqa: F401  (the profile's own parser)
 
     def one(q):
@@ -294,24 +304,60 @@ def use_stored_scenes(pipe, scenes: dict[str, dict], image_path) -> None:
     pipe._perceive = lookup
 
 
-def run(system: str, *, programs: Path = PROGRAMS, out_dir: Path = OUT, questions: list[dict] | None = None,
+def use_sign_names(pipe, path: Path, qs: list[dict], reader: dict | None = None) -> None:
+    """Every scene gets the fine-tuned 9B's sign names (vqa/perception/sign_names.py)."""
+    from eval.finetune import sign_photos as sp
+    from vqa.perception.sign_names import join
+
+    reader = reader or sp.reader_id()
+    named, listed, perceive = sp.names(path, {q["image_id"] for q in qs}, reader), set(reader["listed"]), pipe._perceive
+
+    def joined(photo, **kw):
+        res, info = perceive(photo, **kw)
+        if res.ok and res.scene is not None:
+            res.scene, info["sign_names"] = join(res.scene, named[Path(photo).stem], listed, pipe.engine.catalog)
+        return res, info
+
+    pipe._perceive = joined
+
+
+def _parser_of(system: str) -> tuple[str, str]:
+    from app.api.profiles import PROFILES
+
+    p = PROFILES[PROFILE_OF[system]]
+    return p["parser_model"], p["parser_version"]
+
+
+def run(system: str, *, programs: Path | None = None, out_dir: Path = OUT, questions: list[dict] | None = None,
         sdk=None, image_path=None, threads: int = 3, git=freeze.git_state, cache_dir: Path | None = None,
-        claude_scenes: Path = CLAUDE_SCENES) -> Path:
+        claude_scenes: Path = CLAUDE_SCENES, names: Path | None = None, reader: dict | None = None) -> Path:
     if system not in SYSTEMS:
         raise SystemExit(f"--system must be one of {SYSTEMS}")
     g = git()
     if not g["clean"]:
         raise SystemExit("the git working tree is not clean: commit first, so the run records its code:\n  "
                          + "\n  ".join(g["dirty"]))
-    progs = load_programs(programs)
+    live = system in LIVE_PARSER and programs is None      # with a programs file: one model on the GPU at a time
+    programs = programs or PROGRAMS
+    if system in LIVE_PARSER and not live:
+        want, got = _parser_of(system), _jsonl(programs)[0]
+        if (got.get("parser_model"), got.get("parser_version")) != want:
+            raise SystemExit(f"{programs} was not parsed by {system}'s parser {want}")
+    progs = {} if live else load_programs(programs)
     qs = questions if questions is not None else ed.load_questions(with_answers=False)
-    if missing := [q["id"] for q in qs if q["id"] not in progs]:
+    if not live and (missing := [q["id"] for q in qs if q["id"] not in progs]):
         raise SystemExit(f"{len(missing)} questions have no stored program: run parse first")
     pipe = _pipeline(system, sdk=sdk, cache_dir=cache_dir)
-    pipe.parser = StoredParser(progs)
+    if not live:
+        pipe.parser = StoredParser(progs)
+    parser_model = getattr(pipe.parser.llm, "model", None) if live else None
     image_path = image_path or ed.ev.image_file
     if system == "claude_scenes":
         use_stored_scenes(pipe, stored_claude_scenes(claude_scenes), image_path)
+    if (system == "qwen_signs") != (names is not None):
+        raise SystemExit("qwen_signs needs the 9B's sign names, and only it takes them (--names)")
+    if names is not None:
+        use_sign_names(pipe, names, qs, reader)
     scenes: dict[str, Any] = {}                 # the scene each photo was answered from, for the report
     perceive = pipe._perceive
 
@@ -338,8 +384,9 @@ def run(system: str, *, programs: Path = PROGRAMS, out_dir: Path = OUT, question
     run_id = uuid.uuid4().hex[:12]
     c = pipe.config
     head = {"what": f"perception comparison on train_dev: {system}", "system": system, "run_id": run_id,
-            "git": g["commit"], "programs": str(programs.relative_to(ROOT)) if programs.is_relative_to(ROOT)
-            else str(programs), "created": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+            "git": g["commit"], "programs": f"parsed live by {parser_model}" if live
+            else str(programs.relative_to(ROOT)) if programs.is_relative_to(ROOT) else str(programs),
+            "created": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
             "config": {k: (str(v) if isinstance(v, Path) else v) for k, v in vars(c).items()},
             "vision_model": getattr(pipe._vision_client, "model", c.vision_model),
             "writer_model": getattr(pipe.writer.llm, "model", c.writer_model),
@@ -521,16 +568,21 @@ def main() -> None:
     ap.add_argument("--max-spend", type=float)
     ap.add_argument("--threads", type=int, default=3)
     ap.add_argument("--cache-dir", type=Path, help="run: a fresh scene cache, so every photo is read again")
+    ap.add_argument("--programs", type=Path, help="parse / run system_b_ft: its own programs file, so the 9B and "
+                                                  "the 27B need not be served together")
+    ap.add_argument("--names", type=Path, help="run qwen_signs: the 9B's sign names for the train_dev photos")
     ap.add_argument("--limit", type=int, default=20, help="parse-check: how many train_dev questions")
     a = ap.parse_args()
     if a.cmd == "reader-check":
         reader_check()
     elif a.cmd == "parse":
-        parse(threads=a.threads)
+        parse(threads=a.threads, system=a.system or "system_b_yolo",
+              out=a.programs.resolve() if a.programs else PROGRAMS)
     elif a.cmd == "run":
         if not a.system:
             raise SystemExit("run needs --system")
-        run(a.system, threads=a.threads, cache_dir=a.cache_dir.resolve() if a.cache_dir else None)
+        run(a.system, threads=a.threads, programs=a.programs.resolve() if a.programs else None,
+            cache_dir=a.cache_dir.resolve() if a.cache_dir else None, names=a.names)
     elif a.cmd == "parse-check":
         parse_check(limit=a.limit)
     elif a.cmd == "agree":

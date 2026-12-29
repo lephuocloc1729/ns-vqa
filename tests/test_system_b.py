@@ -32,7 +32,7 @@ class KeyedServer:
     """A fake llama-server whose reply depends on the request's system prompt, so the order in
     which the pipeline's parallel calls arrive does not matter."""
 
-    def __init__(self, replies: dict[str, object]):
+    def __init__(self, replies: dict[str, object], served: str = MODEL_ID):
         self.replies, self.requests = replies, []
         outer = self
 
@@ -49,7 +49,7 @@ class KeyedServer:
                 self.wfile.write(data)
 
             def do_GET(self):
-                self._send({"object": "list", "data": [{"id": MODEL_ID}]})
+                self._send({"object": "list", "data": [{"id": served}]})
 
             def do_POST(self):
                 req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))

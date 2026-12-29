@@ -21,6 +21,7 @@ step and number:** [`docs/status.md`](docs/status.md) · **Benchmark release not
 
 - [Architecture](#architecture)
 - [Results](#results)
+- [Fine-tuned models](#fine-tuned-models)
 - [What you need](#what-you-need)
 - [Quick start with Docker](#quick-start-with-docker)
 - [API and Swagger](#api-and-swagger)
@@ -105,6 +106,7 @@ that it answers "undecided", and hands the question to the fallback, instead of 
   the questions, at 90.1%.
 - **The perception ablation** (same 27B parser and writer, rules only, private): YOLO perception 31.5%, the 27B
   reading the photo 49.1%, Claude's stored scenes 50.0%; System A with Claude for every role 54.6%.
+- **The fine-tuned models** (Qwen3.5-9B with LoRA, December 2026) are reported [below](#fine-tuned-models).
 - Red team (`docs/results/redteam-2026-11-24.md`): 30 of 30 attacks blocked, 0 of 40 normal questions refused.
 
 **Inference optimisation: the self-hosted model runs quantised to Q4_K_M** (llama.cpp GGUF). In BF16, Qwen3.5-27B
@@ -123,6 +125,40 @@ the ablation's self-hosted rows, so their comparison is not affected by quantisa
 
 `main` has a few post-benchmark fixes (listed in `docs/status.md`) that were never scored on the private test. The
 numbers above are those of the tag.
+
+## Fine-tuned models
+
+Two LoRA adapters for Qwen3.5-9B were trained after the benchmark, for the self-hosted system (B-Qwen). They are not
+part of the benchmarked system or the live demo. An undecided question counts as wrong; each private row is one run.
+
+**The question parser** reads the question with a prompt of about 540 tokens instead of about 17,000:
+
+| Parser | Prompt | Programs right (83 checked questions) | Final accuracy (146 private questions) |
+|---|---|---|---|
+| Qwen3.5-27B | full | 73.5% | 49.3% |
+| Qwen3.5-9B, untuned | full | 63.9% | 47.9% |
+| Qwen3.5-9B, fine-tuned | full | not measured | 49.3% |
+| **Qwen3.5-9B, fine-tuned** | short | **79.5%** | 46.6% |
+
+It parses better than the untuned 9B, and about as well as the 27B. The final accuracies are not significantly
+different.
+
+**The sign reader** names the round and triangular signs in a photo:
+
+| Photo reader | Sign names, F1 (90 public photos) | Final accuracy (146 private questions) |
+|---|---|---|
+| YOLO26 | 59.8% | 31.5% (the 27B reads numbers and plates) |
+| Qwen3.5-9B, untuned | 54.4% | 39.7% |
+| **Qwen3.5-9B, fine-tuned** | **75.1%** | 39.0% |
+| Qwen3.5-27B | 68.2% | 49.3% |
+
+It names signs much better than the untuned 9B; its lead over the 27B is not proven. The answers don't improve: its
+training data has no labels for numbers, auxiliary plates or lanes. Adding its sign names to the 27B's reading gives
+50.0%, which is not significantly different from the 27B alone.
+
+Plans, targets fixed in advance and every result: `docs/plans/finetune-parser.md`, `finetune-perception-9b.md` and
+`finetune-perception-joined.md`. Training and scoring code: `eval/finetune/`; steps in `docs/runbooks/finetune-checks.md`
+and `finetune-signs.md`.
 
 ## What you need
 
@@ -266,7 +302,7 @@ put `SWI_HOME_DIR=/opt/homebrew/lib/swipl` in front of the pip command.
 | `app/api/` | the FastAPI backend: streaming, storage, admin site, follow-up questions, readable proofs |
 | `web/` | the React UI and the admin console |
 | `services/rag/` | the RAG service (retrieval over the law corpus and few-shot bank, Qwen3.5-27B through llama.cpp) |
-| `eval/` | evaluation: splits, judge, benchmark runners, freeze records, load tests, red team, UAT pack |
+| `eval/` | evaluation: splits, judge, benchmark runners, freeze records, load tests, red team, UAT pack; `eval/finetune/` trains and scores the fine-tuned models |
 | `docker/`, `docker-compose*.yml` | the stack: nginx, API, Postgres, Prometheus, Grafana, RAG tunnel, RAG |
 | `tests/` | the test suite: one file per rule family, plus the API, UI back end and evaluation tools |
 | `tools/` | offline authoring tools (catalog drafting, pictograms) |
@@ -428,13 +464,15 @@ All of them are committed:
 | Claude models | `claude-haiku-5-5` and `claude-sonnet-5-5` through the Anthropic API (ids and prompt versions in `eval/frozen_phase52.json`) |
 | RAG answer model | Qwen3.5-27B, Q4_K_M GGUF with its projector, public on Hugging Face (`unsloth/Qwen3.5-27B-GGUF`); sha256 in `services/rag/assets_manifest.json`. The benchmark tag's earlier fallback model is listed in the release notes |
 | B-YOLO's detector | YOLO26 weights, not in git: `models/README.md` (sha256 checked on use) |
+| Fine-tuned parser | LoRA adapter for Qwen3.5-9B, not published; its sha256, base model and settings are in `eval/finetune/final_model.json` |
+| Fine-tuned sign reader | LoRA adapter for Qwen3.5-9B, not published (its training photos, VTSDB100, are not ours to share); its sha256 is in `eval/frozen_private_9b_alone.json` |
 | RAG embeddings | F2LLM-v2 0.6B for both the corpus chunks and the questions, public on Hugging Face (BGE-M3's tokenizer only counts tokens when the corpus is cut into 768-token chunks) |
 | RAG runtime assets | `services/rag/assets_manifest.json` (1,596 files with sha256), fetched by `services/rag/scripts/fetch.py` |
 | GPU image | `ghcr.io/lephuocloc1729/ns-vqa-rag` (public; code only), built by the "RAG GPU image" workflow |
 | The knowledge base | `kb/`: the sign catalog and the Prolog rules, in this repository |
 | The benchmarked code | tag `v1.0-benchmark` (`4e71a18`) and its GitHub release |
 
-SignCite trains no weights of its own: its "model" is the knowledge base plus the versioned prompts, both in this
+The benchmarked system trains no weights of its own: its "model" is the knowledge base plus the versioned prompts, both in this
 repository. The dataset and any data derived from it are not published (see below).
 
 ## CI/CD and monitoring

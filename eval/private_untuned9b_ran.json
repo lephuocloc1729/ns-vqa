@@ -1,0 +1,11 @@
+{
+  "what": "the self-hosted system with the untuned 9B parser and the full prompt on the private test, one run (owner, 2026-12-28); its existence blocks a second run",
+  "run_id": "private-untuned9b-ee4f67917002",
+  "started": "2026-12-28T02:16:23+00:00",
+  "git_commit": "0dd1bb7c99b27ea134f1422e83a9d096352ee56b",
+  "status": "finished",
+  "frozen_record_sha256": "00c612400ab2983113f8e1a9b1b848cbf089945672d8b10cdc0705b5a84186fb",
+  "replay_dir": "private_run/private-untuned9b-ee4f67917002",
+  "finished": "2026-12-28T02:21:26+00:00",
+  "report": "private_untuned9b_aggregate_private-untuned9b-ee4f67917002.json"
+}
