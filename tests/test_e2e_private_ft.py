@@ -319,3 +319,21 @@ def test_only_the_frozen_9b_may_read(alone, monkeypatch):
     with pytest.raises(SystemExit):
         alone.read()
     assert alone.nine.requests == []
+
+
+def test_the_untuned_9b_alone_joins_no_names(alone, monkeypatch):
+    un = KeyedServer({SCENE: P104_SCENE}, served=ft.UNTUNED_NINE["model"])
+    monkeypatch.setenv("VQA_LOCAL_VISION_MODEL", ft.UNTUNED_NINE["model"])
+    monkeypatch.setenv("VQA_LOCAL_VISION_BASE_URL", un.url)
+    frozen = ft.write_frozen(alone.root / "frozen_alone_untuned.json", alone.replay, alone.qwen, row="alone_untuned", **alone.kw)
+    rec = json.loads(frozen.read_text())
+    assert "sign_names" not in rec and rec["scenes_from"]["read_by"]["adapter_gguf_sha256"] is None
+    seen = []
+    folder = alone.read(row="alone_untuned", frozen=frozen, sentinel=alone.root / "alone_untuned_ran.json", adapter=seen.append)
+    assert folder.name == "alone-untuned-reading" and len(seen) == 1 and alone.nine.requests == []
+    un.close()
+    with pytest.raises(SystemExit, match="takes no --names"):
+        _joined(alone, "alone_untuned", _names(alone, [["P.104"], ["P.104"]]))
+    rep = json.loads(_joined(alone, "alone_untuned", None).read_text())
+    assert rep["questions"] == len(SECRET_QS) and "join" not in rep and WRITER in alone.server.requests
+    assert not (alone.root / "alone_ran.json").exists()

@@ -127,3 +127,24 @@ def test_half_points_are_settled_as_right_or_wrong(world, capsys):
     assert "gold-" not in said and "Câu" not in said and "ft b" not in said
     with pytest.raises(SystemExit, match="settled once"):
         gp.score_halves("1=1 2=0", **kw)
+
+
+def test_the_9b_alone_is_compared_with_the_27b(world, capsys):
+    root, replay, marks = world
+    _write(replay, "private-alone-1", {"a": "same", "b": "ft b", "c": "alone c", "d": None, "e": None})
+    marks["alone"] = root / "alone.json"
+    marks["alone"].write_text(json.dumps({"status": "finished", "run_id": "private-alone-1"}))
+    for run, own in (("private-ft-1", {"a": 1.0, "b": 1.0, "c": 0.0}), ("private-untuned9b-1", {"b": 1.0, "c": 0.0, "e": 1.0})):
+        g = [json.loads(x) for x in (replay / run / ab.GRADES).read_text().splitlines()]
+        (replay / run / ab.OWNER_GRADES).write_text("".join(json.dumps(
+            {**r, "correct": None if not r["decided"] else own.get(r["id"], r["correct"])}) + "\n" for r in g))
+    page = {"folder": "ft_grading_alone", "graded_runs": {k: marks[k] for k in ("ft", "untuned")}}
+    rep = gp.sheet(replay_root=replay, sentinels={"alone": marks["alone"]}, sentinel_dir=root, questions=QS, **page)
+    assert rep["new_answers"] == 1 and rep["keep_an_earlier_grade"] == {"alone": 2}             # a from December, b from the first page
+    n = rep["rows"]
+    gp.regrade(" ".join(f"{i}=1" for i in range(1, n + 1)), replay_root=replay, image_path=lambda i: root / f"{i}.jpg", folder=page["folder"])
+    got = gp.score(" ".join(f"{i}=1" for i in range(1, n + 1)), replay_root=replay, sentinel_dir=root, out_dir=root, **page)
+    f = got["rows"][gp.LABEL["alone"]]
+    assert (f["decided"], f["right"], f["overall_non_decided_wrong"]) == (3, 3.0, pytest.approx(0.6))
+    assert got["alone_minus_qwen"]["difference"] == pytest.approx(0.0) and "in perception" in got["what"]
+    assert "gold-" not in capsys.readouterr().out

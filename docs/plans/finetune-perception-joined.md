@@ -131,3 +131,15 @@ The owner wants the fine-tuned model to read the photos **without the 27B**. Tri
 | 27B (B-Qwen, run 1) | 31 | 104 |
 | 27B with the 9B's sign names (row signs) | 32 | 102 |
 | **Fine-tuned 9B alone (row alone)** | **26** | 99 |
+
+**Graded (owner, 2026-12-29), all 146 questions, undecided counts as wrong:**
+
+| Photos read by | Decided | Right | Accuracy |
+|---|---|---|---|
+| 27B (B-Qwen, run 1) | 104 | 72 | 49.3% |
+| **Fine-tuned 9B alone** | 99 | 57 | **39.0%** |
+
+- Difference: -10.3 points (95% range -17.8 to -2.7); 8 questions better, 23 worse, 115 the same. **Clearly below the 27B.**
+- The owner changed 6 of ChatGPT's 36 grades; 16 of 17 repeated answers got December's grade.
+
+**The "before" row (owner, 2026-12-29, decided after this accuracy was known):** the untuned 9B reads the private photos alone with today's prompt, once (`--row alone_untuned`), so that the effect of the sign training on the answers can be seen. Also decided the same day: all five rows of the sign test read the other 45 public photos (`public_holdout`, no sign list yet), an addition to the planned 45-photo test.

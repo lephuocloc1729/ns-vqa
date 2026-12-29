@@ -23,6 +23,10 @@ fine-tuned run's half-point answers 1 or 0 on their own page. The recorded grade
 `--page full` does the same for the later run of the fine-tuned parser with the full prompt (row ft_full), in its own
 folder ft_grading_full/. The grades given on the first page are kept for the same answers, and the run is compared with
 the three rows of that page, whose recorded grades don't change.
+
+`--page alone` (owner, 2026-12-29) does it for the fine-tuned 9B reading the photos alone (row alone), in
+ft_grading_alone/, and `--page alone-untuned` for the untuned 9B reading alone, in ft_grading_alone_untuned/, and `--page signs` for the two runs with its sign names in the 27B's scenes (rows signs and both), in
+ft_grading_signs/, after that. Grades given on an earlier page are kept for the same answers.
 """
 
 from __future__ import annotations
@@ -53,6 +57,16 @@ LABEL = {"ft": "fine-tuned 9B parser, short prompt", "untuned": "untuned 9B pars
 SENTINELS = {row: ft.ROWS[row].sentinel for row in LABEL}
 LABEL["ft_full"] = "fine-tuned 9B parser, full prompt"
 FULL = {"folder": "ft_grading_full", "sentinels": {"ft_full": ft.ROWS["ft_full"].sentinel}, "graded_runs": SENTINELS}
+LABEL |= {"alone": "photos read by the fine-tuned 9B alone, 27B parser", "signs": "photos read by the 27B with the fine-tuned 9B's sign names, 27B parser",
+          "both": "photos read by the 27B with the fine-tuned 9B's sign names, fine-tuned 9B parser"}
+BEFORE = {**SENTINELS, **FULL["sentinels"]}
+ALONE = {"folder": "ft_grading_alone", "sentinels": {"alone": ft.ROWS["alone"].sentinel}, "graded_runs": BEFORE}
+SIGNS = {"folder": "ft_grading_signs", "sentinels": {r: ft.ROWS[r].sentinel for r in ("signs", "both")},
+         "graded_runs": {**BEFORE, **ALONE["sentinels"]}}
+LABEL["alone_untuned"] = "photos read by the untuned 9B alone, 27B parser"
+ALONE_UNTUNED = {"folder": "ft_grading_alone_untuned", "sentinels": {"alone_untuned": ft.ROWS["alone_untuned"].sentinel},
+                 "graded_runs": {**BEFORE, **ALONE["sentinels"]}}
+PAGES = {"both": {}, "full": FULL, "alone": ALONE, "signs": SIGNS, "alone-untuned": ALONE_UNTUNED}
 
 
 def private_runs(sentinels: dict[str, Path]) -> dict[str, str]:
@@ -173,6 +187,16 @@ def score(text: str, *, replay_root: Path = ab.REPLAY, sentinel_dir: Path = ab.S
 
     def table(grades: dict[int, float]) -> tuple[dict[str, list[dict]], dict[str, Any]]:
         g = {row: grade_all(row, grades) for row in base}
+        if "alone_untuned" in g:                                 # before and after the sign training
+            u = g["alone_untuned"]
+            return g, {"rows": {LABEL["alone_untuned"]: figures(u), LABEL["alone"]: figures(earlier["alone"]),
+                                "27B parser (B-Qwen, run 1)": figures(qwen)},
+                       "alone_tuned_minus_untuned": minus(earlier["alone"], u), "alone_untuned_minus_qwen": minus(u, qwen)}
+        if set(g) & {"alone", "signs", "both"}:                  # each against the run that differs only in perception
+            return g, {"rows": {**{LABEL[row]: figures(rs) for row, rs in g.items()}, LABEL["ft"]: figures(earlier["ft"]),
+                                "27B parser (B-Qwen, run 1)": figures(qwen)},
+                       **{f"{row}_minus_{ft.ROWS[row].joined}": minus(rs, qwen if ft.ROWS[row].joined == "qwen" else earlier["ft"])
+                          for row, rs in g.items()}}
         if "ft_full" in g:
             full = g["ft_full"]
             return g, {"rows": {LABEL["ft_full"]: figures(full), **{LABEL[row]: figures(rs) for row, rs in earlier.items()},
@@ -186,13 +210,15 @@ def score(text: str, *, replay_root: Path = ab.REPLAY, sentinel_dir: Path = ab.S
     checks = [(n, r) for n, r in enumerate(key["rows"], 1) if not r["rows"]]
     rep = {"what": "the fine-tuned 9B parser with the full prompt on the private test, one run, the owner's grades, aggregate only"
                    if "ft_full" in base else
+                   "the fine-tuned 9B in perception on the private test, one run per row, the owner's grades, aggregate only"
+                   if set(base) & set(LABEL) - {"ft", "untuned"} else
                    "the fine-tuned and the untuned 9B parser on the private test, one run each, the owner's grades, aggregate only",
            "runs": key["runs"], **result, "with_chatgpts_grades": table(chatgpt)[1],
            "grading": {"rows": len(key["rows"]), "owner_changed_chatgpts_grade": sum(owner[n] != chatgpt[n] for n in owner),
                        "kept_an_earlier_grade": {row: len(c) for row, c in key["carried"].items()}, "check_rows": len(checks),
                        "check_rows_same_as_december": sum(owner[n] == r["earlier"] for n, r in checks),
                        "check_rows_sum_now_and_december": [sum(owner[n] for n, _ in checks), sum(r["earlier"] for _, r in checks)]}}
-    out = Path(out_dir) / f"{REPORT_PREFIX}{key['runs'].get('ft') or key['runs']['ft_full']}.json"
+    out = Path(out_dir) / f"{REPORT_PREFIX}{key['runs'].get('ft') or next(iter(key['runs'].values()))}.json"
     if out.exists():
         raise SystemExit(f"{out.name} exists: the runs are scored once")
     for row, rs in mine.items():
@@ -272,7 +298,7 @@ def score_halves(text: str, *, replay_root: Path = ab.REPLAY, sentinel_dir: Path
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("cmd", choices=["sheet", "regrade", "score", "halves", "score-halves"])
-    ap.add_argument("--page", choices=["both", "full"], default="both")
+    ap.add_argument("--page", choices=list(PAGES), default="both")
     a = ap.parse_args(argv)
     if a.cmd == "halves":
         halves()
@@ -280,7 +306,7 @@ def main(argv: list[str] | None = None) -> None:
     if a.cmd == "score-halves":
         score_halves(sys.stdin.read())
         return
-    page = dict(FULL) if a.page == "full" else {}
+    page = dict(PAGES[a.page])
     if a.cmd == "sheet":
         sheet(**page)
     elif a.cmd == "regrade":
