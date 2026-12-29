@@ -1,0 +1,11 @@
+{
+  "what": "B-Qwen with the fine-tuned 9B reading the photos alone (its full reading and its sign names) on the private test, one run (owner, 2026-12-29); its existence blocks a second run",
+  "run_id": "private-alone-77a7d46a7cb7",
+  "started": "2026-12-29T02:12:47+00:00",
+  "git_commit": "a27cb14074485bf0f8cadc224fb79f3d0272a792",
+  "status": "finished",
+  "frozen_record_sha256": "d5cd9ca9181bd89e36d89e372c076ebe332e0f7225b4021bc47c80270d0e8f98",
+  "replay_dir": "private_run/private-alone-77a7d46a7cb7",
+  "finished": "2026-12-29T02:15:23+00:00",
+  "report": "private_9b_alone_aggregate_private-alone-77a7d46a7cb7.json"
+}

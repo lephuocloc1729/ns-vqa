@@ -123,3 +123,11 @@ The owner wants the fine-tuned model to read the photos **without the 27B**. Tri
 - **Chosen by the owner: both readings joined ("Read twice"),** one private run (`--row alone`), compared with B-Qwen's run 1. The 27B still parses (stored) and writes.
 - The sign names of the private photos are the ones read this morning. The full reading is new and is made once, after the freeze.
 - **Decided after** the Yes/No and decided counts of rows signs and both were seen.
+
+**The private run** (`private-alone-77a7d46a7cb7`, frozen in `a27cb14`), before the Natural QA answers are graded. The 9B read all 104 photos; every question was answered again:
+
+| Photos read by | Yes/No right (of 70) | Decided (of 146) |
+|---|---|---|
+| 27B (B-Qwen, run 1) | 31 | 104 |
+| 27B with the 9B's sign names (row signs) | 32 | 102 |
+| **Fine-tuned 9B alone (row alone)** | **26** | 99 |
