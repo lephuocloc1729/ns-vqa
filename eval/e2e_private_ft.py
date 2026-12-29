@@ -256,7 +256,7 @@ def write_frozen(path: Path | None = None, replay_root: Path = ab.REPLAY, sentin
 
 def guards(*, row: str = "ft", frozen: Path | None = None, sentinel: Path | None = None, qwen_sentinel: Path = QWEN_SENTINEL,
            replay_root: Path = ab.REPLAY, out_dir: Path = ep.OUT, git=freeze.git_state, ignored=ep.git_ignores,
-           **joined: Any) -> dict:
+           resume: bool = False, **joined: Any) -> dict:
     frozen, sentinel = frozen or ROWS[row].frozen, sentinel or ROWS[row].sentinel
     g = git()
     if not g["clean"]:
@@ -265,7 +265,11 @@ def guards(*, row: str = "ft", frozen: Path | None = None, sentinel: Path | None
         raise SystemExit(f"{Path(frozen).name} is missing: write it first (freeze)")
     if d := freeze.diff(freeze.load(frozen), live_record(replay_root, qwen_sentinel, row, **joined)):
         raise SystemExit("the live configuration differs from the freeze record:\n  " + "\n  ".join(d))
-    if Path(sentinel).exists() or list(Path(out_dir).glob(f"{ROWS[row].aggregate_prefix}*.json")):
+    if resume:                                                   # only a run that stopped before its aggregate
+        mark = json.loads(Path(sentinel).read_text(encoding="utf-8")) if Path(sentinel).exists() else {}
+        if mark.get("status") != "started" or mark["frozen_record_sha256"] != hashlib.sha256(Path(frozen).read_bytes()).hexdigest():
+            raise SystemExit(f"row {row} has no stopped run with this freeze record to finish")
+    if (Path(sentinel).exists() and not resume) or list(Path(out_dir).glob(f"{ROWS[row].aggregate_prefix}*.json")):
         raise SystemExit(f"row {row} has already run on the private test; it runs once")
     if not ignored(Path(replay_root) / "probe"):
         raise SystemExit(f"git does not ignore {replay_root}: the replay records must stay local")
@@ -306,7 +310,9 @@ def run(*, row: str = "ft", confirm_frozen: bool = False, questions: list[dict] 
         out_dir: Path = ep.OUT, frozen: Path | None = None, sentinel: Path | None = None,
         qwen_sentinel: Path = QWEN_SENTINEL, replay_root: Path = ab.REPLAY, git=freeze.git_state, ignored=ep.git_ignores,
         expected: dict | None = ep.EXPECTED, adapter: Callable[[str], None] | None = None, names: Path | None = None,
-        **joined: Any) -> Path:
+        resume: bool = False, **joined: Any) -> Path:
+    """`resume` finishes the row's one run after the program stopped: same run id and scenes, the answers it already
+    gave are kept as they are, and only the questions after them are answered."""
     from eval.finetune import sign_photos as sp
 
     if not confirm_frozen:
@@ -317,7 +323,7 @@ def run(*, row: str = "ft", confirm_frozen: bool = False, questions: list[dict] 
     frozen, sentinel = frozen or spec.frozen, sentinel or spec.sentinel
     adapter = adapter or (lambda url: adapter_on(url, spec.adapter))
     g = guards(row=row, frozen=frozen, sentinel=sentinel, qwen_sentinel=qwen_sentinel, replay_root=replay_root, out_dir=out_dir,
-               git=git, ignored=ignored, **joined)
+               git=git, ignored=ignored, resume=resume, **joined)
     image_path = image_path or ep.image_file
     qs = questions if questions is not None else ep.load_questions()
     counts = ep.preflight(qs, image_path, expected=expected)
@@ -339,10 +345,18 @@ def run(*, row: str = "ft", confirm_frozen: bool = False, questions: list[dict] 
             raise SystemExit("the 9B hasn't read all the private photos: read-alone first")
         unread, no_boards = set(reading["failed"]), len(reading["no_boards"])
 
-    run_id = f"{spec.run_prefix}{uuid.uuid4().hex[:12]}"
+    stopped = json.loads(Path(sentinel).read_text(encoding="utf-8")) if resume else None
+    run_id = stopped["run_id"] if stopped else f"{spec.run_prefix}{uuid.uuid4().hex[:12]}"
     replay = Path(replay_root) / run_id
-    replay.mkdir(parents=True)
-    ab.copy_scenes(READING[row] if spec.alone else SOURCE, replay / "scenes", replay_root)
+    done: dict[str, dict] = {}
+    if stopped:
+        done = ab.source_records(run_id, replay_root)
+        if list(done) != [q["id"] for q in qs][:len(done)]:
+            raise SystemExit("the stopped run's answers aren't the first questions, in order")
+        shutil.copy(replay / "records.jsonl", replay / f"records_first_{len(done)}.jsonl")
+    else:
+        replay.mkdir(parents=True)
+        ab.copy_scenes(READING[row] if spec.alone else SOURCE, replay / "scenes", replay_root)
     pipe, scenes, failed = stored_scenes(spec.profile, images, replay / "scenes", replay_root, unread, no_boards)
     # all stop here, before the sentinel, on any gap
     served = (writer_ready(pipe, row) if spec.alone else ab.check_local(pipe, yolo=False)["local"] if spec.joined
@@ -354,8 +368,9 @@ def run(*, row: str = "ft", confirm_frozen: bool = False, questions: list[dict] 
             shutil.copy(names, replay / "sign_names.jsonl")
         if spec.alone:
             changed = set(images)                              # another reader: no answer of the compared run is kept
-        # a photo the 27B couldn't read keeps its stored result, so its questions need no parse
-        pipe.parser = ab.IdParser(ab.stored_parses([q for q in qs if q["image_id"] not in failed], replay_root,
+        # a photo the 27B couldn't read keeps its stored result, so its questions need no parse; with another reader
+        # every question is answered again, and the pipeline parses it even when its photo couldn't be read
+        pipe.parser = ab.IdParser(ab.stored_parses([q for q in qs if spec.alone or q["image_id"] not in failed], replay_root,
                                                    parse_run(row, qwen_sentinel, joined.get("ft_sentinel"))))
     ab.use_scenes(pipe, scenes)
 
@@ -364,12 +379,16 @@ def run(*, row: str = "ft", confirm_frozen: bool = False, questions: list[dict] 
             "run_id": run_id, "started": now(), "git_commit": g["commit"], "status": "started",
             "frozen_record_sha256": hashlib.sha256(Path(frozen).read_bytes()).hexdigest(),
             "replay_dir": f"{Path(replay_root).name}/{run_id}"}
+    if stopped:
+        mark = {**stopped, "resumed": now(), "resumed_git_commit": g["commit"], "answers_kept": len(done)}
     Path(sentinel).write_text(json.dumps(mark, indent=2) + "\n", encoding="utf-8")
 
     records: list[dict] = []
     with open(replay / "records.jsonl", "w", encoding="utf-8") as f, open(replay / ab.GRADES, "w", encoding="utf-8") as gf:
         for n, q in enumerate(qs, 1):
-            if spec.joined and q["image_id"] not in changed:   # same scene, program and rules as the compared run
+            if q["id"] in done:
+                rec = dict(done[q["id"]])
+            elif spec.joined and q["image_id"] not in changed:   # same scene, program and rules as the compared run
                 rec = dict(base[q["id"]])
             else:
                 if spec.joined:
@@ -400,6 +419,7 @@ def run(*, row: str = "ft", confirm_frozen: bool = False, questions: list[dict] 
     report = {"what": f"{spec.profile} on the private test, one run, aggregate only", "run_id": run_id, **counts,
               "started": mark["started"], "finished": now(), "git_commit": g["commit"], "served": served,
               "stored_failed_reads": len(failed),
+              **({"resumed": mark["resumed"], "answers_kept": len(done)} if stopped else {}),
               **({"join": {"photos_changed": len(changed), "photos": len(images), **join_counts,
                            "questions_answered_again": sum(q["image_id"] in changed for q in qs),
                            "names_sha256": hashlib.sha256(Path(names).read_bytes()).hexdigest()}} if names else {}),
@@ -551,6 +571,7 @@ def main() -> None:
     for x in (fz, rn):
         x.add_argument("--row", choices=list(ROWS), default="ft")
     rn.add_argument("--names", type=Path, help="rows signs and both: the 9B's sign names (train_signs.py answer)")
+    rn.add_argument("--resume", action="store_true", help="finish the row's one run after the program stopped")
     sub.add_parser("check-joined")
     sub.add_parser("photos")
     sub.add_parser("read-alone").add_argument("--row", choices=list(READER), default="alone")
@@ -566,7 +587,7 @@ def main() -> None:
     elif a.cmd == "read-alone":
         read_alone(row=a.row)
     else:
-        run(row=a.row, confirm_frozen=a.confirm_frozen, names=a.names)
+        run(row=a.row, confirm_frozen=a.confirm_frozen, names=a.names, resume=a.resume)
 
 
 if __name__ == "__main__":

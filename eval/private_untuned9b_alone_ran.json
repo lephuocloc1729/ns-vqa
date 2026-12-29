@@ -1,0 +1,9 @@
+{
+  "what": "B-Qwen with the untuned 9B reading the photos alone on the private test, one run (owner, 2026-12-29; decided after row alone's accuracy was known); its existence blocks a second run",
+  "run_id": "private-aloneuntuned-85354dc274a2",
+  "started": "2026-12-29T03:14:45+00:00",
+  "git_commit": "18d18941e4065029da7f5689fac335920fb912af",
+  "status": "started",
+  "frozen_record_sha256": "ee41a802c920e18d1f96378a677a4463d34a64df40db86466a9576aae1edd696",
+  "replay_dir": "private_run/private-aloneuntuned-85354dc274a2"
+}

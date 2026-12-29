@@ -337,3 +337,53 @@ def test_the_untuned_9b_alone_joins_no_names(alone, monkeypatch):
     rep = json.loads(_joined(alone, "alone_untuned", None).read_text())
     assert rep["questions"] == len(SECRET_QS) and "join" not in rep and WRITER in alone.server.requests
     assert not (alone.root / "alone_ran.json").exists()
+
+
+def test_an_unread_photo_and_a_stopped_run_finished_later(alone, monkeypatch):
+    from vqa.perception.scene import PerceptionResult
+    from vqa.pipeline import Pipeline
+    un = KeyedServer({SCENE: P104_SCENE}, served=ft.UNTUNED_NINE["model"])
+    monkeypatch.setenv("VQA_LOCAL_VISION_MODEL", ft.UNTUNED_NINE["model"])
+    monkeypatch.setenv("VQA_LOCAL_VISION_BASE_URL", un.url)
+    frozen = ft.write_frozen(alone.root / "frozen_alone_untuned.json", alone.replay, alone.qwen, row="alone_untuned", **alone.kw)
+    real, bad = Pipeline._perceive, alone.image(SECRET_QS[-1]["image_id"])
+
+    def unread(self, path, **kw):                                                  # nothing is stored for it, as in a real failure
+        if str(path) == str(bad):
+            return PerceptionResult(None, "x", "m", None, "p"), {"error": "LLMTruncated: cut off"}
+        return real(self, path, **kw)
+    with monkeypatch.context() as m:
+        m.setattr(Pipeline, "_perceive", unread)
+        folder = alone.read(row="alone_untuned", frozen=frozen, sentinel=alone.root / "alone_untuned_ran.json", adapter=lambda url: None)
+    un.close()
+    assert list(json.loads((folder / "reading.json").read_text())["failed"].values()) == ["LLMTruncated"]
+    with pytest.raises(SystemExit, match="no stopped run"):
+        _joined(alone, "alone_untuned", None, resume=True)
+
+    answer, n = Pipeline.answer, []
+
+    def stop(self, *a, **kw):
+        n.append(1)
+        if len(n) == 2:
+            raise KeyError("stopped")
+        return answer(self, *a, **kw)
+    with monkeypatch.context() as m:
+        m.setattr(Pipeline, "answer", stop)
+        with pytest.raises(KeyError):
+            _joined(alone, "alone_untuned", None)
+    sentinel = alone.root / "alone_untuned_ran.json"
+    first = json.loads(sentinel.read_text())
+    kept = (alone.replay / first["run_id"] / "records.jsonl").read_text()
+    with pytest.raises(SystemExit, match="runs once"):
+        _joined(alone, "alone_untuned", None)
+    answered = []
+    with monkeypatch.context() as m:
+        m.setattr(Pipeline, "answer", lambda self, *a, **kw: answered.append(1) or answer(self, *a, **kw))
+        rep = json.loads(_joined(alone, "alone_untuned", None, resume=True).read_text())
+    last = json.loads(sentinel.read_text())
+    assert (last["run_id"], last["started"], last["answers_kept"], last["status"]) == (first["run_id"], first["started"], 1, "finished")
+    assert len(answered) == len(SECRET_QS) - 1 and rep["questions"] == len(SECRET_QS) and rep["answers_kept"] == 1
+    assert (alone.replay / first["run_id"] / "records.jsonl").read_text().startswith(kept)
+    assert rep["fallback_by_trigger"]["perception_failed"] >= 1                    # the unread photo's question, undecided
+    with pytest.raises(SystemExit, match="no stopped run"):
+        _joined(alone, "alone_untuned", None, resume=True)
