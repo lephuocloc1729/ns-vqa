@@ -1,6 +1,6 @@
 # Plan: the fine-tuned sign model joined to the 27B, one GPU rental (2026-12-29)
 
-Status: **approved by the owner (2026-12-29: "Prepare both rows"); step 1 is built and rehearsed, no GPU rented yet.** It replaces `finetune-perception-small-test.md`: that route needed the model converted for another server, and a second rental if it passed.
+Status: **approved by the owner (2026-12-29: "Prepare both rows"); both private rows have run once (2026-12-29); the Natural QA answers wait for grading.** It replaces `finetune-perception-small-test.md`: that route needed the model converted for another server, and a second rental if it passed.
 
 ## 1. The idea
 
@@ -88,3 +88,38 @@ Row 2 reuses the stored parses of the fine-tuned parser's private run (step 1 ch
 - **Rehearsed on the Mac:** the whole train_dev run with made-up names and a stand-in 27B that dropped every 7th connection (87 questions, 0 errors); both private rows on made-up questions (tests); both freeze records; the GPU reading stage with a tiny stand-in model, which refuses a wrong adapter and a second reading.
 - **Found before renting:** one question of the fine-tuned parser's run has no stored parse, because its photo couldn't be read. It would have stopped row 2; it keeps its stored result.
 - **Can't be rehearsed without a GPU:** installing the software and starting the 27B. Both use last night's versions and commands (`eval/finetune/joined_gpu.sh`).
+
+## 7. The GPU session (2026-12-29)
+
+- **Machines:** the first one couldn't reach Hugging Face and had 9.7 GB of its GPU memory in use, so it was dropped after the 2-minute check. The second one did everything.
+- **A changed version:** Python packages came at 1.6 MB/s, so the 9B ran on the template's PyTorch 2.14.1 instead of 2.15.0. Checked before use: it reread the 100 held-out photos and gave the same names on 97 (F1 83.8%, 83.2% before).
+- **train_dev:** 87 questions, 0 errors, 69 decided, as many as the compared B-Qwen run. Its answers changed for better and worse; nothing was changed afterwards.
+- **Freeze:** commit `27a8c11`, before the private photos were exported or read.
+
+**Private, one run each, before grading.** The names changed 39 of the 104 photos (20 names replaced, 43 signs added), and 57 of the 146 questions were answered again.
+
+| | Yes/No right (of 70) | Decided (of 146) |
+|---|---|---|
+| B-Qwen, run 1 | 31 | 104 |
+| **Row signs** (`private-signs-19bfcc1f619f`) | **32** | 102 |
+| Fine-tuned parser, one run | 27 | 102 |
+| **Row both** (`private-both-8d5588632b42`) | **27** | 99 |
+
+Undecided counts as wrong. The 76 Natural QA questions are graded by ChatGPT first, then the owner; only then is there a result.
+
+## 8. The fine-tuned 9B reading alone (owner, 2026-12-29)
+
+The owner wants the fine-tuned model to read the photos **without the 27B**. Tried first on set T (36 photos) and train_dev (87 questions), same GPU, 9B in llama.cpp with the converted adapter (on the 100 held-out photos: F1 79.7%, 83.2% in the training software):
+
+| Reader | Round and triangular signs, F1 | All signs, F1 | Numbers (of 17) | Plates given (of 16) | train_dev decided (of 87) |
+|---|---|---|---|---|---|
+| 27B | 69.4% | 67.3% | 16 | 6 | 70 |
+| Untuned 9B | 61.5% | 45.2% | 12 | 8 | not tried |
+| Fine-tuned 9B, names only | 73.1% | - | 0 | 0 | 42 |
+| Fine-tuned 9B, today's full prompt | 61.3% | 51.4% | 12 | 1 | 62 |
+| **Fine-tuned 9B, both readings joined** | **69.9%** | 55.3% | 11 | 1 | 59 |
+
+- With the full prompt the 9B loses its gain on sign names and hardly reports plates: its training answers held only names and boxes.
+- **Chosen by the owner: both readings joined ("Read twice"),** one private run (`--row alone`), compared with B-Qwen's run 1. The 27B still parses (stored) and writes.
+- The sign names of the private photos are the ones read this morning. The full reading is new and is made once, after the freeze.
+- **Decided after** the Yes/No and decided counts of rows signs and both were seen.

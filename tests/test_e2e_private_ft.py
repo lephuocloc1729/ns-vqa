@@ -12,10 +12,10 @@ import eval.e2e_private_ft as ft
 import eval.freeze as fz
 from app.api.profiles import PROFILES
 from tests.test_e2e_eval import fake_set  # noqa: F401
-from tests.test_e2e_private_ablation import env  # noqa: F401
+from tests.test_e2e_private_ablation import P104_SCENE, env  # noqa: F401
 from tests.test_e2e_private_system_b import CLEAN, PROGS, SECRET_QS, TWO
 from tests.test_finetuned_profile import FT_ID, MINI
-from tests.test_system_b import PARSER, SCENE, WRITER, KeyedServer
+from tests.test_system_b import MODEL_ID, PARSER, SCENE, WRITER, KeyedServer
 
 
 @pytest.fixture
@@ -259,3 +259,63 @@ def test_check_joined_counts_only(j, capsys):
     n = len(SECRET_QS)
     assert rep["signs"]["stored_parses"] == rep["both"]["stored_answers"] == n and "different_verdict" not in rep["signs"]["rules"]
     assert SECRET_QS[0]["question"] not in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------- the fine-tuned 9B reading alone
+
+@pytest.fixture
+def alone(j, monkeypatch):
+    j.nine = KeyedServer({SCENE: P104_SCENE}, served=ft.NINE["model"])
+    monkeypatch.setenv("VQA_LOCAL_VISION_MODEL", ft.NINE["model"])
+    monkeypatch.setenv("VQA_LOCAL_VISION_BASE_URL", j.nine.url)
+    j.frozen_alone = ft.write_frozen(j.root / "frozen_alone.json", j.replay, j.qwen, row="alone", **j.kw)
+    j.read = lambda **kw: ft.read_alone(**{**dict(questions=SECRET_QS, image_path=j.image, replay_root=j.replay, adapter=lambda url: None,
+                                                  frozen=j.frozen_alone, sentinel=j.root / "alone_ran.json", qwen_sentinel=j.qwen,
+                                                  out_dir=j.root / "agg", git=CLEAN, ignored=lambda p: True, **j.kw), **kw})
+    yield j
+    j.nine.close()
+
+
+def test_the_9b_alone_uses_no_27b_reading(alone, capsys):
+    names = _names(alone, [["P.104"], ["P.104"]])
+    run = lambda: _joined(alone, "alone", names)  # noqa: E731
+    with pytest.raises(SystemExit, match="read-alone first"):
+        run()
+    alone.read()
+    photos = len({q["image_id"] for q in SECRET_QS})
+    assert alone.nine.requests == [SCENE] * photos
+    with pytest.raises(SystemExit, match="reads them once"):
+        alone.read()
+    alone.nine.close()                                                            # the 9B isn't needed any more
+    rep = json.loads(run().read_text())
+    assert SCENE not in alone.server.requests and WRITER in alone.server.requests and alone.small.requests == []
+    assert rep["join"]["questions_answered_again"] == len(SECRET_QS)              # nothing is kept from B-Qwen
+    rec = json.loads(alone.frozen_alone.read_text())
+    assert rec["scenes_from"]["read_by"] == ft.NINE and rec["compared_with"]["run"].startswith("ablation-qwen-")
+    said = capsys.readouterr().out
+    assert all(q["question"] not in said and q["answer"] not in said and q["image_id"] not in said for q in SECRET_QS)
+
+
+def test_a_lost_server_stops_the_reading_and_it_goes_on_later(alone, monkeypatch):
+    from vqa.pipeline import Pipeline
+    real, n = Pipeline._perceive, []
+
+    def lose(self, path, **kw):
+        n.append(path)
+        if len(n) == 2:
+            res, info = real(self, path, **kw)
+            res.scene = None
+            return res, {**info, "error": "LocalCallError: local server: refused"}
+        return real(self, path, **kw)
+    monkeypatch.setattr(Pipeline, "_perceive", lose)
+    with pytest.raises(SystemExit, match="start read-alone again"):
+        alone.read()
+    folder = alone.read()
+    assert json.loads((folder / "reading.json").read_text()) == {"model": ft.NINE, "failed": {}, "no_boards": [], "finished": True}
+
+
+def test_only_the_frozen_9b_may_read(alone, monkeypatch):
+    monkeypatch.setenv("VQA_LOCAL_VISION_MODEL", MODEL_ID)
+    with pytest.raises(SystemExit):
+        alone.read()
+    assert alone.nine.requests == []

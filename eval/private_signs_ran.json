@@ -1,0 +1,11 @@
+{
+  "what": "B-Qwen with the fine-tuned 9B's sign names on the private test, one run (owner, 2026-12-29); its existence blocks a second run",
+  "run_id": "private-signs-19bfcc1f619f",
+  "started": "2026-12-29T01:35:24+00:00",
+  "git_commit": "27a8c11dbb25b4b71f2d8b40ccaf92cade85c15a",
+  "status": "finished",
+  "frozen_record_sha256": "907e95432500b5fc4d4748c8a94d589e98fd079bd4bafce7cf79446f8ee5676d",
+  "replay_dir": "private_run/private-signs-19bfcc1f619f",
+  "finished": "2026-12-29T01:36:36+00:00",
+  "report": "private_signs_aggregate_private-signs-19bfcc1f619f.json"
+}

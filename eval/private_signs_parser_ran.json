@@ -1,0 +1,11 @@
+{
+  "what": "the self-hosted system with the fine-tuned parser and the fine-tuned 9B's sign names on the private test, one run (owner, 2026-12-29); its existence blocks a second run",
+  "run_id": "private-both-8d5588632b42",
+  "started": "2026-12-29T01:37:04+00:00",
+  "git_commit": "27a8c11dbb25b4b71f2d8b40ccaf92cade85c15a",
+  "status": "finished",
+  "frozen_record_sha256": "55a2e28a3d66c6f3fece114df63b795042d21c6f2b00d9f3e7aa471f7107e17e",
+  "replay_dir": "private_run/private-both-8d5588632b42",
+  "finished": "2026-12-29T01:38:10+00:00",
+  "report": "private_signs_parser_aggregate_private-both-8d5588632b42.json"
+}

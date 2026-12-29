@@ -37,6 +37,17 @@ that run's stored answer; only the others are answered again, by the rules and t
     .venv/bin/python eval/e2e_private_ft.py freeze --row signs           # and --row both; commit both
     .venv/bin/python eval/e2e_private_ft.py photos                       # only after both records exist
     .venv/bin/python eval/e2e_private_ft.py run --row signs --confirm-frozen --names FILE       # and --row both
+
+**The fine-tuned 9B reading alone (owner, 2026-12-29: "I want the finetuned model run alone without 27B in the
+perception", "Read twice").** `--row alone`, once: the fine-tuned 9B reads every photo and its boards with today's
+prompts (`read-alone`, kept in the replay folder), and its own sign names are joined to that reading. No 27B reading is
+used. The 27B's stored parses and the 27B writer are B-Qwen's, so only perception differs from B-Qwen's run 1. It was
+decided after the Yes/No and decided counts of rows signs and both were seen. Set for all three steps:
+VQA_LOCAL_MODEL (the 27B), VQA_LOCAL_VISION_MODEL (the 9B, see NINE) and the URLs of their servers.
+
+    .venv/bin/python eval/e2e_private_ft.py freeze --row alone
+    .venv/bin/python eval/e2e_private_ft.py read-alone                   # the 9B's server
+    .venv/bin/python eval/e2e_private_ft.py run --row alone --confirm-frozen --names FILE       # the 27B's server
 """
 
 from __future__ import annotations
@@ -82,6 +93,7 @@ class Row:
     aggregate_prefix: str
     adapter: bool                                       # the parser's server has the approved adapter, or none
     joined: str | None = None                           # the row whose stored parses and answers it starts from: qwen | ft
+    alone: bool = False                                 # the 9B's own readings in place of the 27B's
 
 
 ROWS = {
@@ -102,8 +114,17 @@ ROWS = {
     "both": Row("system_b_ft", "the self-hosted system with the fine-tuned parser and the fine-tuned 9B's sign names on the "
                                "private test, one run (owner, 2026-12-29)",
                 ROOT / "eval" / "frozen_private_signs_parser.json", ROOT / "eval" / "private_signs_parser_ran.json",
-                "private-both-", "private_signs_parser_aggregate_", True, "ft")}
-JOINED = tuple(k for k, r in ROWS.items() if r.joined)
+                "private-both-", "private_signs_parser_aggregate_", True, "ft"),
+    "alone": Row("system_b_qwen", "B-Qwen with the fine-tuned 9B reading the photos alone (its full reading and its sign names) "
+                                  "on the private test, one run (owner, 2026-12-29)",
+                 ROOT / "eval" / "frozen_private_9b_alone.json", ROOT / "eval" / "private_9b_alone_ran.json", "private-alone-",
+                 "private_9b_alone_aggregate_", False, "qwen", True)}
+JOINED = tuple(k for k, r in ROWS.items() if r.joined and not r.alone)
+# the fine-tuned 9B as its server runs it, and where its readings of the private photos are kept
+NINE = {"model": "qwen3.5-9b-signs-ft", "model_file_sha256": "d784ce9eda1a5a7b51e8f705a9e6310844bf4f173654d115823c775fdea56d43",
+        "mmproj_sha256": "97f420245a85ce129bb764e86a5e21e27d782fe6d6056c6839b9c5fdb8f38289",
+        "adapter_gguf_sha256": "b3fe1bd48d950eda3c99d33988da547867120be3809454adb871106a034f4961", "llama_cpp": "441d0459869d534e94919e61c2193b4b7e8ef4a4"}
+READING = "alone-reading"
 JOIN_CODE = ROOT / "vqa" / "perception" / "sign_names.py"
 SENTINEL = ROWS["ft"].sentinel
 
@@ -202,6 +223,8 @@ def live_record(replay_root: Path = ab.REPLAY, sentinel: Path = QWEN_SENTINEL, r
                 "sign_names": {**(reader or sp.reader_id()), "join_sha256": hashlib.sha256(JOIN_CODE.read_bytes()).hexdigest()}}
         if ROWS[row].joined == "qwen":
             rec = {k: v for k, v in rec.items() if k not in ("parser_file", "adapter")}
+        if ROWS[row].alone:
+            rec["scenes_from"] = {"run": None, "read_by": NINE}
     return json.loads(json.dumps(rec, default=str))
 
 
@@ -293,16 +316,27 @@ def run(*, row: str = "ft", confirm_frozen: bool = False, questions: list[dict] 
         if set(q["id"] for q in qs) - set(base):
             raise SystemExit("the compared run doesn't hold every question")
 
+    unread, no_boards = None, 0
+    if spec.alone:
+        mark_ = Path(replay_root) / READING / "reading.json"
+        reading = json.loads(mark_.read_text(encoding="utf-8")) if mark_.exists() else {}
+        if not reading.get("finished") or reading.get("model") != NINE:
+            raise SystemExit("the 9B hasn't read all the private photos: read-alone first")
+        unread, no_boards = set(reading["failed"]), len(reading["no_boards"])
+
     run_id = f"{spec.run_prefix}{uuid.uuid4().hex[:12]}"
     replay = Path(replay_root) / run_id
     replay.mkdir(parents=True)
-    ab.copy_scenes(SOURCE, replay / "scenes", replay_root)
-    pipe, scenes, failed = stored_scenes(spec.profile, images, replay / "scenes", replay_root)
-    # both stop here, before the sentinel, on any gap
-    served = ab.check_local(pipe, yolo=False)["local"] if spec.joined else check_servers(pipe, adapter)
+    ab.copy_scenes(READING if spec.alone else SOURCE, replay / "scenes", replay_root)
+    pipe, scenes, failed = stored_scenes(spec.profile, images, replay / "scenes", replay_root, unread, no_boards)
+    # all stop here, before the sentinel, on any gap
+    served = (writer_ready(pipe) if spec.alone else ab.check_local(pipe, yolo=False)["local"] if spec.joined
+              else check_servers(pipe, adapter))
     changed, join_counts = set(images), Counter()
     if spec.joined:
         scenes, changed, join_counts = joined_scenes(scenes, images, named, set(reader["listed"]), pipe.engine.catalog)
+        if spec.alone:
+            changed = set(images)                              # another reader: no answer of the compared run is kept
         # a photo the 27B couldn't read keeps its stored result, so its questions need no parse
         pipe.parser = ab.IdParser(ab.stored_parses([q for q in qs if q["image_id"] not in failed], replay_root,
                                                    parse_run(row, qwen_sentinel, joined.get("ft_sentinel"))))
@@ -378,15 +412,77 @@ def photos(*, questions: list[dict] | None = None, image_path=ep.image_file, fol
     return sp.export("private", {i: image_path(i) for i in sorted({q["image_id"] for q in qs})}, folder or sp.OUT)
 
 
-def stored_scenes(profile: str, images: dict[str, Path], cache_dir: Path, replay_root: Path) -> tuple[Any, dict[str, Any], set[str]]:
-    """(the pipeline, the 27B's stored scenes, the photos whose reading failed). Stops on a missing scene."""
+def read_alone(*, questions: list[dict] | None = None, image_path=ep.image_file, replay_root: Path = ab.REPLAY,
+               adapter: Callable[[str], None] | None = None, **guard: Any) -> Path:
+    """The fine-tuned 9B reads each private photo (and its boards) once, after the freeze. A lost connection stops it;
+    started again, it goes on with the photos not read yet. A photo it can't read stays unread."""
+    from vqa.pipeline import Pipeline
+
+    guards(row="alone", replay_root=replay_root, **guard)
+    folder = Path(replay_root) / READING
+    mark = folder / "reading.json"
+    done = json.loads(mark.read_text(encoding="utf-8")) if mark.exists() else {"model": NINE, "failed": {}, "no_boards": [], "finished": False}
+    if done["finished"]:
+        raise SystemExit("the 9B has already read the private photos; it reads them once")
+    pipe = Pipeline(freeze.pipeline_config(ROWS["alone"].profile, cache_dir=folder / "scenes", cache_only=False, answer_fallback=False),
+                    sdk=NoClaude())
+    client = pipe._vision_client
+    if client.model.removeprefix("local:") != NINE["model"]:
+        raise SystemExit(f"the photos must be read by {NINE['model']}, not {client.model}")
+    client.ensure_model()
+    (adapter or nine_on)(client.base_url)
+    qs = questions if questions is not None else ep.load_questions(with_answers=False)
+    images = {i: image_path(i) for i in sorted({q["image_id"] for q in qs})}
+    folder.mkdir(parents=True, exist_ok=True)
+    for n, (i, path) in enumerate(images.items(), 1):
+        if i not in done["failed"]:
+            res, info = pipe._perceive(path)
+            if not res.ok or res.scene is None:
+                error = str(info.get("error"))
+                if "LocalCallError" in error and "no reply within" not in error:
+                    raise SystemExit(f"the server was lost at photo {n}: start read-alone again")
+                done["failed"][i] = error.split(":")[0]
+            elif (info.get("guide") or {}).get("ok") is False and i not in done["no_boards"]:
+                done["no_boards"].append(i)                      # the scene is used without its boards, as in the pipeline
+        mark.write_text(json.dumps(done), encoding="utf-8")
+        print(f"[{n}/{len(images)}]", flush=True)                # a counter only
+    done["finished"] = True
+    mark.write_text(json.dumps(done), encoding="utf-8")
+    print(f"{len(images)} photos, {len(done['failed'])} it couldn't read -> {folder.name}")
+    return folder
+
+
+def nine_on(base_url: str) -> None:
+    """The 9B's server must have the sign adapter loaded, alone and at full strength."""
+    with urllib.request.urlopen(f"{base_url.rstrip('/').removesuffix('/v1')}/lora-adapters", timeout=30) as r:
+        got = json.loads(r.read())
+    if len(got) != 1 or got[0].get("scale") != 1.0 or not str(got[0].get("path", "")).endswith("signs_adapter.gguf"):
+        raise SystemExit(f"the 9B's server must serve signs_adapter.gguf alone at scale 1, not {got}")
+
+
+def writer_ready(pipe) -> dict[str, str]:
+    from vqa.llm.local_client import LocalLLMClient
+
+    c = pipe.writer.llm
+    if not isinstance(c, LocalLLMClient):
+        raise SystemExit(f"the writer must be local; it is {type(c).__name__}")
+    try:
+        c.ensure_model()
+    except Exception as e:
+        raise SystemExit(f"the local writer model is not ready: {e}") from e
+    return {"writer": c.model, "vision": f"{NINE['model']} (stored readings)"}
+
+
+def stored_scenes(profile: str, images: dict[str, Path], cache_dir: Path, replay_root: Path,
+                  failed: set[str] | None = None, no_boards: int = 0) -> tuple[Any, dict[str, Any], set[str]]:
+    """(the pipeline, the stored scenes, the photos whose reading failed). Stops on a missing scene."""
     from vqa.pipeline import Pipeline
 
     pipe = Pipeline(freeze.pipeline_config(profile, cache_dir=cache_dir, cache_only=False, answer_fallback=False), sdk=NoClaude())
-    failed = ab.stored_failed_reads(replay_root, SOURCE)
+    failed = ab.stored_failed_reads(replay_root, SOURCE) if failed is None else failed
     scenes, missing = ab.qwen_scenes(pipe, images, failed)
-    if missing:
-        raise SystemExit(f"{missing} of {len(images)} photos have no stored scene; nothing was run")
+    if missing != no_boards:
+        raise SystemExit(f"{missing - no_boards} of {len(images)} photos have no stored scene; nothing was run")
     return pipe, scenes, failed
 
 
@@ -441,6 +537,7 @@ def main() -> None:
     rn.add_argument("--names", type=Path, help="rows signs and both: the 9B's sign names (train_signs.py answer)")
     sub.add_parser("check-joined")
     sub.add_parser("photos")
+    sub.add_parser("read-alone")
     a = ap.parse_args()
     if a.cmd == "preflight":
         preflight()
@@ -450,6 +547,8 @@ def main() -> None:
         check_joined()
     elif a.cmd == "photos":
         photos()
+    elif a.cmd == "read-alone":
+        read_alone()
     else:
         run(row=a.row, confirm_frozen=a.confirm_frozen, names=a.names)
 
