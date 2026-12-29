@@ -169,3 +169,93 @@ def test_the_full_prompt_row_is_the_tuned_parser_with_only_the_prompt_changed(e,
     finally:
         srv.close()
     assert srv.requests == [PARSER] * len(SECRET_QS) and out.name.startswith("private_ft_full_aggregate_")
+
+
+# ---------------------------------------------------------------- the fine-tuned sign names (rows signs and both)
+
+READER = {"adapter_sha256": "a" * 64, "prompt_sha256": "b" * 64, "listed": ["P.102", "P.104", "P.106a"]}
+
+
+def _names(e, codes, name="names.jsonl", **head):
+    ids = sorted({q["image_id"] for q in SECRET_QS})
+    rows = [{**READER, **head}] + [{"id": i, "reply": json.dumps([{"code": x} for x in c])} for i, c in zip(ids, codes, strict=True)]
+    (e.root / name).write_text("".join(json.dumps(r) + "\n" for r in rows))
+    return e.root / name
+
+
+@pytest.fixture
+def j(e, monkeypatch):
+    """The two compared runs: B-Qwen's (with full records) and the fine-tuned parser's own fake run."""
+    _run(e)
+    e.ft_sentinel = e.root / "ft_ran.json"
+    ft_id = json.loads(e.ft_sentinel.read_text())["run_id"]
+    qwen = e.replay / "ablation-qwen-000000000000"
+    qwen.mkdir()
+    (qwen / "records.jsonl").write_text((e.replay / ft_id / "records.jsonl").read_text())
+    e.kw = {"ft_sentinel": e.ft_sentinel, "reader": READER}
+    e.server.requests.clear()
+    e.small.requests.clear()
+    return e
+
+
+def _joined(e, row, names, **kw):
+    frozen = e.root / f"frozen_{row}.json"
+    if not frozen.exists():
+        ft.write_frozen(frozen, e.replay, e.qwen, row=row, **e.kw)
+    return _run(e, row=row, frozen=frozen, sentinel=e.root / f"{row}_ran.json", names=names, **{**e.kw, **kw})
+
+
+@pytest.mark.parametrize("row, base", [("signs", "ablation-qwen-"), ("both", "private-ft-")])
+def test_only_photos_the_names_change_are_answered_again(j, row, base, capsys):
+    out = _joined(j, row, _names(j, [["P.104"], ["P.104", "P.102"]]))              # the stored scenes hold one P.104
+    rep = json.loads(out.read_text())
+    assert rep["join"]["photos_changed"] == 1 and rep["join"]["added"] == 1 and rep["join"]["questions_answered_again"] == 1
+    assert j.small.requests == [] and SCENE not in j.server.requests              # nothing is parsed, no photo is read
+    assert set(j.server.requests) <= {WRITER} and len(j.server.requests) <= 2      # one answer; the writer may try twice
+    rec = json.loads((j.root / f"frozen_{row}.json").read_text())
+    assert rec["compared_with"]["run"].startswith(base) and rec["sign_names"]["adapter_sha256"] == "a" * 64
+    run = json.loads((j.root / f"{row}_ran.json").read_text())["run_id"]
+    got, was = (ab.source_records(r, j.replay) for r in (run, rec["compared_with"]["run"]))
+    ids = sorted({q["image_id"] for q in SECRET_QS})
+    same = next(q["id"] for q in SECRET_QS if q["image_id"] == ids[0])
+    assert got[same] == was[same] and len(got) == len(SECRET_QS)
+    said = capsys.readouterr().out + out.read_text()
+    assert all(q["question"] not in said and q["answer"] not in said for q in SECRET_QS)
+    with pytest.raises(SystemExit, match="runs once"):
+        _joined(j, row, _names(j, [["P.104"], ["P.104"]]))
+
+
+def test_names_that_change_nothing_keep_every_answer_without_a_call(j):
+    rep = json.loads(_joined(j, "signs", _names(j, [["P.104"], ["P.104"]])).read_text())
+    assert rep["join"]["photos_changed"] == 0 and j.server.requests == []
+
+
+def test_wrong_names_or_a_changed_record_stop_before_the_sentinel(j):
+    with pytest.raises(SystemExit, match="needs --names"):
+        _joined(j, "signs", None)
+    with pytest.raises(SystemExit, match="kept adapter"):
+        _joined(j, "signs", _names(j, [[], []], adapter_sha256="c" * 64))
+    short = _names(j, [["P.104"], ["P.104"]])
+    short.write_text("".join(short.read_text().splitlines(keepends=True)[:-1]))
+    with pytest.raises(SystemExit, match="each of the photos once"):
+        _joined(j, "signs", short)
+    with pytest.raises(SystemExit, match="differs from the freeze record"):
+        _joined(j, "signs", _names(j, [[], []]), reader={**READER, "prompt_sha256": "d" * 64})
+    assert not (j.root / "signs_ran.json").exists()
+
+
+def test_the_photos_wait_for_both_freeze_records(j):
+    from PIL import Image
+    kw = dict(questions=SECRET_QS, image_path=j.image, folder=j.root / "out")
+    with pytest.raises(SystemExit, match="freeze both rows"):
+        ft.photos(frozen=[j.root / "none.json"], **kw)
+    out = ft.photos(frozen=[j.frozen_ft], **kw)
+    rows = [json.loads(x) for x in out.read_text().splitlines()]
+    assert all(set(r) == {"id", "image"} for r in rows) and max(Image.open(j.root / "out" / rows[0]["image"]).size) == 1280
+
+
+def test_check_joined_counts_only(j, capsys):
+    rep = ft.check_joined(questions=SECRET_QS, image_path=j.image, replay_root=j.replay, qwen_sentinel=j.qwen, ft_sentinel=j.ft_sentinel)
+    n = len(SECRET_QS)
+    assert rep["signs"]["stored_parses"] == rep["both"]["stored_answers"] == n and "different_verdict" not in rep["signs"]["rules"]
+    assert SECRET_QS[0]["question"] not in capsys.readouterr().out

@@ -65,12 +65,13 @@ from eval.report import wilson_ci  # noqa: E402
 OUT = ROOT / "eval" / "runs" / "perception"
 PROGRAMS = OUT / "programs.jsonl"
 SCENE_CACHE = ROOT / "cache" / "scenes" / "system_b_dev"
-SYSTEMS = ("system_b_yolo", "system_b_qwen", "claude_scenes", "system_b_ft")
+SYSTEMS = ("system_b_yolo", "system_b_qwen", "claude_scenes", "system_b_ft", "qwen_signs")
 # claude_scenes (plan part 7, owner 2026-12-05): B-Qwen's pipeline with System A's own train_dev scenes, as
 # stored in its v18 dev run, in place of perception: Claude's perception with the 27B's parses and writer.
 CLAUDE_SCENES = ROOT / "eval" / "runs" / "e2e" / "dev_reparse_v18_916b52fcedf2.jsonl"
 PROFILE_OF = {"system_b_yolo": "system_b_yolo", "system_b_qwen": "system_b_qwen", "claude_scenes": "system_b_qwen",
-              "system_b_ft": "system_b_ft"}
+              "system_b_ft": "system_b_ft", "qwen_signs": "system_b_qwen"}
+# qwen_signs (docs/plans/finetune-perception-joined.md): B-Qwen's cached scenes with the fine-tuned 9B's sign names (`names`).
 # docs/plans/finetune-parser.md, part 6: B-Qwen with the fine-tuned parser. It parses each question itself,
 # through the whole pipeline, unless a programs file it parsed earlier is named (one model on the GPU at a
 # time). With the default scene cache its photos are read as B-Qwen's were.
@@ -303,6 +304,23 @@ def use_stored_scenes(pipe, scenes: dict[str, dict], image_path) -> None:
     pipe._perceive = lookup
 
 
+def use_sign_names(pipe, path: Path, qs: list[dict], reader: dict | None = None) -> None:
+    """Every scene gets the fine-tuned 9B's sign names (vqa/perception/sign_names.py)."""
+    from eval.finetune import sign_photos as sp
+    from vqa.perception.sign_names import join
+
+    reader = reader or sp.reader_id()
+    named, listed, perceive = sp.names(path, {q["image_id"] for q in qs}, reader), set(reader["listed"]), pipe._perceive
+
+    def joined(photo, **kw):
+        res, info = perceive(photo, **kw)
+        if res.ok and res.scene is not None:
+            res.scene, info["sign_names"] = join(res.scene, named[Path(photo).stem], listed, pipe.engine.catalog)
+        return res, info
+
+    pipe._perceive = joined
+
+
 def _parser_of(system: str) -> tuple[str, str]:
     from app.api.profiles import PROFILES
 
@@ -312,7 +330,7 @@ def _parser_of(system: str) -> tuple[str, str]:
 
 def run(system: str, *, programs: Path | None = None, out_dir: Path = OUT, questions: list[dict] | None = None,
         sdk=None, image_path=None, threads: int = 3, git=freeze.git_state, cache_dir: Path | None = None,
-        claude_scenes: Path = CLAUDE_SCENES) -> Path:
+        claude_scenes: Path = CLAUDE_SCENES, names: Path | None = None, reader: dict | None = None) -> Path:
     if system not in SYSTEMS:
         raise SystemExit(f"--system must be one of {SYSTEMS}")
     g = git()
@@ -336,6 +354,10 @@ def run(system: str, *, programs: Path | None = None, out_dir: Path = OUT, quest
     image_path = image_path or ed.ev.image_file
     if system == "claude_scenes":
         use_stored_scenes(pipe, stored_claude_scenes(claude_scenes), image_path)
+    if (system == "qwen_signs") != (names is not None):
+        raise SystemExit("qwen_signs needs the 9B's sign names, and only it takes them (--names)")
+    if names is not None:
+        use_sign_names(pipe, names, qs, reader)
     scenes: dict[str, Any] = {}                 # the scene each photo was answered from, for the report
     perceive = pipe._perceive
 
@@ -548,6 +570,7 @@ def main() -> None:
     ap.add_argument("--cache-dir", type=Path, help="run: a fresh scene cache, so every photo is read again")
     ap.add_argument("--programs", type=Path, help="parse / run system_b_ft: its own programs file, so the 9B and "
                                                   "the 27B need not be served together")
+    ap.add_argument("--names", type=Path, help="run qwen_signs: the 9B's sign names for the train_dev photos")
     ap.add_argument("--limit", type=int, default=20, help="parse-check: how many train_dev questions")
     a = ap.parse_args()
     if a.cmd == "reader-check":
@@ -559,7 +582,7 @@ def main() -> None:
         if not a.system:
             raise SystemExit("run needs --system")
         run(a.system, threads=a.threads, programs=a.programs.resolve() if a.programs else None,
-            cache_dir=a.cache_dir.resolve() if a.cache_dir else None)
+            cache_dir=a.cache_dir.resolve() if a.cache_dir else None, names=a.names)
     elif a.cmd == "parse-check":
         parse_check(limit=a.limit)
     elif a.cmd == "agree":

@@ -7,6 +7,9 @@
     .venv/bin/python -m eval.finetune.sign_photos scene --model qwen3.5-27b-q4_k_m     # today's scene prompt, public_dev
     .venv/bin/python -m eval.finetune.sign_photos final --untuned A --tuned B --large C --scene D --small-scene E
 
+The join (docs/plans/finetune-perception-joined.md), the train_dev photos for the GPU machine:
+    .venv/bin/python -m eval.finetune.sign_photos train-dev
+
 Pictures go to OUT, outside the repo. The training and the 9B's answers run on the GPU machine
 (eval/finetune/train_signs.py). Eval code only: nothing here is used at inference.
 """
@@ -30,6 +33,7 @@ from eval import gold_signs as gs
 from eval.finetune import common as c
 from eval.finetune import sign_naming as sn
 from vqa.kb import load_catalog
+from vqa.perception.sign_names import expand
 
 OUT = sn.OUT.parent / "sign_photos"
 RUNS = c.OUT / "signs_9b"                      # gitignored with eval/runs/
@@ -211,12 +215,6 @@ def tests(rows: list[dict] | None = None, image_path=gs.image_path, out: Path = 
         print(f"{name}: {len(ids)} photos, without labels")
 
 
-def expand(code: str) -> set[str]:
-    """W.203(a,b,c) -> W.203a, W.203b, W.203c."""
-    m = re.fullmatch(r"([A-Z]+\.\d+)\(([a-z,]+)\)", code)
-    return {m[1] + x for x in m[2].split(",")} if m else {code}
-
-
 def listed(prompt: str) -> set[str]:
     return {m[1] for m in re.finditer(r"^([A-Z]+\.\d+[a-z]?): ", prompt, re.M)}
 
@@ -357,6 +355,45 @@ def final(untuned: Path, tuned: Path, large: Path, scene: Path, small_scene: Pat
     return rep
 
 
+# ------------------------------------------------------------------ the join (docs/plans/finetune-perception-joined.md)
+
+ADAPTER = RUNS / "full" / "adapter_epoch2" / "adapter_model.safetensors"
+
+
+def export(name: str, images: dict[str, Path], folder: Path = OUT) -> Path:
+    """Photos for the GPU machine at the size every model sees, and their list: ids only. Never printed or opened."""
+    if folder.resolve().is_relative_to(c.ROOT):
+        raise SystemExit("dataset photos are never copied into the repo")
+    (folder / name).mkdir(parents=True, exist_ok=True)
+    for i, path in images.items():
+        with Image.open(path) as im:
+            fit(im).save(folder / name / f"{i}.jpg", quality=95)
+    out = folder / f"{name}.jsonl"
+    out.write_text("".join(json.dumps({"id": i, "image": f"{name}/{i}.jpg"}) + "\n" for i in sorted(images)), encoding="utf-8")
+    print(f"{name}: {len(images)} photos -> {out}")
+    return out
+
+
+def reader_id(folder: Path = OUT, adapter: Path = ADAPTER) -> dict[str, Any]:
+    """What fixes the 9B's sign names: its adapter, its prompt and the signs it may name."""
+    import hashlib
+
+    prompt = (folder / "prompt.txt").read_bytes()
+    return {"adapter_sha256": hashlib.sha256(adapter.read_bytes()).hexdigest(), "prompt_sha256": hashlib.sha256(prompt).hexdigest(),
+            "listed": sorted(scope(listed(prompt.decode("utf-8"))))}
+
+
+def names(path: Path, images: Iterable[str], reader: dict[str, Any]) -> dict[str, list[str]]:
+    """The 9B's stored sign names for exactly these photos, from the kept adapter and prompt."""
+    head, *rows = c.jsonl(path)
+    if any(head.get(k) != reader[k] for k in ("adapter_sha256", "prompt_sha256")):
+        raise SystemExit(f"{Path(path).name} was not read by the kept adapter with its prompt")
+    got = {r["id"]: [x.strip() for x in re.findall(r'"code"\s*:\s*"([^"]+)"', r["reply"])] for r in rows}
+    if len(got) != len(rows) or set(got) != set(images):
+        raise SystemExit(f"{Path(path).name} doesn't hold each of the photos once")
+    return got
+
+
 # ------------------------------------------------------------------ the 27B, through its local server
 
 def ask(client: Any, prompt: str, picture: bytes, max_tokens: int) -> str:
@@ -395,6 +432,7 @@ def main(argv: list[str] | None = None) -> None:
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("pick")
     sub.add_parser("tests")
+    sub.add_parser("train-dev")
     x = sub.add_parser("pilot")
     x.add_argument("before", type=Path)
     x.add_argument("after", type=Path)
@@ -412,6 +450,10 @@ def main(argv: list[str] | None = None) -> None:
         pick()
     elif a.cmd == "tests":
         tests()
+    elif a.cmd == "train-dev":
+        from eval import e2e_dev as ed
+
+        export("train_dev", {i: ed.ev.image_file(i) for i in sorted({q["image_id"] for q in ed.load_questions(with_answers=False)})})
     elif a.cmd == "pilot":
         pilot(a.before, a.after)
     elif a.cmd == "answer":

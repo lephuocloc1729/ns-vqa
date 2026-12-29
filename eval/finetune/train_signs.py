@@ -129,6 +129,7 @@ def answer(a: argparse.Namespace) -> None:
     part = a.out.with_suffix(".part")
     with open(part, "w", encoding="utf-8") as f:
         f.write(json.dumps({"kind": "sign_photos", "base": a.base, "revision": a.revision, "adapter": str(a.adapter or ""),
+                            "adapter_sha256": tl.sha256(a.adapter / "adapter_model.safetensors") if a.adapter else None,
                             "rows": a.rows, "prompt_sha256": tl.sha256(a.data / "prompt.txt")}) + "\n")
         for n, r in enumerate(rows, 1):
             f.write(json.dumps({"id": r["id"], "reply": generate(proc, model, prompt, photo(a.data, r), a.max_new)}, ensure_ascii=False) + "\n")

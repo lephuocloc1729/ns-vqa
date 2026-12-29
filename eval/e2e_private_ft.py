@@ -25,14 +25,28 @@ run id and aggregate, the same scenes, and a parser server without the adapter.
 **The fine-tuned parser with the full prompt (owner, 2026-12-28: "run on the private test").** `--row ft_full`, once: the
 approved adapter with the full prompt, on a server with 32,768 tokens per slot. It was decided after the scores of the
 other two runs were known, so it is an extra comparison and doesn't replace the fine-tuned row.
+
+**The fine-tuned sign model joined to the 27B (owner, 2026-12-29: "Prepare both rows";
+docs/plans/finetune-perception-joined.md).** The fine-tuned 9B's sign names are put into the 27B's stored scenes
+(vqa/perception/sign_names.py), and nothing is parsed: `--row signs` runs the 27B's stored parses and is compared with
+B-Qwen's run 1; `--row both` runs the stored parses of the fine-tuned parser's run and is compared with that run. A
+question whose photo the join leaves unchanged has the same scene, program and rules as in the compared run, so it keeps
+that run's stored answer; only the others are answered again, by the rules and the 27B writer.
+
+    .venv/bin/python eval/e2e_private_ft.py check-joined                 # counts only, no model call
+    .venv/bin/python eval/e2e_private_ft.py freeze --row signs           # and --row both; commit both
+    .venv/bin/python eval/e2e_private_ft.py photos                       # only after both records exist
+    .venv/bin/python eval/e2e_private_ft.py run --row signs --confirm-frozen --names FILE       # and --row both
 """
 
 from __future__ import annotations
 
 import argparse
+import copy
 import datetime as dt
 import hashlib
 import json
+import shutil
 import sys
 import tempfile
 import urllib.request
@@ -67,6 +81,7 @@ class Row:
     run_prefix: str
     aggregate_prefix: str
     adapter: bool                                       # the parser's server has the approved adapter, or none
+    joined: str | None = None                           # the row whose stored parses and answers it starts from: qwen | ft
 
 
 ROWS = {
@@ -80,7 +95,16 @@ ROWS = {
     "ft_full": Row("system_b_ft_full", "the self-hosted system with the fine-tuned parser and the full prompt on the private "
                                        "test, one run (owner, 2026-12-28; decided after the other two runs' scores were known)",
                    ROOT / "eval" / "frozen_private_ft_full.json", ROOT / "eval" / "private_ft_full_ran.json",
-                   "private-ftfull-", "private_ft_full_aggregate_", True)}
+                   "private-ftfull-", "private_ft_full_aggregate_", True),
+    "signs": Row("system_b_qwen", "B-Qwen with the fine-tuned 9B's sign names on the private test, one run (owner, 2026-12-29)",
+                 ROOT / "eval" / "frozen_private_signs.json", ROOT / "eval" / "private_signs_ran.json", "private-signs-",
+                 "private_signs_aggregate_", False, "qwen"),
+    "both": Row("system_b_ft", "the self-hosted system with the fine-tuned parser and the fine-tuned 9B's sign names on the "
+                               "private test, one run (owner, 2026-12-29)",
+                ROOT / "eval" / "frozen_private_signs_parser.json", ROOT / "eval" / "private_signs_parser_ran.json",
+                "private-both-", "private_signs_parser_aggregate_", True, "ft")}
+JOINED = tuple(k for k, r in ROWS.items() if r.joined)
+JOIN_CODE = ROOT / "vqa" / "perception" / "sign_names.py"
 SENTINEL = ROWS["ft"].sentinel
 
 
@@ -88,10 +112,21 @@ def qwen_run(sentinel: Path = QWEN_SENTINEL) -> str:
     return json.loads(Path(sentinel).read_text(encoding="utf-8"))["run_id"]
 
 
+def base_run(row: str, sentinel: Path = QWEN_SENTINEL, ft_sentinel: Path | None = None) -> str:
+    """The run a joined row starts from and is compared with."""
+    return qwen_run(sentinel if ROWS[row].joined == "qwen" else ft_sentinel or SENTINEL)
+
+
+def parse_run(row: str, sentinel: Path = QWEN_SENTINEL, ft_sentinel: Path | None = None) -> str:
+    """The run whose stored parses a joined row uses: the 27B's (as B-Qwen did) or the fine-tuned parser's."""
+    return SOURCE if ROWS[row].joined == "qwen" else base_run(row, sentinel, ft_sentinel)
+
+
 # ---------------------------------------------------------------- free checks (counts only)
 
-def engine_check(replay_root: Path = ab.REPLAY, sentinel: Path = QWEN_SENTINEL, engine: Any = None) -> dict[str, int]:
-    """B-Qwen's stored programs and scenes through today's rules, against the verdicts it recorded in December."""
+def engine_check(replay_root: Path = ab.REPLAY, sentinel: Path = QWEN_SENTINEL, engine: Any = None,
+                 image_path=ep.image_file) -> dict[str, int]:
+    """A run's stored programs and B-Qwen's scenes through today's rules, against the verdicts the run recorded."""
     from vqa.pipeline import Pipeline
     from vqa.schemas import QueryProgram
 
@@ -101,7 +136,7 @@ def engine_check(replay_root: Path = ab.REPLAY, sentinel: Path = QWEN_SENTINEL, 
     with tempfile.TemporaryDirectory() as tmp:
         pipe = Pipeline(freeze.pipeline_config("system_b_qwen", cache_dir=ab.copy_scenes(SOURCE, Path(tmp) / "s", replay_root),
                                                answer_fallback=False), sdk=NoClaude())
-        images = {r["image_id"]: ep.image_file(r["image_id"]) for r in recs.values()}
+        images = {r["image_id"]: image_path(r["image_id"]) for r in recs.values()}
         scenes, missing = ab.qwen_scenes(pipe, images, ab.stored_failed_reads(replay_root, SOURCE))
         c["scenes_missing"] = missing
         for r in recs.values():
@@ -148,7 +183,10 @@ def preflight() -> dict[str, Any]:
 
 # ---------------------------------------------------------------- the freeze record
 
-def live_record(replay_root: Path = ab.REPLAY, sentinel: Path = QWEN_SENTINEL, row: str = "ft") -> dict[str, Any]:
+def live_record(replay_root: Path = ab.REPLAY, sentinel: Path = QWEN_SENTINEL, row: str = "ft",
+                ft_sentinel: Path | None = None, reader: dict | None = None) -> dict[str, Any]:
+    from eval.finetune import sign_photos as sp
+
     final = json.loads(FINAL_MODEL.read_text(encoding="utf-8"))
     rec = {"what": ROWS[row].what,
            "profile": f"private_{row}",
@@ -157,15 +195,22 @@ def live_record(replay_root: Path = ab.REPLAY, sentinel: Path = QWEN_SENTINEL, r
               {"parser_file": {k: final[k] for k in ("model", "model_sha256")}, "adapter": None}),
            "scenes_from": {"run": SOURCE, "records_sha256": ab.source_sha(SOURCE, replay_root)},
            "compared_with": {"row": "ablation row qwen, run 1", "run": qwen_run(sentinel)}}
+    if ROWS[row].joined:
+        base, parses = base_run(row, sentinel, ft_sentinel), parse_run(row, sentinel, ft_sentinel)
+        rec |= {"compared_with": {"row": ROWS[row].joined, "run": base, "records_sha256": ab.source_sha(base, replay_root)},
+                "parses_from": {"run": parses, "records_sha256": ab.source_sha(parses, replay_root)},
+                "sign_names": {**(reader or sp.reader_id()), "join_sha256": hashlib.sha256(JOIN_CODE.read_bytes()).hexdigest()}}
+        if ROWS[row].joined == "qwen":
+            rec = {k: v for k, v in rec.items() if k not in ("parser_file", "adapter")}
     return json.loads(json.dumps(rec, default=str))
 
 
 def write_frozen(path: Path | None = None, replay_root: Path = ab.REPLAY, sentinel: Path = QWEN_SENTINEL,
-                 row: str = "ft") -> Path:
+                 row: str = "ft", **joined: Any) -> Path:
     path = path or ROWS[row].frozen
     if Path(path).exists():
         raise SystemExit(f"{Path(path).name} exists; the freeze is written once")
-    Path(path).write_text(json.dumps(live_record(replay_root, sentinel, row), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    Path(path).write_text(json.dumps(live_record(replay_root, sentinel, row, **joined), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"freeze record -> {path}")
     return Path(path)
 
@@ -173,14 +218,15 @@ def write_frozen(path: Path | None = None, replay_root: Path = ab.REPLAY, sentin
 # ---------------------------------------------------------------- the run
 
 def guards(*, row: str = "ft", frozen: Path | None = None, sentinel: Path | None = None, qwen_sentinel: Path = QWEN_SENTINEL,
-           replay_root: Path = ab.REPLAY, out_dir: Path = ep.OUT, git=freeze.git_state, ignored=ep.git_ignores) -> dict:
+           replay_root: Path = ab.REPLAY, out_dir: Path = ep.OUT, git=freeze.git_state, ignored=ep.git_ignores,
+           **joined: Any) -> dict:
     frozen, sentinel = frozen or ROWS[row].frozen, sentinel or ROWS[row].sentinel
     g = git()
     if not g["clean"]:
         raise SystemExit("the git working tree is not clean: commit or remove these first:\n  " + "\n  ".join(g["dirty"]))
     if not Path(frozen).exists():
         raise SystemExit(f"{Path(frozen).name} is missing: write it first (freeze)")
-    if d := freeze.diff(freeze.load(frozen), live_record(replay_root, qwen_sentinel, row)):
+    if d := freeze.diff(freeze.load(frozen), live_record(replay_root, qwen_sentinel, row, **joined)):
         raise SystemExit("the live configuration differs from the freeze record:\n  " + "\n  ".join(d))
     if Path(sentinel).exists() or list(Path(out_dir).glob(f"{ROWS[row].aggregate_prefix}*.json")):
         raise SystemExit(f"row {row} has already run on the private test; it runs once")
@@ -222,32 +268,45 @@ def check_servers(pipe, adapter: Callable[[str], None] = adapter_on) -> dict[str
 def run(*, row: str = "ft", confirm_frozen: bool = False, questions: list[dict] | None = None, image_path=None,
         out_dir: Path = ep.OUT, frozen: Path | None = None, sentinel: Path | None = None,
         qwen_sentinel: Path = QWEN_SENTINEL, replay_root: Path = ab.REPLAY, git=freeze.git_state, ignored=ep.git_ignores,
-        expected: dict | None = ep.EXPECTED, adapter: Callable[[str], None] | None = None) -> Path:
-    from vqa.pipeline import Pipeline
+        expected: dict | None = ep.EXPECTED, adapter: Callable[[str], None] | None = None, names: Path | None = None,
+        **joined: Any) -> Path:
+    from eval.finetune import sign_photos as sp
 
     if not confirm_frozen:
         raise SystemExit("the private run uses its frozen configuration: pass --confirm-frozen")
     spec = ROWS[row]
+    if bool(spec.joined) != bool(names):
+        raise SystemExit(f"row {row} {'needs' if spec.joined else 'takes no'} --names")
     frozen, sentinel = frozen or spec.frozen, sentinel or spec.sentinel
     adapter = adapter or (lambda url: adapter_on(url, spec.adapter))
     g = guards(row=row, frozen=frozen, sentinel=sentinel, qwen_sentinel=qwen_sentinel, replay_root=replay_root, out_dir=out_dir,
-               git=git, ignored=ignored)
+               git=git, ignored=ignored, **joined)
     image_path = image_path or ep.image_file
     qs = questions if questions is not None else ep.load_questions()
     counts = ep.preflight(qs, image_path, expected=expected)
     images = {i: image_path(i) for i in sorted({q["image_id"] for q in qs})}
+    base: dict[str, dict] = {}
+    if spec.joined:
+        reader = joined.get("reader") or sp.reader_id()
+        named = sp.names(names, images, reader)
+        base = ab.source_records(base_run(row, qwen_sentinel, joined.get("ft_sentinel")), replay_root)
+        if set(q["id"] for q in qs) - set(base):
+            raise SystemExit("the compared run doesn't hold every question")
 
     run_id = f"{spec.run_prefix}{uuid.uuid4().hex[:12]}"
     replay = Path(replay_root) / run_id
     replay.mkdir(parents=True)
     ab.copy_scenes(SOURCE, replay / "scenes", replay_root)
-    pipe = Pipeline(freeze.pipeline_config(spec.profile, cache_dir=replay / "scenes", cache_only=False, answer_fallback=False),
-                    sdk=NoClaude())
-    served = check_servers(pipe, adapter)                      # stops here, before the sentinel, on any gap
-    failed = ab.stored_failed_reads(replay_root, SOURCE)
-    scenes, missing = ab.qwen_scenes(pipe, images, failed)
-    if missing:
-        raise SystemExit(f"{missing} of {len(images)} photos have no stored scene; nothing was run")
+    pipe, scenes, failed = stored_scenes(spec.profile, images, replay / "scenes", replay_root)
+    # both stop here, before the sentinel, on any gap
+    served = ab.check_local(pipe, yolo=False)["local"] if spec.joined else check_servers(pipe, adapter)
+    changed, join_counts = set(images), Counter()
+    if spec.joined:
+        scenes, changed, join_counts = joined_scenes(scenes, images, named, set(reader["listed"]), pipe.engine.catalog)
+        # a photo the 27B couldn't read keeps its stored result, so its questions need no parse
+        pipe.parser = ab.IdParser(ab.stored_parses([q for q in qs if q["image_id"] not in failed], replay_root,
+                                                   parse_run(row, qwen_sentinel, joined.get("ft_sentinel"))))
+        shutil.copy(names, replay / "sign_names.jsonl")
     ab.use_scenes(pipe, scenes)
 
     now = lambda: dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")  # noqa: E731
@@ -260,16 +319,21 @@ def run(*, row: str = "ft", confirm_frozen: bool = False, questions: list[dict] 
     records: list[dict] = []
     with open(replay / "records.jsonl", "w", encoding="utf-8") as f, open(replay / ab.GRADES, "w", encoding="utf-8") as gf:
         for n, q in enumerate(qs, 1):
-            a = pipe.answer(image_path(q["image_id"]), q["question"])
-            t = a.trace
-            rec = {"id": q["id"], "image_id": q["image_id"], "question_type": q["question_type"],
-                   "text": a.text, "verdict": a.verdict, "answered_by": a.answered_by,
-                   "trigger": t["fallback"]["trigger"] if "fallback" in t else None,
-                   "fallback_status": (t.get("fallback") or {}).get("status"),
-                   "writer_status": (t.get("writer") or {}).get("status"),
-                   "engine_verdict": (t.get("engine") or {}).get("verdict"),
-                   "parse_status": (t.get("parser") or {}).get("status"),
-                   "cost_usd": a.cost_usd, "seconds": a.seconds, "trace": t}
+            if spec.joined and q["image_id"] not in changed:   # same scene, program and rules as the compared run
+                rec = dict(base[q["id"]])
+            else:
+                if spec.joined:
+                    pipe.parser.current = q["id"]
+                a = pipe.answer(image_path(q["image_id"]), q["question"])
+                t = a.trace
+                rec = {"id": q["id"], "image_id": q["image_id"], "question_type": q["question_type"],
+                       "text": a.text, "verdict": a.verdict, "answered_by": a.answered_by,
+                       "trigger": t["fallback"]["trigger"] if "fallback" in t else None,
+                       "fallback_status": (t.get("fallback") or {}).get("status"),
+                       "writer_status": (t.get("writer") or {}).get("status"),
+                       "engine_verdict": (t.get("engine") or {}).get("verdict"),
+                       "parse_status": (t.get("parser") or {}).get("status"),
+                       "cost_usd": a.cost_usd, "seconds": a.seconds, "trace": t}
             f.write(json.dumps({k: rec.get(k) for k in ep.RECORD_FIELDS}, ensure_ascii=False, default=str) + "\n")
             f.flush()
             rec["features"] = ep.features(q["question"])
@@ -285,7 +349,11 @@ def run(*, row: str = "ft", confirm_frozen: bool = False, questions: list[dict] 
             print(f"[{n}/{len(qs)}]", flush=True)               # a counter only
     report = {"what": f"{spec.profile} on the private test, one run, aggregate only", "run_id": run_id, **counts,
               "started": mark["started"], "finished": now(), "git_commit": g["commit"], "served": served,
-              "stored_failed_reads": len(failed), "parse_status": dict(Counter(r["parse_status"] for r in records)),
+              "stored_failed_reads": len(failed),
+              **({"join": {"photos_changed": len(changed), "photos": len(images), **join_counts,
+                           "questions_answered_again": sum(q["image_id"] in changed for q in qs),
+                           "names_sha256": hashlib.sha256(Path(names).read_bytes()).hexdigest()}} if spec.joined else {}),
+              "parse_status": dict(Counter(r["parse_status"] for r in records)),
               "frozen_record_sha256": mark["frozen_record_sha256"],
               "grading": "Yes/No by mapping; Natural QA by the owner's hand", **ep.aggregate(records)}
     out = Path(out_dir) / f"{spec.aggregate_prefix}{run_id}.json"
@@ -297,6 +365,71 @@ def run(*, row: str = "ft", confirm_frozen: bool = False, questions: list[dict] 
     return out
 
 
+# ---------------------------------------------------------------- the joined rows
+
+def photos(*, questions: list[dict] | None = None, image_path=ep.image_file, folder: Path | None = None,
+           frozen: list[Path] | None = None) -> Path:
+    """The private photos for the 9B on the GPU machine, outside the repo. Only once both rows are frozen."""
+    from eval.finetune import sign_photos as sp
+
+    if missing := [p.name for p in frozen or [ROWS[r].frozen for r in JOINED] if not p.exists()]:
+        raise SystemExit(f"freeze both rows before any model reads a private photo; missing: {', '.join(missing)}")
+    qs = questions if questions is not None else ep.load_questions(with_answers=False)
+    return sp.export("private", {i: image_path(i) for i in sorted({q["image_id"] for q in qs})}, folder or sp.OUT)
+
+
+def stored_scenes(profile: str, images: dict[str, Path], cache_dir: Path, replay_root: Path) -> tuple[Any, dict[str, Any], set[str]]:
+    """(the pipeline, the 27B's stored scenes, the photos whose reading failed). Stops on a missing scene."""
+    from vqa.pipeline import Pipeline
+
+    pipe = Pipeline(freeze.pipeline_config(profile, cache_dir=cache_dir, cache_only=False, answer_fallback=False), sdk=NoClaude())
+    failed = ab.stored_failed_reads(replay_root, SOURCE)
+    scenes, missing = ab.qwen_scenes(pipe, images, failed)
+    if missing:
+        raise SystemExit(f"{missing} of {len(images)} photos have no stored scene; nothing was run")
+    return pipe, scenes, failed
+
+
+def check_joined(*, questions: list[dict] | None = None, image_path=ep.image_file, replay_root: Path = ab.REPLAY,
+                 qwen_sentinel: Path = QWEN_SENTINEL, ft_sentinel: Path | None = None) -> dict[str, Any]:
+    """Counts only, before renting: every stored input is there, and today's rules still give the compared runs' verdicts."""
+    qs = questions if questions is not None else ep.load_questions(with_answers=False)
+    images, out = {i: image_path(i) for i in sorted({q["image_id"] for q in qs})}, {"questions": len(qs)}
+    out["photos"] = len(images)
+    with tempfile.TemporaryDirectory() as tmp:
+        for row in JOINED:
+            _, _, failed = stored_scenes(ROWS[row].profile, images, ab.copy_scenes(SOURCE, Path(tmp) / row, replay_root), replay_root)
+            readable = [q for q in qs if q["image_id"] not in failed]
+            base = ab.source_records(base_run(row, qwen_sentinel, ft_sentinel), replay_root)
+            out[row] = {"unreadable_photos": len(failed), "stored_parses": len(ab.stored_parses(readable, replay_root, parse_run(row, qwen_sentinel, ft_sentinel))),
+                        "stored_answers": sum(q["id"] in base for q in qs),
+                        "rules": engine_check(replay_root, qwen_sentinel if ROWS[row].joined == "qwen" else ft_sentinel or SENTINEL,
+                                              image_path=image_path)}
+            if out[row]["stored_answers"] != len(qs) or out[row]["rules"].get("different_verdict"):
+                raise SystemExit(f"row {row} can't start from its compared run: {out[row]}")
+    print(json.dumps(out, indent=1))
+    return out
+
+
+def joined_scenes(scenes: dict[str, Any], images: dict[str, Path], named: dict[str, list[str]], listed: set[str],
+                  catalog: Any) -> tuple[dict[str, Any], set[str], Counter]:
+    """The scenes with the 9B's names, and the photos they changed. A failed reading stays failed, as in the compared run."""
+    from vqa.perception.sign_names import join
+
+    out, changed, n = {}, set(), Counter()
+    for i, path in images.items():
+        res, info = scenes[str(path)]
+        if res.ok and res.scene is not None:
+            res = copy.copy(res)
+            res.scene, d = join(res.scene, named[i], listed, catalog)
+            n.update(d)
+            if any(d.values()):
+                changed.add(i)
+                info = {**info, "sign_names": d}
+        out[str(path)] = (res, info)
+    return out, changed, n
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -305,13 +438,20 @@ def main() -> None:
     rn.add_argument("--confirm-frozen", action="store_true")
     for x in (fz, rn):
         x.add_argument("--row", choices=list(ROWS), default="ft")
+    rn.add_argument("--names", type=Path, help="rows signs and both: the 9B's sign names (train_signs.py answer)")
+    sub.add_parser("check-joined")
+    sub.add_parser("photos")
     a = ap.parse_args()
     if a.cmd == "preflight":
         preflight()
     elif a.cmd == "freeze":
         write_frozen(row=a.row)
+    elif a.cmd == "check-joined":
+        check_joined()
+    elif a.cmd == "photos":
+        photos()
     else:
-        run(row=a.row, confirm_frozen=a.confirm_frozen)
+        run(row=a.row, confirm_frozen=a.confirm_frozen, names=a.names)
 
 
 if __name__ == "__main__":
