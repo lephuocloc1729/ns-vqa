@@ -153,3 +153,15 @@ Finished, before the Natural QA answers are graded (the first 37 answers checked
 | 27B (B-Qwen, run 1) | 1 | 31 | 104 |
 | **Untuned 9B alone** | 7 | **31** | 98 |
 | Fine-tuned 9B alone | 0 | 26 | 99 |
+
+**Graded (owner, 2026-12-29), all 146 questions, undecided counts as wrong:**
+
+| Photos read by | Decided | Right | Yes/No (70) | Natural QA (76) | Accuracy |
+|---|---|---|---|---|---|
+| 27B (B-Qwen, run 1) | 104 | 72 | 31 | 41 | 49.3% |
+| Untuned 9B alone | 98 | 58 | 31 | 27 | 39.7% |
+| Fine-tuned 9B alone | 99 | 57 | 26 | 31 | 39.0% |
+
+- Fine-tuned minus untuned: -0.7 points (95% range -8.2 to +6.8); 16 better, 17 worse, 113 the same. **No difference in the final answers can be shown.**
+- Untuned minus 27B: -9.6 points (-17.1 to -2.1).
+- The owner changed 7 of ChatGPT's 34 grades; 14 of 15 repeated answers got December's grade.
