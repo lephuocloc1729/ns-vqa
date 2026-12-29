@@ -193,3 +193,7 @@ The 47 `public_dev` questions of the 83 in the final test (stored runs, nothing 
 | **Fine-tuned 9B, mini prompt** | **37** | **78.7% (65.1-88.0)** |
 
 Fine-tuned minus: 27B +2.1 [-14.9, +17.0]; untuned 9B full +17.0 [0.0, +34.0]; untuned 9B mini +57.4 [+42.6, +72.3].
+
+## Half points settled (owner, 2026-12-29)
+
+The thesis grades 1 or 0, so the last half points on private were settled (`grade_private last-halves`): the untuned 9B parser's two as wrong (71 to **70 of 146, 47.9%**), and the one in the run with both fine-tuned models as right (66.5 to **67, 45.9%**), the grade the same answer already had. Unchanged: 27B 72, fine-tuned 9B 68 with the mini prompt and 72 with the full one. Fine-tuned (mini) minus untuned: -1.4 points [-8.9, +6.2].

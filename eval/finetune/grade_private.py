@@ -296,11 +296,114 @@ def score_halves(text: str, *, replay_root: Path = ab.REPLAY, sentinel_dir: Path
     return rep
 
 
+# ---------------------------------------------------------------- the half points of the later rows (owner, 2026-12-29)
+
+LAST_HALVES = "ft_grading_halves_2"
+PAIRS = (("ft", "qwen"), ("ft", "untuned"), ("ft", "ft_full"), ("ft_full", "untuned"), ("untuned", "qwen"), ("both", "ft"))
+
+
+def _run_ids(sentinels: dict[str, Path]) -> dict[str, str]:
+    return {k: json.loads(Path(p).read_text(encoding="utf-8"))["run_id"] for k, p in sentinels.items()}
+
+
+def _settled_first(run: str, replay_root: Path, out_dir: Path) -> dict[str, float]:
+    """The grades given on the first page (halves), from its report: only totals were kept, so they must all be alike."""
+    report = Path(out_dir) / f"{REPORT_PREFIX}{run}_right_or_wrong.json"
+    if not report.exists():
+        raise SystemExit("settle the fine-tuned run's half points first (halves, score-halves)")
+    ids = [r["id"] for r in _half_rows(run, replay_root)]
+    before = sum(float(r["correct"]) for r in ab._graded("ft", run, replay_root, ab.OWNER_GRADES) if r["decided"])
+    ones = json.loads(report.read_text(encoding="utf-8"))["rows"][LABEL["ft"]]["right"] - (before - 0.5 * len(ids))
+    if ones not in (0, len(ids)):
+        raise SystemExit("the first page's grades can't be told apart from its totals")
+    return {i: float(ones > 0) for i in ids}
+
+
+def last_halves(rows: tuple[str, ...] = ("untuned", "both"), *, replay_root: Path = ab.REPLAY, sentinels: dict[str, Path] | None = None,
+                out_dir: Path = ep.OUT, questions: list[dict] | None = None, image_path=ep.image_file) -> int:
+    """One page with the half points left in `rows`, to be marked 1 or 0. An answer that is word for word one the owner
+    settled on the first page takes that grade; the same answer in two rows is shown once. Recorded grades don't change."""
+    folder = Path(replay_root) / LAST_HALVES
+    if folder.exists():
+        raise SystemExit(f"{folder} exists: the page is made once")
+    runs = _run_ids(sentinels or {r: ft.ROWS[r].sentinel for r in ("ft", "ft_full", *rows)})
+    settled = _settled_first(runs["ft"], replay_root, out_dir)
+    ft_texts = ab._decided_texts(runs["ft"], replay_root)
+    qs = {q["id"]: q for q in (questions if questions is not None else ep.load_questions())}
+    keep, show = [], {}
+    for row in rows:
+        texts = ab._decided_texts(runs[row], replay_root)
+        for r in ab._graded("ft", runs[row], replay_root, ab.OWNER_GRADES):
+            if r["decided"] and float(r["correct"]) == 0.5:
+                i, text = r["id"], texts[r["id"]]
+                if i in settled and ft_texts.get(i) == text:
+                    keep.append({"row": row, "id": i, "grade": settled[i]})
+                else:
+                    show.setdefault((i, text), []).append(row)
+    folder.mkdir(parents=True)
+    key = {"runs": runs, "kept": keep, "settled_ft": settled, "shown": [{"id": i, "rows": v} for (i, _), v in show.items()]}
+    (folder / "key.json").write_text(json.dumps(key), encoding="utf-8")
+    if show:
+        items = [{"id": i, "image_id": qs[i]["image_id"], "question": qs[i]["question"], "reference": qs[i]["answer"], "answer": t} for i, t in show]
+        page = ga.page(items, folder, lambda i, _split: image_path(i), store="grades-private-halves-2")
+        page = re.sub(r'<button data-r="\d+" data-g="0\.5">0\.5</button>', "", page).replace(
+            f"<b>0.5</b>: {ga.RUBRIC['0.5']}<br>\n", "<b>No half points here:</b> 1 if it agrees with the correct answer on the key facts, else 0<br>\n")
+        (folder / "sheet.html").write_text(page, encoding="utf-8")
+    print(f"{len(show)} answers to settle, {len(keep)} already settled on the first page -> {folder}")
+    return len(show)
+
+
+def score_last_halves(text: str, *, replay_root: Path = ab.REPLAY, sentinel_dir: Path = ab.SENTINEL_DIR, out_dir: Path = ep.OUT) -> dict[str, Any]:
+    f = Path(replay_root) / LAST_HALVES / "key.json"
+    if not f.exists():
+        raise SystemExit("make the page first (last-halves)")
+    out = Path(out_dir) / f"{REPORT_PREFIX}right_or_wrong_all_rows.json"
+    if out.exists():
+        raise SystemExit(f"{out.name} exists: the half points are settled once")
+    key = json.loads(f.read_text(encoding="utf-8"))
+    grades = ga.read_grades(text, len(key["shown"])) if key["shown"] else {}
+    if set(grades.values()) - {0.0, 1.0}:
+        raise SystemExit("every answer must be 1 or 0")
+    new: dict[str, dict[str, float]] = {r: {} for r in key["runs"]}
+    new["ft"] = dict(key["settled_ft"])
+    for k in key["kept"]:
+        new[k["row"]][k["id"]] = k["grade"]
+    for n, s in enumerate(key["shown"], 1):
+        for row in s["rows"]:
+            new[row][s["id"]] = grades[n]
+    g = {"qwen": ab._graded("qwen", ab.finished_runs(sentinel_dir)["qwen"], replay_root, ab.OWNER_GRADES)}
+    for row, run in key["runs"].items():
+        g[row] = [{**r, "correct": new[row].get(r["id"], r["correct"])} for r in ab._graded("ft", run, replay_root, ab.OWNER_GRADES)]
+    v = {row: {r["id"]: float(r["correct"]) if r["decided"] else 0.0 for r in rs} for row, rs in g.items()}
+    if len({frozenset(x) for x in v.values()}) != 1 or any(set(x.values()) - {0.0, 1.0} for x in v.values()):
+        raise SystemExit("the runs don't hold the same questions, or a grade is still not 1 or 0")
+    rep: dict[str, Any] = {"what": "every row that had a half point, settled as 1 or 0 by the owner, and the parser rows, aggregate only",
+                           "runs": key["runs"], "rows": {}, "paired": {}}
+    for row, rs in g.items():
+        rep["rows"][row] = {"questions": len(rs), "decided": sum(r["decided"] for r in rs), "right": sum(v[row].values()),
+                            **{t: sum(v[row][r["id"]] for r in rs if r["question_type"] == t) for t in ("Yes/No", "Natural QA")},
+                            "accuracy": sum(v[row].values()) / len(rs)}
+    for a, b in PAIRS:
+        if a in v and b in v:
+            d = [v[a][i] - v[b][i] for i in sorted(v[a])]
+            rep["paired"][f"{a}_minus_{b}"] = {"difference": sum(d) / len(d), "ci95_bootstrap": ab._bootstrap(d), "better": sum(x > 0 for x in d),
+                                               "worse": sum(x < 0 for x in d), "same": sum(x == 0 for x in d)}
+    out.write_text(json.dumps(rep, indent=1), encoding="utf-8")
+    print(json.dumps(rep, indent=1), "->", out)
+    return rep
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("cmd", choices=["sheet", "regrade", "score", "halves", "score-halves"])
+    ap.add_argument("cmd", choices=["sheet", "regrade", "score", "halves", "score-halves", "last-halves", "score-last-halves"])
     ap.add_argument("--page", choices=list(PAGES), default="both")
     a = ap.parse_args(argv)
+    if a.cmd == "last-halves":
+        last_halves()
+        return
+    if a.cmd == "score-last-halves":
+        score_last_halves(sys.stdin.read())
+        return
     if a.cmd == "halves":
         halves()
         return

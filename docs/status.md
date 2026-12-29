@@ -1,5 +1,13 @@
 # Project status
 
+## Fine-tuned models (2026-12-27 to 2026-12-29)
+
+Two LoRA adapters for Qwen3.5-9B, for the self-hosted system; the live demo and the benchmark are unchanged.
+
+- **Parser** (`docs/plans/finetune-parser.md`): 66 of 83 gold programs (79.5%) with a 540-token prompt, against 61 for the 27B and 53 for the untuned 9B with the full prompt. Private, one run each: 46.6% with the short prompt, 49.3% with the full one; 27B 49.3%, untuned 9B 47.9%. No difference is significant.
+- **Sign reader** (`docs/plans/finetune-perception-9b.md`, `finetune-perception-joined.md`): F1 75.1% on 90 public photos, against 54.4% untuned, 68.2% for the 27B and 59.8% for YOLO26. Private, one run each: 39.0% reading alone (untuned 39.7%); its names added to the 27B's reading 50.0%; with the fine-tuned parser too 45.9%.
+- **Not done:** the demo doesn't use either model, and the adapters are only on the owner's machine.
+
 ## Committee Review 3 follow-up (2026-12-01)
 
 The committee asked for three things. The plan is `docs/plans/committee-review-3.md` (approved by the owner on 2026-12-01).

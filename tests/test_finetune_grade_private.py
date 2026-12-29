@@ -148,3 +148,31 @@ def test_the_9b_alone_is_compared_with_the_27b(world, capsys):
     assert (f["decided"], f["right"], f["overall_non_decided_wrong"]) == (3, 3.0, pytest.approx(0.6))
     assert got["alone_minus_qwen"]["difference"] == pytest.approx(0.0) and "in perception" in got["what"]
     assert "gold-" not in capsys.readouterr().out
+
+
+def test_the_last_half_points(world, capsys):
+    root, replay, marks = world
+    _write(replay, "private-ftfull-1", {"a": "same", "b": None, "c": "full c", "d": "Có.", "e": None})
+    _write(replay, "private-both-1", {"a": "same", "b": "ft b", "c": "ft c", "d": "Có.", "e": "both e"})
+    for r, run in (("ft_full", "private-ftfull-1"), ("both", "private-both-1")):
+        marks[r] = root / f"{r}.json"
+        marks[r].write_text(json.dumps({"status": "finished", "run_id": run}))
+    own = {"private-ft-1": {"a": 1.0, "b": 1.0, "c": 0.5}, "private-untuned9b-1": {"b": 1.0, "c": 0.5, "e": 1.0},
+           "private-ftfull-1": {"a": 1.0, "c": 0.0}, "private-both-1": {"a": 1.0, "b": 1.0, "c": 0.5, "e": 0.5}}
+    for run, g in own.items():
+        rows = [json.loads(x) for x in (replay / run / ab.GRADES).read_text().splitlines()]
+        (replay / run / ab.OWNER_GRADES).write_text("".join(json.dumps(
+            {**r, "correct": None if not r["decided"] else g.get(r["id"], r["correct"])}) + "\n" for r in rows))
+    kw = dict(replay_root=replay, sentinels=marks, out_dir=root, questions=QS, image_path=lambda i: root / f"{i}.jpg")
+    with pytest.raises(SystemExit, match="half points first"):
+        gp.last_halves(**kw)
+    gp.halves(replay_root=replay, sentinels=marks, questions=QS, image_path=lambda i: root / f"{i}.jpg")
+    gp.score_halves("1=1", replay_root=replay, sentinel_dir=root, out_dir=root)
+    assert gp.last_halves(**kw) == 2                                                # "un c" and "both e"; "ft c" was settled already
+    page = (replay / gp.LAST_HALVES / "sheet.html").read_text()
+    assert 'data-g="0.5"' not in page and "ft c" not in page and not [w for w in ("9B", "27B", "tuned", "private-ft", "private-both") if w in page]
+    with pytest.raises(SystemExit, match="1 or 0"):
+        gp.score_last_halves("1=0.5 2=1", replay_root=replay, sentinel_dir=root, out_dir=root)
+    rep = gp.score_last_halves("1=0 2=1", replay_root=replay, sentinel_dir=root, out_dir=root)
+    assert {k: v["right"] for k, v in rep["rows"].items()} == {"qwen": 3.0, "ft": 4.0, "ft_full": 2.0, "untuned": 2.0, "both": 5.0}
+    assert rep["paired"]["both_minus_ft"]["better"] == 1 and "gold-" not in capsys.readouterr().out
