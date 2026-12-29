@@ -3,7 +3,12 @@
   "run_id": "private-aloneuntuned-85354dc274a2",
   "started": "2026-12-29T03:14:45+00:00",
   "git_commit": "18d18941e4065029da7f5689fac335920fb912af",
-  "status": "started",
+  "status": "finished",
   "frozen_record_sha256": "ee41a802c920e18d1f96378a677a4463d34a64df40db86466a9576aae1edd696",
-  "replay_dir": "private_run/private-aloneuntuned-85354dc274a2"
+  "replay_dir": "private_run/private-aloneuntuned-85354dc274a2",
+  "resumed": "2026-12-29T03:18:43+00:00",
+  "resumed_git_commit": "829636fbd08fb108664723a6bcb75e9b15eca949",
+  "answers_kept": 37,
+  "finished": "2026-12-29T03:20:38+00:00",
+  "report": "private_untuned9b_alone_aggregate_private-aloneuntuned-85354dc274a2.json"
 }

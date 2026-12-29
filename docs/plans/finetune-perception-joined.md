@@ -145,3 +145,11 @@ The owner wants the fine-tuned model to read the photos **without the 27B**. Tri
 **The "before" row (owner, 2026-12-29, decided after this accuracy was known):** the untuned 9B reads the private photos alone with today's prompt, once (`--row alone_untuned`), so that the effect of the sign training on the answers can be seen. Also decided the same day: all five rows of the sign test read the other 45 public photos (`public_holdout`, no sign list yet), an addition to the planned 45-photo test.
 
 **The untuned run stopped and was finished later (2026-12-29).** The untuned 9B couldn't read 7 of the 104 private photos (the fine-tuned 9B read all). The runner left out the stored parses of those photos' questions, and the program stopped at the first of them, after 37 of 146 questions (`private-aloneuntuned-85354dc274a2`). The owner allowed finishing the same run ("Yes, finish it"): the 37 answers are kept as they were, only the other 109 questions are answered (`run --row alone_untuned --confirm-frozen --resume`), no photo is read again, and the frozen settings are unchanged. No score of the run had been looked at.
+
+Finished, before the Natural QA answers are graded (the first 37 answers checked unchanged):
+
+| Photos read by | Photos not read | Yes/No right (of 70) | Decided (of 146) |
+|---|---|---|---|
+| 27B (B-Qwen, run 1) | 1 | 31 | 104 |
+| **Untuned 9B alone** | 7 | **31** | 98 |
+| Fine-tuned 9B alone | 0 | 26 | 99 |
