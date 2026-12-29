@@ -1,6 +1,6 @@
 # Plan: fine-tuning Qwen3.5-9B to find and name signs in whole photos (version 2, 2026-12-28)
 
-Status: **the pilot is approved by the owner (2026-12-28: "yes, add the pilot and write the scripts"); no GPU rental yet.** The full run follows only if the pilot passes its rule. Version 1 (naming cropped signs) was approved on 2026-12-28 and replaced the same day, before any training: the owner wants the model to read the whole photo. It replaces the sign checker of `finetune-perception.md`; that study's findings still hold.
+Status: **done (2026-12-29). Target 1 is met, target 2 is not; the result is in part 10.** The pilot passed, and the owner approved the full run (2026-12-28: "yes, start the full run"). Version 1 (naming cropped signs) was approved on 2026-12-28 and replaced the same day, before any training: the owner wants the model to read the whole photo. It replaces the sign checker of `finetune-perception.md`; that study's findings still hold.
 
 ## 1. Why, and what it can show
 
@@ -86,6 +86,17 @@ Differences are paired, with 95% ranges resampled by photo. **Each row reads pub
 
 The rule was fixed on 2026-12-28, before any model was run. Set T has 75 signs, so chance plays a part: the pilot catches a clear failure, and doesn't predict the final result.
 
+**The pilot's result (2026-12-28): it passed, and the owner approved the full run.**
+
+| F1 | Before | After | Difference (95% range) |
+|---|---|---|---|
+| 100 held-out VTSDB100 photos | 26.8% | 42.0% | +15.1 points (+8.1 to +22.3) |
+| Set T (75 signs) | 45.9% | 62.7% | +16.8 points (+6.7 to +26.5) |
+
+- **The "before" row is weak on set T:** with today's scene prompt the untuned 9B has 61.5% there and the 27B 69.4%. So the final test gets a **fifth row: the untuned 9B with today's scene prompt.** It was added before any model read public_dev for this test. The targets don't change.
+- **By sign size in the held-out photos, right name and place:** 40 px or more 9 → 20 of 25; 20 to 40 px 30 → 40 of 94; under 20 px 11 → 13 of 80.
+- **Speed:** 1.7 s a photo, so 2 epochs take about 5 hours, not 2.5 to 4.
+
 **Step 3. The full run (same session if possible).**
 1. Train from the untuned model again: LoRA rank 16 on the language part, learning rate 1e-4, about 5,400 photos, 2 epochs, loss on the answer only. **One training run, no search.** The better epoch on the 100 held-out photos is kept.
 2. The untuned 9B, the fine-tuned 9B, then the 27B with both prompts, read public_dev once.
@@ -125,6 +136,12 @@ The rule was fixed on 2026-12-28, before any model was run. Set T has 75 signs, 
 
 `eval/finetune/sign_naming.py` wrote `~/UNIVERSITY/datasets/sign_naming/` (59 MB, outside the repo). Version 2 uses its class map, fingerprints and `check.html`. The crops and `boxes.html` were for version 1 and aren't needed.
 
+**Checks before renting (2026-12-28):**
+- **Labels: passed.** The owner marked none of the 100 crops wrong. The assistant counts one wrong: no. 18 says "ĐI CHẬM" but is labelled R.301a. That photo is in no training or held-out set. The limit was 5.
+- **Blue signs:** a colour check on all R.30x signs in the chosen photos found no wrong label.
+- **R.307 has little variety:** 56 of its 60 signs are near-identical copies of one web picture, so that sign is hardly learned from real photos.
+- **Permission:** the owner confirmed the dataset author's OK to train models for the thesis.
+
 Version 2: `eval/finetune/sign_photos.py` (photos, test set, scores) and `eval/finetune/train_signs.py` (GPU); steps in `docs/runbooks/finetune-signs.md`. Photos in `~/UNIVERSITY/datasets/sign_photos/` (387 MB). Every model sees photos at 1,280 px on the longer side.
 
 Looking at crops of every class against the law_db figures changed these labels, for this experiment only and before any model was run:
@@ -139,3 +156,30 @@ Looking at crops of every class against the law_db figures changed these labels,
 | Turn_left_only | R.301e | R.301e, blue crops only | some crops show a "30t" weight limit |
 
 The detector's class map (`vqa/perception/yolo_classes.py`) is frozen with System B and unchanged. Its P.124a and W.211 codes are likely wrong for this data; whether that changed any B-YOLO answer hasn't been checked.
+
+## 10. The result (2026-12-29)
+
+**Training:** 5,354 photos, 2 epochs, 1,340 steps, 5 h 3 min on one RTX 5090. The second epoch was kept: F1 on the 100 held-out VTSDB100 photos was 26.8% before, 74.3% after epoch 1 and 83.2% after epoch 2.
+
+**Final test, public_dev, scored once** (45 photos, 92 round and triangular signs):
+
+| Model | Found and named right | Signs named | F1 |
+|---|---|---|---|
+| Untuned 9B, new prompt | 33 (35.9%) | 97 | 34.9% |
+| **Fine-tuned 9B, new prompt** | **62 (67.4%)** | 81 | **71.7%** |
+| Untuned 27B, new prompt | 44 (47.8%) | 119 | 41.7% |
+| Untuned 27B, today's scene prompt | 54 (58.7%) | 74 | 65.1% |
+| Untuned 9B, today's scene prompt | 38 (41.3%) | 59 | 50.3% |
+
+| Fine-tuned 9B minus | Difference in F1 (95% range) | Target |
+|---|---|---|
+| Untuned 9B, new prompt | +36.8 points (+24.0 to +49.7) | **1: met** |
+| Untuned 9B, today's scene prompt | +21.3 points (+8.0 to +32.1) | none set |
+| Untuned 27B, today's scene prompt (the better 27B row) | +6.6 points (-10.4 to +22.5) | **2: not met**, the range includes 0 |
+
+- **What it shows:** fine-tuning clearly helps the 9B find and name these signs. It is not shown to be better than the 27B.
+- **What it doesn't show:** better answers. No question was answered with this model. It gives no numbers, plates, lanes, boards or lights, so it can't replace the 27B's reading.
+- **Connection failure:** the 27B's reading with today's prompt stopped after 22 photos when the connection to the GPU dropped. Nothing had been saved or scored, so that row was read again from the start.
+- **Cut replies:** the untuned 9B with today's prompt ran past the length limit on 3 photos, which count as no sign named. Without those 3 photos the fine-tuned 9B is still 16.0 points above it (+2.6 to +27.9). This check was made after the scoring.
+- The untuned models wrapped their lists in a code block; the scorer reads those the same way.
+- Results, both adapters and the logs are on the owner's Mac (`eval/runs/finetune/signs_9b/`, gitignored). The GPU machine was destroyed after the copies' hashes matched.

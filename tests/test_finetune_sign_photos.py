@@ -85,10 +85,11 @@ def test_pilot_and_final(tmp_path, capsys):
     scene = tmp_path / "s"
     scene.write_text("".join(json.dumps({"image_id": i, "scene": {"signs": [{"code": "P.102"}]} if n % 2 else None}) + "\n" for n, i in enumerate(dev)))
     kw = dict(untuned=_run(tmp_path / "u", dev, "P.127"), tuned=_run(tmp_path / "t", dev, "P.102"), large=_run(tmp_path / "l", dev, "P.127"),
-              scene=scene, folder=tmp_path, gold=gold, runs=tmp_path / "runs")
+              scene=scene, small_scene=scene, folder=tmp_path, gold=gold, runs=tmp_path / "runs")
     rep = sp.final(**kw)
     assert rep["target_1_fine_tuning_helps"] and rep["better_27b_row"].endswith("scene prompt") and rep["rows"]["Fine-tuned 9B"]["f1"] == 1.0
     assert rep["target_2_beats_the_27b"]
+    assert len(rep["rows"]) == 5 and rep["minus_untuned_9b_scene_prompt"]["difference"] > 0
     with pytest.raises(SystemExit, match="scored once"):
         sp.final(**kw)
 

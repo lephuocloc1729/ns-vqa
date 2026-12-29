@@ -5,7 +5,7 @@
     .venv/bin/python -m eval.finetune.sign_photos pilot BEFORE.jsonl AFTER.jsonl
     .venv/bin/python -m eval.finetune.sign_photos answer --model qwen3.5-27b-q4_k_m --photos public_dev
     .venv/bin/python -m eval.finetune.sign_photos scene --model qwen3.5-27b-q4_k_m     # today's scene prompt, public_dev
-    .venv/bin/python -m eval.finetune.sign_photos final --untuned A --tuned B --large C --scene D
+    .venv/bin/python -m eval.finetune.sign_photos final --untuned A --tuned B --large C --scene D --small-scene E
 
 Pictures go to OUT, outside the repo. The training and the 9B's answers run on the GPU machine
 (eval/finetune/train_signs.py). Eval code only: nothing here is used at inference.
@@ -327,7 +327,10 @@ def pilot(before: Path, after: Path, folder: Path = OUT, gold: list[dict] | None
     return v
 
 
-def final(untuned: Path, tuned: Path, large: Path, scene: Path, folder: Path = OUT, gold: list[dict] | None = None,
+SMALL_SCENE = "Untuned 9B, today's scene prompt"          # added after the pilot: the fair "before" row; no target uses it
+
+
+def final(untuned: Path, tuned: Path, large: Path, scene: Path, small_scene: Path, folder: Path = OUT, gold: list[dict] | None = None,
           runs: Path = RUNS) -> dict[str, Any]:
     out = runs / "final_public_dev.json"
     if out.exists():
@@ -336,15 +339,16 @@ def final(untuned: Path, tuned: Path, large: Path, scene: Path, folder: Path = O
     want = gold_codes("public_dev", gold)
     t = {"Untuned 9B": table(want, replies(untuned), inside), "Fine-tuned 9B": table(want, replies(tuned), inside),
          "Untuned 27B, same prompt": table(want, replies(large), inside),
-         "Untuned 27B, today's scene prompt": table(want, scene_replies(scene), inside)}
+         "Untuned 27B, today's scene prompt": table(want, scene_replies(scene), inside),
+         SMALL_SCENE: table(want, scene_replies(small_scene), inside)}
     print(HEAD)
     for k, v in t.items():
         show(k, v)
-    better = max(list(t)[2:], key=lambda k: f1(t[k].values()))
+    better = max([k for k in t if "27B" in k], key=lambda k: f1(t[k].values()))
     one, two = compare(t["Fine-tuned 9B"], t["Untuned 9B"]), compare(t["Fine-tuned 9B"], t[better])
     rep = {"rows": {k: {"right": sum(x[0] for x in v.values()), "signs": sum(x[1] for x in v.values()),
                         "named": sum(x[2] for x in v.values()), "f1": f1(v.values())} for k, v in t.items()},
-           "minus_untuned_9b": one, "better_27b_row": better, "minus_27b": two,
+           "minus_untuned_9b": one, "minus_untuned_9b_scene_prompt": compare(t["Fine-tuned 9B"], t[SMALL_SCENE]), "better_27b_row": better, "minus_27b": two,
            "target_1_fine_tuning_helps": one["difference"] >= GAIN - 1e-9 and one["ci95"][0] > 0,
            "target_2_beats_the_27b": two["difference"] >= BEAT - 1e-9 and two["ci95"][0] > 0}
     runs.mkdir(parents=True, exist_ok=True)
@@ -401,7 +405,7 @@ def main(argv: list[str] | None = None) -> None:
         if name == "answer":
             x.add_argument("--photos", choices=["set_t", "public_dev"], required=True)
     x = sub.add_parser("final")
-    for name in ("untuned", "tuned", "large", "scene"):
+    for name in ("untuned", "tuned", "large", "scene", "small-scene"):
         x.add_argument(f"--{name}", type=Path, required=True)
     a = ap.parse_args(argv)
     if a.cmd == "pick":
@@ -418,7 +422,7 @@ def main(argv: list[str] | None = None) -> None:
         print(checks.signs(a.model, a.base_url, out_dir=RUNS,
                            images=[(r["image_id"], "public_dev") for r in gold_rows() if r["split"] == "public_dev"]))
     else:
-        final(a.untuned, a.tuned, a.large, a.scene)
+        final(a.untuned, a.tuned, a.large, a.scene, a.small_scene)
 
 
 if __name__ == "__main__":
