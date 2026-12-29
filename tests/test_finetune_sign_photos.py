@@ -94,6 +94,53 @@ def test_pilot_and_final(tmp_path, capsys):
         sp.final(**kw)
 
 
+def test_the_other_public_photos(tmp_path):
+    gold = _folder(tmp_path)
+    old, new = [f"public_dev{i}" for i in range(12)], ["public_test_2_7", "n1", "n2"]
+    checked = tmp_path / "checked.txt"
+    checked.write_text("public_test_2_7: P.102 P.102\nn1: P.102 P.102?\nn2: \n")
+
+    def readings(name, ids, code):
+        scene = tmp_path / f"{name}_scene"
+        scene.write_text("".join(json.dumps({"image_id": i, "scene": None}) + "\n" for i in ids))
+        return {"untuned": _run(tmp_path / f"{name}_u", ids, "P.127"), "tuned": _run(tmp_path / f"{name}_t", ids, code),
+                "large": _run(tmp_path / f"{name}_l", ids, "P.127"), "scene": scene, "small_scene": scene}
+    kw = dict(new=readings("new", new, "P.102"), old=readings("old", old, "P.102"), folder=tmp_path, gold=gold, runs=tmp_path)
+    with pytest.raises(SystemExit, match="expected 45"):
+        sp.more_photos(checked, **kw)
+    rep = sp.more_photos(checked, **kw, photos_=3)
+    row = {k: v["rows"]["Fine-tuned 9B"] for k, v in rep.items()}
+    assert [(r["right"], r["signs"], r["named"]) for r in row.values()][:3] == [(2, 4, 3), (2, 3, 3), (1, 2, 2)]
+    every = rep["all public photos"]
+    assert every["photos"] == 15 and every["rows"]["Fine-tuned 9B"]["signs"] == 16 and len(every["rows"]) == 5
+    with pytest.raises(SystemExit, match="scored once"):
+        sp.more_photos(checked, **kw, photos_=3)
+
+
+def test_yolo_is_scored_like_the_others(tmp_path):
+    from vqa.perception.yolo import Detection
+
+    gold = _folder(tmp_path)
+    old, new = [f"public_dev{i}" for i in range(12)], ["n1"]
+    (tmp_path / "checked.txt").write_text("n1: P.102 P.127\n")
+    Image.new("RGB", (64, 64)).save(tmp_path / "x.jpg")
+    label = next(k for k, v in __import__("vqa.perception.yolo_classes", fromlist=["CLASSES"]).CLASSES.items() if v.qcvn_code == "P.102")
+
+    class Detector:
+        model_id = "y"
+
+        def detect(self, image):
+            return [Detection(label, 0.9, (0, 0, 9, 9)), Detection("not a class", 0.9, (0, 0, 9, 9))]
+    kw = dict(checked=tmp_path / "checked.txt", tuned_new=_run(tmp_path / "tn", new, "P.102"), tuned_old=_run(tmp_path / "to", old, "P.102"),
+              detector=Detector(), folder=tmp_path, gold=gold, runs=tmp_path, image_path=lambda i, _s: tmp_path / "x.jpg")
+    rep = sp.yolo_row(**kw)
+    r = rep["the other public photos"]
+    assert (r["right"], r["signs"], r["named"]) == (1, 2, 1)
+    assert rep["all public photos"]["fine_tuned_9b_minus_yolo"]["difference"] == 0
+    with pytest.raises(SystemExit, match="once"):
+        sp.yolo_row(**kw)
+
+
 def test_the_27b_gets_the_same_photo_and_prompt(tmp_path):
     _folder(tmp_path)
     (tmp_path / "public_dev").mkdir()

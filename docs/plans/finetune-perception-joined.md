@@ -165,3 +165,17 @@ Finished, before the Natural QA answers are graded (the first 37 answers checked
 - Fine-tuned minus untuned: -0.7 points (95% range -8.2 to +6.8); 16 better, 17 worse, 113 the same. **No difference in the final answers can be shown.**
 - Untuned minus 27B: -9.6 points (-17.1 to -2.1).
 - The owner changed 7 of ChatGPT's 34 grades; 14 of 15 repeated answers got December's grade.
+
+**The two joined rows, graded (owner, 2026-12-29), all 146 questions, undecided counts as wrong:**
+
+| Photos | Questions parsed by | Decided | Right | Accuracy |
+|---|---|---|---|---|
+| 27B (B-Qwen, run 1) | 27B | 104 | 72 | 49.3% |
+| **27B with the fine-tuned 9B's sign names (signs)** | 27B | 102 | 73 | **50.0%** |
+| 27B | fine-tuned 9B | 102 | 67.5 | 46.2% |
+| 27B with the fine-tuned 9B's sign names (both) | fine-tuned 9B | 99 | 66.5 | 45.5% |
+
+- signs minus the 27B alone: +0.7 points (95% range -2.1 to +4.1); 3 better, 2 worse, 141 the same. **No real difference.**
+- both minus the fine-tuned parser alone: -0.7 points (-3.4 to +1.4); 1 better, 2 worse, 143 the same.
+- One recorded half point is in each of the two fine-tuned-parser rows as graded; settled as right, the fine-tuned parser's row is the 68 (46.6%) reported elsewhere.
+- The owner changed 2 of ChatGPT's 9 grades; all 4 repeated answers got December's grade.

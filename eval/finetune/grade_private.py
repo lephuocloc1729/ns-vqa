@@ -66,6 +66,7 @@ SIGNS = {"folder": "ft_grading_signs", "sentinels": {r: ft.ROWS[r].sentinel for 
 LABEL["alone_untuned"] = "photos read by the untuned 9B alone, 27B parser"
 ALONE_UNTUNED = {"folder": "ft_grading_alone_untuned", "sentinels": {"alone_untuned": ft.ROWS["alone_untuned"].sentinel},
                  "graded_runs": {**BEFORE, **ALONE["sentinels"]}}
+SIGNS["graded_runs"] = {**ALONE_UNTUNED["graded_runs"], **ALONE_UNTUNED["sentinels"]}      # graded last: every earlier grade is kept
 PAGES = {"both": {}, "full": FULL, "alone": ALONE, "signs": SIGNS, "alone-untuned": ALONE_UNTUNED}
 
 

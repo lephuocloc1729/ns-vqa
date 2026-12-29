@@ -355,6 +355,101 @@ def final(untuned: Path, tuned: Path, large: Path, scene: Path, small_scene: Pat
     return rep
 
 
+TITLES = {"untuned": "Untuned 9B", "tuned": "Fine-tuned 9B", "large": "Untuned 27B, same prompt",
+          "scene": "Untuned 27B, today's scene prompt", "small_scene": SMALL_SCENE}
+
+
+CHARTS = {"public_test_2_7", "public_test_6_7"}          # many signs drawn side by side, not a road photo
+
+
+def checked_lists(path: Path) -> dict[str, list[tuple[set[str], bool]]]:
+    """The owner's lists for the other 45 public photos ("id: codes"); "?" marks a sign that is hard to read."""
+    out = {}
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            i, _, codes = line.partition(":")
+            out[i.strip()] = [(expand(x.rstrip("?")), x.endswith("?")) for x in codes.split()]
+    return out
+
+
+def more_photos(checked: Path, new: dict[str, Path], old: dict[str, Path], folder: Path = OUT, gold: list[dict] | None = None,
+                runs: Path = RUNS, photos_: int = 45) -> dict[str, Any]:
+    """An addition to the final test, decided after it (owner, 2026-12-29): the same five rows on the other 45 public
+    photos, and on all 90. `new` and `old` hold each row's stored readings (keys of TITLES)."""
+    out = runs / "more_public_photos.json"
+    if out.exists():
+        raise SystemExit(f"{out} exists: these photos are scored once")
+    inside, lists = scope(listed((folder / "prompt.txt").read_text(encoding="utf-8"))), checked_lists(checked)
+    first = gold_codes("public_dev", gold)
+    if len(lists) != photos_ or set(lists) & set(first):
+        raise SystemExit(f"expected {photos_} new photos, each with a list")
+    want = {"the other public photos": {i: [g for g, _ in v] for i, v in lists.items()}}
+    want["the other public photos, without the signs marked hard to read"] = {i: [g for g, q in v if not q] for i, v in lists.items()}
+    want["the other public photos, without the sign charts"] = {i: [g for g, _ in v] for i, v in lists.items() if i not in CHARTS}
+
+    def read(paths: dict[str, Path]) -> dict[str, dict[str, list[set[str]]]]:
+        return {TITLES[k]: (scene_replies if "scene" in k else replies)(p) for k, p in paths.items()}
+
+    a, b = read(new), read(old)
+    tables = {k: {m: table(w, got, inside) for m, got in a.items()} for k, w in want.items()}
+    tables["all public photos"] = {m: table(first, b[m], inside) | tables["the other public photos"][m] for m in a}
+    rep = {}
+    for k, t in tables.items():
+        print(f"\n{k} ({len(next(iter(t.values())))} photos)\n\n{HEAD}")
+        for m, v in t.items():
+            show(m, v)
+        rep[k] = {"photos": len(next(iter(t.values()))),
+                  "rows": {m: {"right": sum(x[0] for x in v.values()), "signs": sum(x[1] for x in v.values()),
+                               "named": sum(x[2] for x in v.values()), "f1": f1(v.values())} for m, v in t.items()},
+                  "fine_tuned_minus": {m: compare(t[TITLES["tuned"]], v) for m, v in t.items() if m != TITLES["tuned"]}}
+        print("\n" + "\n".join(f"fine-tuned minus {m}: {d['difference']:+.1%} [{d['ci95'][0]:+.1%}, {d['ci95'][1]:+.1%}]"
+                               for m, d in rep[k]["fine_tuned_minus"].items()))
+    out.write_text(json.dumps(rep, indent=1), encoding="utf-8")
+    return rep
+
+
+def yolo_codes(detections: Iterable[Any]) -> list[str]:
+    """B-YOLO's rule: YOLO's class is the sign's code. A class with no code is left out."""
+    from vqa.perception.yolo_classes import CLASSES, normalize_label
+
+    classes = (CLASSES.get(normalize_label(d.label)) for d in detections)
+    return [x.qcvn_code for x in classes if x is not None and x.qcvn_code]
+
+
+def yolo_row(checked: Path, tuned_new: Path, tuned_old: Path, detector: Any = None, folder: Path = OUT, gold: list[dict] | None = None,
+             runs: Path = RUNS, image_path=gs.image_path) -> dict[str, Any]:
+    """The YOLO26 detector of B-YOLO, at its own settings, on the same 90 photos (owner, 2026-12-29). It reads them once."""
+    from PIL import ImageOps
+
+    out = runs / "yolo_public_photos.json"
+    if out.exists():
+        raise SystemExit(f"{out} exists: YOLO reads these photos once")
+    if detector is None:
+        from vqa.perception.yolo import YoloDetector
+
+        detector = YoloDetector()
+    inside = scope(listed((folder / "prompt.txt").read_text(encoding="utf-8")))
+    first = gold_codes("public_dev", gold)
+    other = {i: [g for g, _ in v] for i, v in checked_lists(checked).items()}
+    got = {}
+    for i in sorted({**first, **other}):
+        with Image.open(image_path(i, "public_dev")) as im:
+            got[i] = yolo_codes(detector.detect(ImageOps.exif_transpose(im).convert("RGB")))
+    names_, tuned = {i: [expand(x) for x in v] for i, v in got.items()}, replies(tuned_old) | replies(tuned_new)
+    rep: dict[str, Any] = {"detector": getattr(detector, "model_id", None), "codes": got}
+    for title, want in (("first photos", first), ("the other public photos", other), ("all public photos", {**first, **other})):
+        y, t = table(want, names_, inside), table(want, tuned, inside)
+        print(f"\n{title} ({len(want)})\n\n{HEAD}")
+        show("YOLO26", y)
+        show(TITLES["tuned"], t)
+        d = compare(t, y)
+        print(f"\nfine-tuned 9B minus YOLO26: {d['difference']:+.1%} [{d['ci95'][0]:+.1%}, {d['ci95'][1]:+.1%}]")
+        rep[title] = {"right": sum(x[0] for x in y.values()), "signs": sum(x[1] for x in y.values()), "named": sum(x[2] for x in y.values()),
+                      "f1": f1(y.values()), "fine_tuned_9b_minus_yolo": d}
+    out.write_text(json.dumps(rep, indent=1), encoding="utf-8")
+    return rep
+
+
 # ------------------------------------------------------------------ the join (docs/plans/finetune-perception-joined.md)
 
 ADAPTER = RUNS / "full" / "adapter_epoch2" / "adapter_model.safetensors"
@@ -445,6 +540,13 @@ def main(argv: list[str] | None = None) -> None:
     x = sub.add_parser("final")
     for name in ("untuned", "tuned", "large", "scene", "small-scene"):
         x.add_argument(f"--{name}", type=Path, required=True)
+    x = sub.add_parser("more-photos", help="new and old readings, in the order " + ", ".join(TITLES))
+    x.add_argument("--checked", type=Path, required=True)
+    x.add_argument("--new", type=Path, nargs=5, required=True)
+    x.add_argument("--old", type=Path, nargs=5, required=True)
+    x = sub.add_parser("yolo")
+    for name in ("checked", "tuned-new", "tuned-old"):
+        x.add_argument(f"--{name}", type=Path, required=True)
     a = ap.parse_args(argv)
     if a.cmd == "pick":
         pick()
@@ -458,6 +560,10 @@ def main(argv: list[str] | None = None) -> None:
         pilot(a.before, a.after)
     elif a.cmd == "answer":
         print(answer(a.model, a.base_url, a.photos))
+    elif a.cmd == "more-photos":
+        more_photos(a.checked, dict(zip(TITLES, a.new, strict=True)), dict(zip(TITLES, a.old, strict=True)))
+    elif a.cmd == "yolo":
+        yolo_row(a.checked, a.tuned_new, a.tuned_old)
     elif a.cmd == "scene":
         from eval.finetune import checks
 

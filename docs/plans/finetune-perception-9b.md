@@ -183,3 +183,19 @@ The detector's class map (`vqa/perception/yolo_classes.py`) is frozen with Syste
 - **Cut replies:** the untuned 9B with today's prompt ran past the length limit on 3 photos, which count as no sign named. Without those 3 photos the fine-tuned 9B is still 16.0 points above it (+2.6 to +27.9). This check was made after the scoring.
 - The untuned models wrapped their lists in a code block; the scorer reads those the same way.
 - Results, both adapters and the logs are on the owner's Mac (`eval/runs/finetune/signs_9b/`, gitignored). The GPU machine was destroyed after the copies' hashes matched.
+
+## Addition: the other 45 public photos (owner, 2026-12-29)
+
+Decided after the final test and after the private results; the planned test above stays as it is. The same five rows read the 45 `public_holdout` photos once (rented GPU, 2026-12-29), before any sign list existed. The assistant drafted the lists from the photos only, without opening any model's readings; the owner checked all 45 and changed nothing. 113 signs, 101 of them round or triangular and listed, 14 of those marked hard to read. `sign_photos more-photos`; F1:
+
+| Model | First 45 (planned) | Other 45 | All 90 (193 signs) |
+|---|---|---|---|
+| Untuned 9B, new prompt | 34.9% | 44.7% | 40.3% |
+| **Fine-tuned 9B, new prompt** | **71.7%** | **78.0%** | **75.1%** |
+| Untuned 27B, new prompt | 41.7% | 53.5% | 47.6% |
+| Untuned 27B, today's scene prompt | 65.1% | 71.1% | 68.2% |
+| Untuned 9B, today's scene prompt | 50.3% | 58.0% | 54.4% |
+
+Fine-tuned 9B on all 90, minus: untuned 9B +34.8 [+26.4, +43.4]; untuned 9B with today's prompt +20.7 [+11.5, +29.9]; 27B with today's prompt +6.9 [-3.5, +17.9]. **Better than the untuned 9B; not proven better than the 27B.** On the other 45, the order of the rows is the same without the 14 hard signs (79.6% against 74.7% for the 27B) and without the two sign charts (77.9% against 64.2%).
+
+**YOLO26 on the same photos** (owner, 2026-12-29: "add yolo"): the detector of B-YOLO at its own settings (confidence 0.25, 640 px), on the Mac, scored the same way (`sign_photos yolo`). F1: first 45 59.5%, other 45 60.1%, all 90 **59.8%** (102 of 193 right, 148 named). Fine-tuned 9B minus YOLO26 on all 90: +15.2 [+8.6, +22.9]. YOLO was trained on VTSDB100 with TT100K; two of its classes are mapped to codes outside the 66 (no U-turn to P.124a, crossing with gates to W.211), which can cost it a little.

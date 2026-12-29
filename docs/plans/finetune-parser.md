@@ -180,3 +180,16 @@ GPU: roughly 10–15 hours of an RTX 5090 in 3 or 4 sessions. This is an estimat
 4. The checking work: about 60 + 150 programs and 200 samples.
 5. GPU hours for the trial.
 6. **Settled (owner, 2026-12-27):** OpenAI's terms on using ChatGPT's output, for the question patterns. The owner checked and accepted them before the real training. (The questions from Claude's templates were replaced on 2026-12-27, owner's choice.)
+
+## The final parsing test, public questions only (2026-12-29, for the thesis)
+
+The 47 `public_dev` questions of the 83 in the final test (stored runs, nothing run again). Right means the parsed program matches the checked one; this isn't answer accuracy, which wasn't measured on the public test.
+
+| Parser | Right (of 47) | Accuracy (95% CI) |
+|---|---|---|
+| 27B, full prompt | 36 | 76.6% (62.8-86.4) |
+| Untuned 9B, full prompt | 29 | 61.7% (47.4-74.2) |
+| Untuned 9B, mini prompt | 10 | 21.3% (12.0-34.9) |
+| **Fine-tuned 9B, mini prompt** | **37** | **78.7% (65.1-88.0)** |
+
+Fine-tuned minus: 27B +2.1 [-14.9, +17.0]; untuned 9B full +17.0 [0.0, +34.0]; untuned 9B mini +57.4 [+42.6, +72.3].
