@@ -1,5 +1,7 @@
 # Project status
 
+**Working branch (owner, 2026-12-31): `perception-finetune-gr2`**, made from `perception-finetune` (`4dad3ae`). The repo is public, so this branch holds code only: code, notebooks without output, tests, configuration, model manifests, docs and aggregate `*_summary.json` figures. New labels, per-image / per-question results and the handoff note stay local (gitignored), sent to the team as `perception_gr2_data.zip`; where each file goes: `docs/finetune/local_data.md`. The full local history is the branch `perception-gr2-full` (never pushed; backup `../perception-gr2-full.bundle`). `perception-finetune` stays at `4dad3ae`. `origin/feat/finetune-perception` is another group's parallel perception work: not merged, not used.
+
 ## Committee (2026-12-20): fine-tuned models, no API calls
 
 **The committee's requirement (2026-12-20):** perception and the parser use fine-tuned models, with no
@@ -20,19 +22,484 @@ API call. **The parser is another team member's work** (a fine-tuned model whose
 - **Result (dev, 504 Roboflow crops, not VLSP):** exact code 53.2% → **97.0%**, code family 57.3% → **98.2%**, 0 unparsed. Checkpoint-528 was chosen by dev score (checkpoint-396: 96.8%), so the figure is slightly optimistic. Weakest codes: W.203c 0/2, P.106b 4/8, W.202a 3/6, W.233 4/6.
 - **Records:** `docs/finetune/stage1_signcode/`; manifest `models/qwen35_4b_signcode_lora.yaml` (sha256 of every file); the adapter is on the owner's Google Drive.
 
+### Stage 1 on VLSP (Test 1): run on Kaggle (2026-12-23, not committed yet)
+
+Base vs fine-tuned code accuracy on the VLSP train_dev sign boxes labelled by An (`vlsp_boxes_v1`). This laptop
+(7.2 GB RAM) cannot hold the 4B model (9.35 GB in bf16), so the run moved to Kaggle (owner, 2026-12-23).
+- `eval/vlsp_signcode_test1.py`: `crops` (training crop rule, 10% margin, JPEG q95), `pack` (the zip, checked),
+  `report` (from the downloaded `predictions.jsonl`: inside / outside the 55 codes, base and fine-tune, per code,
+  confusions, exact without boxes under 32 px; summary in `docs/finetune/stage1_signcode/vlsp_test1.json`, ids and
+  codes only). `finetune/kaggle_vlsp_test1.ipynb` and `finetune/KAGGLE_VLSP_TEST1.md`. Tests: `tests/test_vlsp_signcode_test1.py`.
+- Boxes: 105 (46 inside the 55, 59 outside; 9 under 32 px); left out 6 NOT_IN_CATALOG and 4 unreadable.
+  Labels as packed: `boxes.jsonl` sha256 `9a42f30db7dfcfb96f1d3e8f3db3587de9164f99d31338d799f7d7899fd80161` (1665 lines).
+- Run: one Kaggle T4, fp16 weights as in training, 1.5 s (base) and 1.7 s (fine-tune) per box, peak VRAM 9.12 GB;
+  `run.json`'s label and question sha256 match the packed index, so the labels did not drift.
+
+**Results** (`docs/finetune/stage1_signcode/vlsp_test1.json`; per-box page and tables in the gitignored `eval/runs/vlsp_signcode_test1/`):
+- **Inside the 55 codes (46 boxes):** exact code, base 32/46 (69.6%) → fine-tune **44/46 (95.7%)**; code family
+  71.7% → 97.8%; without the 5 boxes under 32 px, exact 70.7% → 95.1%. 0 unparsed. (Roboflow dev: 53.2% → 97.0%.)
+  - The 2 fine-tune errors: [image] P.115 → P.106b (base made the same error); [image] W.203b → W.203c
+    (base had it right; W.203c was already weak on Roboflow dev, 0/2).
+  - Systematic base errors the fine-tune fixed: P.102 → DP.135 (7/7), R.302a → I.407a (2/2).
+- **Outside the 55 codes (59 boxes: 31 guide boards, 6 lane boards, 22 other signs):** the fine-tune still answers one
+  of the 55 codes for 52/59 (base 58/59); it answers none only for 7 guide boards. Every lane board and every other
+  sign gets a listed code. The worst: **R.306 → P.127 8/8** (a minimum speed read as a maximum speed), R.420 → I.434a 4/4,
+  P.131c → P.131a 3/3. Without a way to say "not in the list", such signs reach the engine as readable signs with the
+  wrong code.
+- **Limits:** 46 boxes is few, and P.127 alone is 15 of them; one box is 2.2 points, so one image's errors move the
+  figure by several points.
+  train_dev is the dev set: these figures are not used to choose a model or tune anything.
+
+**VLSP data on Kaggle (owner's permission, 2026-12-23: private dataset, deleted after the run):**
+- What: `data/external/kaggle_vlsp_test1.zip` (sha256 `aad9ff909efc8fbf58447e881b55a633f7c2ddb44bf48c2155d87892fbcfa430`, 1.82 MB):
+  105 sign crops cut from 60 VLSP **train_dev** images (crops only, no source image) and `index.json` (box id, image id,
+  true code, inside/outside the 55, small flag, the label file's sha256, the question's sha256). No question, answer,
+  law_db or other VLSP file; checked against all 1945 VLSP files (0 equal, 0 named).
+- Kaggle dataset: private, "kaggle_vlsp_test1"; uploaded 2026-12-23.
+- Notebook: "vlsp-test1-signcode". Its output was `results/predictions.jsonl` and `results/run.json` (box ids and
+  model replies, no image); the dataset stayed attached to it as input until deleted.
+- **Deleted:** dataset "kaggle_vlsp_test1" 2026-12-23; the Test 1 version of notebook vlsp-test1-signcode 2026-12-23;
+  local zip kept (gitignored, for re-running Test 1 after step 2).
+
 ### Next steps (perception)
 
 1. **Stage 2, values and auxiliary plates:**
    - make labelled crops (numbers on P.127, P.106b, P.115, P.117…; plate text, vehicles and times) from the clean VLSP train and Roboflow, labelled by hand;
    - fine-tune Qwen3.5-4B with the same notebook pattern (dev split by image group, sizes checked).
-2. **Detector to classifier:** YOLO (`models/yolo26m_vtsdb100.yaml`) gives the boxes. Each box is cut with the training rule (10% margin) and resized by the same `load_image`. YOLO's class is not used for the code.
-3. **Codes outside the 55:** a sign the classifier was not trained on must come out as unreadable (UNKNOWN), so the engine's unreadable-sign handling applies. Measure how many VLSP signs fall outside the 55.
+2. **Codes outside the 55 (after Test 1: the fine-tune gives one of the 55 codes to 52/59 VLSP signs outside them):**
+   - (a) **add the missing codes**, first R.306, R.307, R.420, R.421, P.131c, P.105, R.301b, W.204, W.239a. The final
+     list is chosen from the TRAIN data (codes with enough crops in Roboflow and the clean VLSP train), not from train_dev;
+   - (b) **an OTHER class**: Qwen answers "not in the list" for a sign outside its codes, and the system records it as
+     UNKNOWN, so the engine's unreadable-sign handling applies.
+   - Guide boards (I., IE.) and lane boards (R.411/R.412/R.415) move to stage 2, which reads their content.
+3. **Detector to classifier:** YOLO gives the boxes (now round 2, `models/yolo26m_roboflow_sign_v2.yaml`: Test 2 recall 90.8% at conf 0.25; earlier `models/yolo26m_vtsdb100.yaml`). Each box is cut with the training rule (10% margin) and resized by the same `load_image`. YOLO's class is not used for the code.
 4. **Scene assembly:** code that builds the `vqa/perception/wire.py` scene from boxes, codes, values and plates, with tests.
 5. **Evaluation on VLSP:**
    - sign level first, on train_dev against `eval/gold_signs.py`;
-   - then end to end with the fine-tuned parser.
+   - then end to end with the fine-tuned parser: `eval/dev_scene_answers.py run --scenes NAME=PATH … --programs NAME=PATH …`
+     (owner, 2026-12-31; written, not run on real sources yet). It answers the 87 train_dev questions from stored scenes and
+     stored parser programs, every scene source crossed with every program source, through the engine and the template
+     answers with `phase54`'s switches and the fallback off: no API call, no writer. Yes/No answers are graded automatically
+     (both open with a yes / no word); every other decided answer goes to `hand_grading.csv` for hand grading, one row per
+     question and answer text, with the sources that gave it. Runs in WSL (`.venv-linux`, janus-swi). Tests:
+     `tests/test_dev_scene_answers.py` (9, the engine run skipped without janus-swi). `check-programs` checks a program
+     file (ids, wire.py, validator; nothing fixed), `strip-plates` copies a scene folder without plates, `score` combines
+     the owner's grades. The hand sheet is shuffled and has no source names; the key is read by `score` only.
+     **First run (2026-12-31, `eval/runs/dev_scene_answers/20261231-091852-six/`; nothing tuned on it):** programs: the
+     fine-tuned parser (`eval/runs/inputs/parser_ft/`, 87/87 ids; 84 ok, 2 out of scope, [question] null) and the old
+     frozen run's parser (`dev_frozen_13ded0d75451`, Claude; 52 ok, 34 out of scope, [question] invalid); scenes: that run's
+     Claude scenes, Test 3's and Test 3's without plates. Decided (of 87): haiku × ft 60, haiku × old 41, test3 × ft 61,
+     test3 × old 36, test3 without plates × ft 62, × old 37. Only 4 train_dev answers open with yes / no, so 1–2 per pair
+     are graded automatically; 155 rows wait for the owner's hand grading. Only the two Test 3 scene sets with parser_ft
+     use no Claude output. Test 3 × parser_ft's two yes / no answers are wrong: [question] (the parser's `expect: false`
+     flips a "may it go on?" question; the same with the Claude scenes) and [question] (IE.452 is OTHER, so the expressway rule is not
+     reached and the answer is "Có"; the Claude scene with IE.452 gives "Không"). An IE. board still sets no road type
+     (owner, 2026-12-31);
    - train_validation stays aggregate only; nothing runs on private without the owner's go-ahead.
 6. **Serving:** the base model plus the adapter on the local GPU server, as a new profile in `LATER_SWITCHES` (no freeze record changes).
+7. **Qwen sign code, for the next training round (owner, 2026-12-29; nothing changed yet):** two weak points.
+   - **Unknown signs close to a learned code are read as that code** instead of OTHER (on Test 1 round 2, 7 of the 13 errors: R.412f → R.403a, W.204 → W.203b, P.105 → P.104, I.423b → W.224, W.239a → W.233). OTHER's training crops have few signs that look like a listed code.
+   - **DP.134's synthetic hatch is too thin:** 11 strokes, 1.2% of the sign wide, under 1 px on 32 of its 60 train crops, then blurred and JPEG-compressed (P.127 → DP.134, `reports/qwen2_confusions/P.127_DP.134.html`).
+   - **If codes are added, choose them by how alike they look in the catalog** (law_db figures of codes outside the list that are close to a listed code: same shape and colours, a small difference), **not by the errors seen on train_dev or Test 1**. Test 1 and train_dev are not used to choose data or checkpoints.
+
+### Qwen sign code, round 2: 82 codes and OTHER (2026-12-26/27, not committed yet; nothing trained or uploaded)
+
+- **Plan and decisions:** `docs/finetune/qwen_stage1_v2_plan.md`. The owner reviewed the preview on 2026-12-25 (all 27 codes right) and decided the open points on 2026-12-26 (section 5) and 2026-12-27 (section 6).
+  - **Codes:** 55 + 27 new codes, plus OTHER. P.110b is dropped and used nowhere.
+  - **Data:** law_db figures under CLAUDE.md's second exception, 60 synthetic crops per new code, only real-road speed values (minimum speeds 50–100 kept, owner 2026-12-27).
+  - **Real crops:** the 36 real boxes of the new codes are a dev set reported apart.
+  - **Checkpoint:** the mean of R55-dev, synth-dev and OTHER recall, with two exclusions.
+  - **Time (2026-12-27):** 1.5 epochs, 3 checkpoints, a short dev list fixed before training (seed 20261227): all 504 R55 dev crops, 10 synthetic per new code, 200 OTHER, plus the 36 real-new. Because the R55 part is complete, round 1's 97.0% is on the same images and the chosen checkpoint's R55 score is already on all 504.
+  - **OTHER (2026-12-27):** target 15% of the train crops. Real OTHER is the accepted boards and confirmed rejected candidates on TRAIN frames (at most 3 per review track) plus the VLSP OTHER crops. Synthetic crops of codes outside the list fill the gap: at most 5 per code, never more than the real OTHER, only codes the owner approves on `build_qwen2_data.py review-synth-other`.
+- **Upload permission (owner, 2026-12-26; recorded 2026-12-27).** `kaggle_qwen2_vlsp.zip` (VLSP train crops) and the synthetic crops made from law_db figures (inside `kaggle_qwen2_signs.zip`) may go to Kaggle, as **Private** datasets, deleted after training. Fill in when it happens:
+
+  | zip | Kaggle dataset | uploaded | deleted |
+  |---|---|---|---|
+  | `kaggle_qwen2_signs.zip` | _(name)_ | _(date)_ | _(date)_ |
+  | `kaggle_qwen2_vlsp.zip` | _(name)_ | _(date)_ | _(date)_ |
+
+  The notebook versions that had the VLSP dataset attached are deleted together with it.
+- **Built:** `finetune/synth_signs.py`, `finetune/build_qwen2_data.py`, `finetune/kaggle_qwen2_signcode.ipynb` (`SMOKE_TEST = True`) and `finetune/KAGGLE_QWEN2.md`. Tests: `tests/test_synth_signs.py` (18) and `tests/test_build_qwen2_data.py` (25).
+- **Packed (2026-12-27):**
+  - **Main zip** (79.7 MB, 5350 files, no VLSP file; sha256 `7b89544847475308c0ca0277233c7aabff787fdfbd5ab9f38eed581a2c832364`):
+    - **train:** R55 2108, synthetic 1620, and OTHER 645: Roboflow boards 403, confirmed rejected candidates 160, and synthetic outside codes 82;
+    - **dev:** the short list of 974: R55 504, synthetic 270, and OTHER 200 (113 boards and 87 rejected candidates).
+  - **VLSP zip** (1.8 MB; sha256 `aa84ca7647d67487094c3641bd477c6fc86d9ab1a17278c352d9a1893a778deb`): train 44 crops of the 55 codes and 21 OTHER; dev 36 real-new.
+  - **Synthetic OTHER:** the owner approved all 77 outside codes (2026-12-27). Only the 82 crops missing for 15% are used, spread over every code: 72 codes give 1 crop and 5 give 2.
+- **Ready for a full run** (`ready_for_full_run: true`): OTHER is 666 of 4438 train crops (15.0%).
+  - The dev list's sha256 is `8047614af80e062c6f0ffe52b8742b86bdbd64f41df427a52d07ee71df8d79df`. It changed from the first pack, because the owner had looked again at more dev rejected candidates.
+  - Estimate: **9.8 h** (834 steps, saved every 278 steps; 7.4 h of training, 1.6 h of scoring).
+  - The notebook still has `SMOKE_TEST = True`.
+- **Kaggle smoke test (owner, 2026-12-28): ran through with no error.** It measured 32.9 s per step and estimated 9.2 h. The image sizes differed by 0.
+- **Notebook changes after the smoke test (2026-12-28; the notebook must be imported again):**
+  - **No checkpoint eligible:** the run still finishes. It prints and records "không checkpoint nào đạt" and does not choose one. The rule is unchanged.
+  - **Written right away:** each checkpoint's scores and wrong answers are written as soon as it is scored (`results2/checkpoints/<checkpoint>/`), and `train_run.json` is rewritten at every checkpoint save. On a second session the saved scores are reused.
+  - **Output check:** a last cell checks that the output holds fewer than 500 files and no image.
+- **Trained (owner, 2026-12-29).** The rule chose **checkpoint-834** (the last). Dev scores as the owner reported them:
+  R55 96.2% (round 1: 97.0% on the same 504), synthetic 97.0%, OTHER 97.5%, real-new boxes 32/36 (reported only).
+  - **Files checked (2026-12-29):** `python finetune/qwen2_results.py check` found no problem.
+    - **The adapter:** `adapter_model.safetensors`, sha256 `8a8b214dddb45da1016b99e12e38b83586876c98764ce00a6d4d69e1d4c0d2ed`, differs from round 1's. It has 688 LoRA tensors (496 language, 192 vision), r 16 / alpha 16. `trainer_state.json` is at step 834.
+    - **`after.json`:** `smoke_test` false, "chọn checkpoint-834".
+      - checkpoint-278 (R55 81.9%) and checkpoint-556 (93.1%) were excluded by the R55 floor of 96.02%.
+      - checkpoint-834: R55 96.23% (called OTHER 0.4%), synthetic 97.04%, OTHER 97.5%, score 0.9692. Real-new 32/36 (reported only).
+    - **Training:** 834 steps, 28.6 s per step (median), peak VRAM 10.97 GB, losses finite. Library versions are round 1's.
+    - **Kaggle output:** 77 files, no image, no file equal to a VLSP image (`output_check.json`).
+    - **Manifest** `models/qwen35_4b_signcode_v2_lora.yaml` (`check --write --backup ...`): the 13 files of `best_adapter/`, including the Trainer's optimizer and state files. Backup: Google Drive (owner's account).
+  - Tests: `tests/test_qwen2_results.py`.
+- **P.127 → DP.134 (6 of 60 on R55 dev; round 1 had 1 wrong P.127 of 60, as I.434a).** Page: `reports/qwen2_confusions/P.127_DP.134.html` (gitignored; built 2026-12-29 by `python finetune/qwen2_results.py confusion-page`).
+  - **The wrong crops:** 7 wrong P.127, DP.134 ×6 and P.107a ×1. The P.107a one (`IMG_4217-MOV_0021_3931`) is the crop round 1 got wrong too.
+    - **All 6 DP.134 errors are in one video, IMG_4219-MOV**, which has 7 P.127 dev crops. The other 8 videos have 0 wrong of 51.
+    - The 6 crops are 66–86 px, not small. Round 1 got all 6 right.
+  - **Also on the page:**
+    - the 60 synthetic DP.134 and 60 DP.133 TRAIN crops, each with its generator parameters (rebuilt byte for byte: 60/60 and 59/60; the page flags DP.133 #36);
+    - the two law_db templates;
+    - a per-video table.
+
+    It labels nothing; the owner looks.
+  - **Hypotheses from how the crops are made (not checked):**
+    - DP.134's hatched band is 11 strokes 1.2% of the sign wide, under 1 px on 32 of the 60 train crops, then blurred and JPEG-compressed;
+    - its numbers are P.127's (same 9 values, black on white);
+    - the law_db figures of DP.134 and DP.133 have a blue ring (82% of the outer ring blue, 0% red), and saturation is jittered 0.6–1.25;
+    - DP.134 has only synthetic crops (60, against 230 real P.127);
+    - since the errors sit in one video, how that video looks (light, the colour of its red ring) matters as much as the synthetic crops.
+  - Nothing regenerated or retrained.
+- **Test 1 again, round 2: run on Kaggle (owner, 2026-12-29).** The same 105 boxes, Qwen base and checkpoint-834, both with round 2's question.
+  - **Results** (`docs/finetune/stage1b_signcode_v2/vlsp_test1_r2.json`, ids and codes only; tables in the gitignored `eval/runs/vlsp_signcode_test1_r2/report.md`, per-box page `boxes.html`).
+    - **Checks:** 210 predictions, none missing, repeated or unknown; Kaggle's parse equals the local one; `run.json` matches the adapter sha256, the round-2 question and the packed labels.
+    - **The round-1 column** is checkpoint-528 recomputed from its stored predictions (equal to `vlsp_test1.json` on all 105). It answered a **different question, 55 codes and no OTHER**, so it can't get a new code or OTHER right. It is scored against round 2's answers, only for comparison.
+
+    | right, by round 2's answers | Qwen base | round 1 | round 2 |
+    |---|---|---|---|
+    | 46 boxes of the 55 codes | 35 (76.1%) | 44 (95.7%) | 44 (95.7%) |
+    | 19 boxes of the new codes | 1 (5.3%) | 0 | 15 (79.0%) |
+    | 40 other boxes (answer OTHER) | 12 (30.0%) | 0 | 33 (82.5%) |
+    | **all 105** | 48 | 44 | **92** |
+    | read as another code (a wrong rule would apply) | 56 | 54 | 11 |
+
+    - **The 55 codes:** round 2 gets P.115 and W.203b right, which round 1 missed. It misses P.124c ([image], as P.124a) and one P.127, which round 1 got right. The missed P.127 is [image], a box under 32 px, read as DP.134: the same confusion as on Roboflow dev.
+    - **New codes:** R.306 7/8; the 8th, [image], is a box under 32 px, answered OTHER. R.420 3/4 ([image] OTHER), P.131c 3/4 ([image] as P.131b), R.122 1/1, R.421 1/1, R.301b 0/1 (a box under 32 px, as R.301d). Round 1 read every R.306 as P.127 and every R.420 as I.434a.
+    - **OTHER:** 33 of 40: guide boards 29/31, lane boards 4/6, other signs 0/3.
+    - **The 13 round-2 errors:** 11 are dangerous (read as another code), 2 are OTHER for a listed code (the sign is skipped).
+      - **Unknown signs read as a code (7):** R.412f ×2 → R.403a, W.204 → W.203b, P.105 → P.104, I.423b ×2 → W.224, W.239a → W.233.
+      - **Codes read as another code (4):** P.131c → P.131b, R.301b → R.301d, P.127 → DP.134, P.124c → P.124a.
+    - Not used to choose a checkpoint or change data.
+  - **Permission:** `kaggle_vlsp_test1.zip` may be uploaded again, **Private**, deleted after the run. Fill in when it happens:
+
+    | upload | Kaggle dataset | uploaded | deleted |
+    |---|---|---|---|
+    | `kaggle_vlsp_test1.zip` (again) | _(name)_ | _(date)_ | _(date)_ |
+
+  - **The zip is unchanged** (`eval/vlsp_signcode_test1_r2.py check-zip`, 2026-12-29):
+    - sha256 `aad9ff909efc8fbf58447e881b55a633f7c2ddb44bf48c2155d87892fbcfa430`, packed 2026-12-23;
+    - 106 files, none equal to any of 1945 VLSP files; labels unchanged since packing.
+    - No Test 1 image, nor a near-duplicate of one, is among the 69 VLSP images round 2 trained or scored on.
+  - **Groups by round 2's list:** 46 boxes of the 55 codes; 19 of the new codes (R.306 8, R.420 4, P.131c 4, R.301b 1, R.122 1, R.421 1); 40 others, whose right answer is OTHER. No P.110b box.
+  - **Notebook:** `finetune/kaggle_vlsp_test1_r2.ipynb`, from `eval/vlsp_signcode_test1_r2.py notebook`.
+    - It uses round 1's install, model and size-check cells unchanged.
+    - Round 2's question is in the notebook (sha256 `c47f297f…`) and is checked; round 2's `parse()`.
+    - The adapter is chosen by its sha256 in the manifest (`8a8b214d…`, filled in 2026-12-29).
+      - It comes from the round-2 training notebook's output on Kaggle, which the owner kept (2026-12-29), so there is no separate adapter upload.
+      - That output holds no image. The training notebook is deleted after Test 1, with every version.
+    - The output is checked to hold no image.
+  - `report` (`--predictions eval/runs/vlsp_signcode_test1_r2/kaggle/predictions.jsonl`) gives the three groups with base, round 1 and round 2 columns; R.306, R.420, P.131c and P.127 box by box; and every round-2 error, dangerous ones marked. Steps: `finetune/KAGGLE_VLSP_TEST1.md`, "Lần 2". Tests: `tests/test_vlsp_signcode_test1_r2.py`.
+  - Test 1 is never used to change data or choose a checkpoint.
+
+### Perception profile b2: small boxes dropped, guide-board family kept (2026-12-31; no training, not committed)
+
+- **What** (owner, 2026-12-31, after the Test 3 error analysis): a new perception profile in `vqa/perception/direction_b.py` (`PROFILES`; `b1` is the unchanged behaviour and stays the default). Nothing in the frozen benchmark systems changes: their scenes never carry the new field, so their facts and answers are as before. No model was trained or re-run; the Test 3 rerun uses the stored codes and readings.
+- **Rule 1, small boxes.** A YOLO box whose short side is under **18 px** is dropped before the code step (`keep_box`, `MIN_SIDE_B2`). **How 18 was chosen:** the largest threshold that loses at most 2% of the right boxes on both Roboflow dev (644 frames) and `vlsp_train_clean`, never on train_dev. At 18: Roboflow dev, right boxes lost 26 of 1,587 (1.6%), extra boxes removed 33 of 273 (12.1%); vlsp_train_clean, right boxes lost 3 of 183 (1.6%), extra boxes removed 19 of 33 (58%). At 20, 4.0% of Roboflow's right boxes would go. **The price:** a small, far sign is lost, prohibitory signs included (on vlsp_train_clean the 3 lost were P.102 twice and R.302a). Train_dev was looked at only after the choice, as a report.
+- **Rule 2, guide-board family.** An OTHER box that perception takes as a guide board (I. or IE.) keeps `Sign.board_family` (`"I"` / `"IE"`; optional, left out of the dump when empty; `vqa/schemas.py`, accepted by `vqa/perception/wire.py`). Only the group question reads it (`Engine._group_with_boards`): the board counts as "biển chỉ dẫn", basis `board_family_by_perception`, and the answer is decided only when every counted sign is in one group (a readable sign of another group with it: unknown). No code is named for the board, no road type is inferred, and permitted / forbidden questions stay as without the field (`tests/test_board_family_group.py`, hand-written scenes).
+- **Rule 3, broken JSON:** unchanged (the reading is left empty).
+- **Test 3 with b2** (`eval/vlsp_test3.py report --profile b2`; the rows are filtered before scoring, so detection and content agree; outputs `docs/finetune/test3_yolo_qwen/vlsp_test3_b2.json`, scenes `eval/runs/vlsp_test3/scenes_b2` and `scenes_b2_no_plates`; the b1 outputs are untouched): 19 of 148 boxes dropped; right signs unchanged (90 of 109 labelled, 99 found); extra boxes 39 → 20; dangerous code answers 12 → 7; dangerous content 41 → 26.
+- **train_dev answers with parser_ft** (`eval/dev_scene_answers.py run … --reuse-grades eval/runs/dev_scene_answers/20261231-091852-six`, run `eval/runs/dev_scene_answers/20261231-105057-b2`; the graded run is only read, its files are byte-identical afterwards): 64 grades reused for identical answers to the same question; 5 new answers in `hand_grading_new.csv` (shuffled, no source), for the owner. Before those 5 are graded: test3_b2 × parser_ft 37.5 points + up to 5 (decided 62 of 87; b1: 37.5, decided 61), test3_b2_no_plates × parser_ft 40.0 + up to 5 (decided 63; b1: 40.0, decided 62). Changes against b1: 1 question loses its answer because its image's small boxes are dropped (graded 0 before); on another image a small P.110a is dropped (that question was not decided under b1 either), the price named above; 1 question becomes unknown because guide boards now count next to a readable warning sign (graded 0 before), 4 group questions become decided through the board family, and 1 guide-board answer changes text. `score` combines the reused and new grades once the sheet is filled.
+- **Parser errors for the parser's author:** `docs/finetune/parser_errors.md` (error types only, no train_dev text; training on train_dev is not allowed).
+
+### Short reading fine-tune (value + plates): data built, notebook ready for the smoke test (2026-12-31; not trained, not uploaded, not committed)
+
+- **What** (owner, 2026-12-31; smoke test by noon 1/1, training the evening of 1/1): a **new LoRA on base Qwen3.5-4B** that reads only the number on a sign and its auxiliary plates. Input: Test 3's reading crop (`vlsp_test3.read_area`, tested equal) plus the sign's code and name; output short JSON `{"value", "unit", "plates": [{"kind", "text", main field}]}`, `plates: []` when there is none. Prompt `prompts/direction_b/read_ft_v1/spec.md`: **no digit at all** (tested). Code: `finetune/read_ft_data.py` (data, `pack`), `finetune/read_ft_scorer.py` (scoring and checkpoint choice, run as is in the notebook), `finetune/make_nb_read_ft.py` → `finetune/kaggle_read_ft.ipynb`; tests `tests/test_read_ft_data.py` (21), `tests/test_read_ft_notebooks.py` (3). Steps: `finetune/KAGGLE_READ_FT.md`.
+- **Preview approved by the owner (2026-12-31, 40 samples), then changed as asked:**
+  - **local plates** (owner: 9 of the 28 real plates): a lettered board on red or blue, white letters, about 25% of the plates (the other kinds ×0.75), label `{"kind": "local", "text"}` only. The 24 phrases are written here; a test checks that none equals or holds (≥ 10 letters) a text of the train_dev labels. The same guard found the earlier text plate a phrase inside a train_dev notice: it was replaced by another self-written phrase. The preview now shows 10 extra local samples (the samples from #40 on that carry one). The 40 changed slightly (the plate draws moved); not re-reviewed (owner: no need).
+  - **numbers:** every code whose value the scene keeps (`direction_b.takes_value`) now has its figure, except **P.107a (dropped, owner)** and R.412c (a lane board: base model). Added **P.127a** (whole figure: the "ĐÊM" disk with a night speed 50–80 and its time panel, repainted with a night window and labelled as a time plate, as the catalog says perception emits it). **DP.134 and R.307 are not added: they end a limit, and the scene keeps no number for them.**
+  - fixed: W.207a was cut from a 5-sign figure as if it held 1 (now sign 1 of 5; a test cuts every template).
+- **Real train ×4** (owner: 57 signs is too few): each real train row is 4 times in train; dev once.
+- **Built** (`read_ft_data.py pack`): synthetic 2,000 train (TRAIN frames, seed 20261231) + 200 dev (DEV frames, seed 20270101): 63.6% / 63.5% with no plate; 830 / 83 plates, local 22% / 20% of them (P.127a's panels add time plates); 1,062 / 109 with a number. Real: **50 train signs, 72 dev** (the 6 + 5 signs whose code is outside the 82 are left out: the code model answers OTHER for them and the pipeline reads OTHER with the base model; and **[image] (P.124b)**, whose time plate has a window typed with a quote mark instead of a colon: it does not validate, the label file is read-only here, so the sign is left out; the owner may fix the label and run `pack` again). Train = 2,000 + 4 × 50 = **2,200 samples**.
+  - `data/external/kaggle_read_ft.zip`: 2,205 members, 17.1 MB, sha256 `cbf5435a86042374c8b8a5b666fb37e931a2a20c08f5cc06156c8eda2a28871f`; train/dev rows, `meta.json` (prompt template and sha256, training config, formula, dev id hashes), `read_ft_scorer.py`, `schemas.py`. **No VLSP file**: checked against 1,945 VLSP files, none equal, none named.
+  - `data/external/kaggle_read_ft_vlsp.zip` (apart): the 122 vlsp_train_clean crops and their rows, 2.6 MB, sha256 `8c4e770310a2c05caec6ca1677ccd732b86480d6e3624342e6a71f30912ab3ec`.
+- **Checkpoint choice, fixed before training** (`read_ft_scorer.checkpoint_score`, `choose`; the notebook runs this very file, sha256 checked). On the synthetic dev set and on the real dev signs, each separately: value right, plates right (Test 3's comparison; the scorer is tested equal to `vlsp_test3.plates_right`), **invented** (share of plate-free signs whose reply lists any plate), valid JSON.
+  - S = mean(value_real, plates_real, value_synth, plates_synth) − (invented_real + invented_synth) / 2.
+  - Eligible only if invented_real ≤ 5% and valid JSON ≥ 98% on both. Highest S among the eligible wins; a tie goes to the earlier checkpoint. **If none is eligible, the notebook writes "không checkpoint nào đạt", copies no best adapter, and the conditions are not loosened.** Scores and adapters of all 3 checkpoints are saved either way.
+  - train_dev is not used to choose: it runs Test 3 once more with the chosen checkpoint.
+- **Notebook** `finetune/kaggle_read_ft.ipynb` (21 cells; install, model, size checks and trainer are round 2's; LoRA r = alpha = 16 as round 2): `SMOKE_TEST = True`, 2 epochs, 3 checkpoints evenly spaced, long side 768, at most **320** new tokens (first 160; the smoke test stopped because the longest answer, [image] with condition groups, is 270 tokens: raised to 320 by the owner on 2026-12-31, the zips and their meta.json, which still says 160, unchanged; the notebook now requires only MAX_NEW_TOKENS ≥ meta's value). **Estimate (from round 2's 28.56 s per step at 1,455 tokens, scaled to about 1,000 tokens per sample): 552 steps × 19.7 s ≈ 3.0 h, plus scoring 3 checkpoints × 272 replies ≈ 0.7 h, plus setup 0.5 h ≈ 4.2 h** (under 6 h); the smoke test prints the measured figure.
+- **Pipeline** (`vqa/perception/direction_b.py`, tests in `tests/test_direction_b.py`): an item may carry `read_ft`. A box whose code is a catalog code, neither a guide board (I., IE.) nor a lane code (`uses_read_ft`), takes value, unit and plates from the adapter only (bad JSON: left out, no fall back to the base reading); OTHER, no label, guide and lane boards keep the base model's reading. Without `read_ft` nothing changes.
+- **Test 3 rerun, reading step only:** `eval/vlsp_test3.py notebook-readft --adapter-sha256 <after training>` → `finetune/kaggle_vlsp_test3_readft.ipynb` (8 cells): the same `kaggle_vlsp_test3.zip`, the stored round-2 codes embedded, **79 of the 148 boxes** read again with the adapter (the rest are OTHER or boards). `report --reads-ft reads_ft.jsonl` writes `docs/finetune/test3_yolo_qwen/vlsp_test3_readft.json` and `eval/runs/vlsp_test3/scenes_readft/` (the first report is untouched). Checked: feeding the stored base readings in as `reads_ft` gives Test 3's figures and the same 60 scenes. The notebook refuses to run until the adapter sha256 is filled in.
+- **Upload permission (owner, 2026-12-31):** the vlsp_train_clean crops and the synthetic law_db images may go to Kaggle for this run, **Private**, deleted after training.
+
+### Test 3: criteria for the base model's reading, fixed before the run (owner, 2026-12-31)
+
+Qwen3.5-4B base, adapter off, prompt `prompts/direction_b/read_v1` (format examples only, none from a dataset photo). Fixed before any reading result; not changed after it. The report says pass or fail for each:
+
+| criterion | threshold | counted on |
+|---|---|---|
+| **number on the sign right** | **≥ 90%** | every train_dev sign whose label has a `value` (23). Right: the read `value` equals the label's number. A sign YOLO missed counts as not right. **Reported apart:** read a WRONG number / left it empty (no value, null, or the reply not JSON) / missed by YOLO |
+| **plates right** | **≥ 5/7** | the 7 train_dev signs whose labels have plates. Right: the read plates have the same kinds as the label's, each with its key field right (`distance` → `distance_m`; `time` → `time_windows`; `vehicle`, `exception` → the vehicle classes; `lane` → `lanes`; `text`, `local` → the text, case, spaces and punctuation ignored). A sign YOLO missed counts as not right |
+| **valid JSON** | **≥ 95%** | every reading reply (one per YOLO box at conf 0.25): `direction_b.parse_read` finds one JSON object |
+
+**Changed before any result (owner, 2026-12-31, while the upload ran; no Test 3 output had been seen):** counting a sign YOLO missed as "not right" mixes detector errors with reading errors. To decide whether the reading needs a fine-tune, the number and plates criteria are judged **on the signs YOLO found**:
+- number: right ≥ 90% of the labelled numbers on found signs;
+- plates: right ≥ 5/7 (71.4%) of the found signs with labelled plates; with all 7 found, that is 5/7 as before.
+
+The figures over every labelled sign (23 numbers, 7 plate signs; YOLO misses counted as not right) are still reported beside them, not judged. The JSON criterion is unchanged.
+
+The number is judged on the reading itself (any code); the pipeline figure (the number kept after the code step, only for codes that take one) is reported beside it, not judged. Not used to tune the prompt, the crop or the threshold.
+
+### Test 3, YOLO v2 then Qwen (reading + code), one Kaggle run: run 2026-12-31 (not committed); results below
+
+- **What** (owner, 2026-12-31: deadline 3/1/2027, a whole pipeline with no API call, no more training): `eval/vlsp_test3.py` (tests `tests/test_vlsp_test3.py`; steps `finetune/KAGGLE_VLSP_TEST1.md`, "Test 3"). YOLO v2 runs locally (WSL CPU) on the 60 train_dev images at a **fixed conf 0.25**. Every box gets two crops:
+  - a code crop, Test 1's rule (`prepare_crops.crop_box`, 10% margin, JPEG q95);
+  - a reading crop: the box plus 15% each side, 10% above and 120% of its height below, for the plates under it.
+- **One Kaggle run, Qwen3.5-4B loaded once** (`finetune/kaggle_vlsp_test3.ipynb`, 11 cells):
+  1. the base model (the adapter not yet attached, so adapter off) reads every reading crop with `prompts/direction_b/read_v1` (format examples only, none from a dataset photo; long side 768, greedy, at most 384 tokens) into JSON: kind, look, value, plates, lane rows, guide board lines;
+  2. the round-2 adapter (checkpoint-834, `8a8b214d…`) is attached and names every code crop (82 codes or OTHER).
+  The install, resize, question, parse, model, size-check and adapter cells are `kaggle_vlsp_test1_r2.ipynb`'s. The notebook only counts: code / OTHER / unparsed, and valid JSON.
+- **Detections:** 148 boxes: 99 on the 109 labelled signs, 39 extra and 10 on ignored boxes (local notices, plates), as in Test 2. 37 are under 32 px (kept).
+- **Zip** `data/external/kaggle_vlsp_test3.zip`: 297 files (index, 148 code crops, 148 reading crops), 4.7 MB, sha256 `4957c545186aa20c99beee8a58272145c2696f1d96ae45465129079dd39698ce`. The index holds per box only an opaque id (`d001`…), the image id, the box's pixels, a "small" flag and the two crop names: **no label, code or answer**. Checked against 1,945 VLSP files: none equal, none named. (An earlier code-crops-only zip, `af1e8e1e…`, was never uploaded and is replaced.)
+- **Scene assembly** `vqa/perception/direction_b.py` (tests `tests/test_direction_b.py`):
+  - one wire.py scene per image, final mode; guide boards through `guide.to_boards` / `guide.apply`;
+  - OTHER or an unparsed code becomes UNKNOWN;
+  - a reading that is not JSON leaves the sign with its code only;
+  - a sign with a catalog code takes the catalog's look; an UNKNOWN sign takes the read look;
+  - a value is kept only for codes that take one; lane rows only for lane codes;
+  - rank and side come from the boxes.
+  - **Boards outside the 82 codes (owner, 2026-12-31; rule fixed before any Test 3 result, not tuned on train_dev).** R.411, R.412, R.415 and most I./IE. boards get OTHER from the code model, so for an OTHER box the reading decides, only when its content is valid; otherwise the sign stays a bare UNKNOWN:
+    - **lane board:** reading `kind` `lane_board`, a rectangle or square on blue, at least 2 rows that validate as lane rows, numbered 1..n. Rows with any vehicles or speed → **R.415a**; directions only → **R.411**. The rows are kept.
+    - **guide board:** reading `kind` `guide_board`, a rectangle or square on **blue (I.)** or **green (IE.)**, and at least one readable line, route, speed or other text. The board goes into `guide_boards`; the sign stays UNKNOWN with its read look, so the engine counts it as a read board, not an unread sign. The family is recorded only; it does not set the road type. **Decision (owner, 2026-12-31, after Test 3): an IE. board does NOT set `road.type` to expressway; the road type stays `unknown`.** (Checked: none of the 60 Test 3 scenes sets a road type.)
+    - A sign with a code from the code model is never reassigned. R.412 (one reserved lane) is not inferred: a single row has no lane number.
+- **Report** (`report --predictions … --reads …`, local; labels `vlsp_boxes_v1`, annotator An, read only here):
+  - codes: found and right, each loss at YOLO or at Qwen, what the extra boxes got, dangerous code errors;
+  - content: the three criteria above, then plates invented where none is labelled, lane fields, guide board entries (with and without diacritics), direction, look against the catalog, and kind;
+  - dangerous content errors: a wrong number kept in the scene, a made-up plate (time, vehicle, exception, lane, local) kept in the scene.
+  Writes `docs/finetune/test3_yolo_qwen/vlsp_test3.json` (ids, codes and figures only) and the assembled scenes to the gitignored `eval/runs/vlsp_test3/scenes/`.
+- **Results (2026-12-31; `docs/finetune/test3_yolo_qwen/vlsp_test3.json`; nothing tuned on them: rules, thresholds, prompt and checkpoint unchanged).**
+  Kaggle T4, `eval/runs/vlsp_test3/kaggle/`: 148/148 boxes have a code answer and a reading; adapter `8a8b214d…` (manifest), question `c47f297f…`, reading prompt `aff157b8…`, zip `4957c545…` all match; predictions `851c8a28…`, readings `cd8fa888…`. 6.1 s a box to read, 1.7 s to name.
+  - **Codes:** 90/109 signs found and right. Lost at YOLO 10 (as Test 2), at Qwen 9: dangerous 5 (R.412f → R.403a ×2 [image], R.301b → R.301d [image], P.105 → P.104 [image], P.124c → P.123a [image]), minor 3 (W.204 → W.207a, W.239a → W.233, I.408 → I.425), code lost 1 (R.420 → OTHER [image]). Extra boxes 39: OTHER 22, a code 17 (minor 10, dangerous 7: P.123a, P.131c, R.306, P.110a ×2, P.102, P.104). Two of them, R.306 [image] (d047) and P.102 [image] (d078), lie inside the labelled box of that very sign (IoU 0.40, 0.44 < 0.5), so they count as one miss plus one extra. On ignored boxes 10: all OTHER.
+  - **Criteria (on the signs YOLO found):** number **16/21 = 76.2%, fails** (≥ 90%): wrong 1 (R.306 [image] read 60, label 80, kept in the scene), empty 4 (P.127 ×2 [image], P.115 [image], P.127 [image]: all four replies not JSON); over all 23 signs 16/23 (2 R.306 missed by YOLO). Plates **4/7, fails** (≥ 5/7): wrong 1 (P.128 [image]: "300M" read as text, `distance_m` not given), empty 2 (P.115 [image]: reply not JSON; W.239a [image]: no plate read). JSON **141/148 = 95.3%, passes** (≥ 95%).
+  - **The 7 replies that are not JSON:** 4 ordinary signs, 2 lane boards, 1 guide board; no extra box. 5 hit the 384-token limit by repeating a list: P.127 ×2 [image] and P.127 [image] (the same vehicle plates over and over), R.415a [image] and R.411 [image] (lane rows counted on to 16 and 21). 2 stopped early: IE.470 [image] (a phone number with a leading 0 as a bare number) and P.115 [image] (a closing brace missing). They take 4 numbers (all 4 empty numbers) and 1 plate (P.115) from real signs, and both lane boards. In the 3 P.127 replies the number was there in the text (120, 120, 100) but the plates around it were made up; the parse rule (not JSON → nothing kept) is unchanged.
+  - **Made-up content:** 41 dangerous content errors in the scenes: the wrong number above and 40 signs with a made-up plate kept (53 real signs got plates their labels don't have: exception 18, vehicle 15, text 12, local 7, time 5, lane 3, distance 1). The reading gives value 50 (the prompt's output template) to 55 boxes with no labelled number; it reaches a scene once (P.127 [image], unlabelled number), elsewhere the code takes no value.
+  - **Boards (the OTHER rule):** lane boards 6 labelled, 6 found, 1 kept (R.411 [image], 3/3 rows' directions right); the others: R.412 ×3 [image] (not inferred by the rule; 2 named R.403a), R.415a [image] and R.411 [image] (reply not JSON). Guide boards: 29 of 34 found, **22 kept** from OTHER, family right 20/22 (2 blue I.414 read as green → IE); entries 22/36 matched (19 with diacritics), direction right 18. 15 boxes outside the labelled signs also became guide boards (11 extra, 4 on ignored boxes).
+  - **Scenes:** 60/60 written to `eval/runs/vlsp_test3/scenes/`, all validate as SceneGraph (151 signs, 38 guide boards).
+- **Upload permission (owner, 2026-12-31):** `kaggle_vlsp_test3.zip` may go to Kaggle, **Private**, deleted after the run. Fill in when it happens:
+
+  | zip | Kaggle dataset | uploaded | deleted |
+  |---|---|---|---|
+  | `kaggle_vlsp_test3.zip` | _(name)_ | _(date)_ | _(date)_ |
+
+### One-class sign detector, round 2 (YOLO v2): trained (Kaggle, 2026-12-30), Test 2 run locally (2026-12-31; not committed)
+
+- **Run:** `finetune/kaggle_yolo_signs_v2.ipynb`, full run (`v2_full`), one T4, both sources on (`sources.json`: Roboflow v2, synthetic, VLSP). The data's `stats.json` sha256s match the zips built here (main `9006165f…`, VLSP `d2a0827f…`). From the official `yolo26m.pt` with round 1's settings. **Early stop after 56 epochs; best epoch 36** (dev mAP50 0.9278). 143.8 min (plan: about 147), peak VRAM 11.3 GB. `results.csv`, `fitness_log.jsonl` (fitness = mAP50 at every epoch) and `best.pt`'s train_metrics agree. Records: `docs/finetune/yolo_stage2/`. Manifest: `models/yolo26m_roboflow_sign_v2.yaml`. Weights `models/yolo/yolo26m_roboflow_sign_v2_best.pt`, sha256 `c210078a…` (checked).
+- **v2 dev (Roboflow, the same labels as round 1's rescore):** mAP50 0.716 → **0.928**, recall 0.694 → 0.872, precision 0.971 → 0.924. At conf 0.25: P/R 0.981/0.690 → 0.874/0.902. Frames mAP50 0.678 → 0.912; close-ups 0.788 → 0.951.
+- **Test 2, local** (`eval/score_detection.py --annotator An`, WSL CPU, 2026-12-31). 60 train_dev images, 109 signs, IoU ≥ 0.5, 4 thresholds; labels `vlsp_boxes_v1` sha256 `9a42f30d…`, as in round 1. Round 1 was run again in the same pass and gives exactly its earlier record (`yolo_stage1/vlsp_test2.json`, unchanged). Record `docs/finetune/yolo_stage2/vlsp_test2_r2.json` (ids and figures only); drawings in the gitignored `eval/runs/test2_detection/20261231-041425/`. **Not used to tune a threshold or choose a checkpoint.**
+
+  | at conf 0.25 | round 1 | round 2 |
+  |---|---|---|
+  | recall, all | 59/109 (54.1%) | **99/109 (90.8%)** |
+  | inside the 55 codes | 42/46 | 45/46 |
+  | guide boards (I., IE.) | 1/33 | 28/33 |
+  | lane boards (R.411/412/415) | 0/6 | 6/6 |
+  | other signs | 16/22 | 20/22 |
+  | unreadable boxes ("không rõ") | 0/4 | 2/4 |
+  | extra detections | 21 | 39 |
+  | images with signs, none found | 19/60 | 1/60 ([image]) |
+
+  - Other thresholds, round 2: recall 0.908 / 0.908 / 0.890 / 0.872 at 0.1 / 0.25 / 0.4 / 0.5; extra 65 / 39 / 30 / 25. Round 2 also puts 10 detections on ignored boxes (local notices, plates), which count neither way.
+  - **R.420:** round 1 0/4, round 2 4/4. **R.306:** 6/8 for both; the same two are missed ([image], 29 px; [image], 175 px).
+  - **Missed by round 2 (10):** R.306 ×2 (above); IE.465 [image]; IE.473 [image]; I.423b and P.102 [image] (58 and 40 px); I.414a ×2 [image] (472 and 298 px, the image with nothing found); 2 unreadable boxes with no code [image] (21 and 14 px). Round 1 missed all 10 too. **No sign found by round 1 is missed by round 2.**
+  - Caveats: the 70 VLSP train images were in training. None is in train_dev, and the clean split drops every train image in a near-duplicate group with train_dev. Some of the 39 extra boxes may be signs left unboxed; they have not been looked at.
+- **Upload record:** the VLSP zip was used (`vlsp: true`), so the Kaggle dataset's name and upload date go in the table below, then its deletion date.
+
+### One-class sign detector, round 2 (YOLO v2): data built and packed, notebook ready (2026-12-29)
+
+- **Review of the Roboflow candidates** (`build_qwen2_data.py progress`, 2026-12-29): dev boards 957/957 decided (559 accepted), dev signs 122/122 (92); train boards 3,146/3,879 decided (1,982 accepted; tracks 784 done, 17 started, 240 untouched of 1,041), train signs 390/449 (329; 180 done, 37 untouched of 217).
+- **`rebuild_yolo_extra.py` plan** (report only): 4,704 decisions, 3,004 accepted; **383 of 2,210 train frames (17.3%) still leave train** (an undecided board), with their close-ups; 59 undecided train sign candidates ignored; dev 644 frames, none undecided. Boxes added: train boards 1,861, train signs 329, dev boards 544, dev signs 92.
+- **v2 dev, fixed now** (`rebuild_yolo_extra.py --dev-only`; local scoring only, `data/external/yolo_v2_dev.zip`, never uploaded): 644 frames with 1,779 boxes (round 1: 1,143) and 640 close-ups with 924 boxes (round 1: 635 / 712); dev files sha256 `31fa3e3e…`. Close-ups are cut with a per-image seed (`prepare_yolo.build(per_image_seed=True)`), so the dev built alone equals the dev of the full build whatever train holds; round 1's build is unchanged (default off).
+- **Round 1's detector on the v2 dev labels** (`eval_yolo_local.py --rescore`, record `docs/finetune/yolo_stage1/dev_v2_labels.json`; weights `5fc43d85…`, zip `751bb7e0…`, dev files `31fa3e3e…`, WSL CPU, 2026-12-29). The "before" figure for round 2, on the same labels:
+
+  | Roboflow dev, imgsz 640 | round-1 labels | v2 labels |
+  |---|---|---|
+  | all: images / boxes | 1279 / 1855 | 1284 / 2703 |
+  | all: mAP50 / mAP50-95 | 0.976 / 0.821 | **0.716** / 0.598 |
+  | all: P / R | 0.988 / 0.943 | 0.971 / **0.694** |
+  | frames: mAP50 / R | 0.962 / 0.919 | 0.678 / 0.660 |
+  | close-ups: mAP50 / R | 0.999 / – | 0.788 / 0.764 |
+  | conf 0.25, all: P / R | 0.939 / 0.964 | 0.981 / 0.690 |
+  | conf 0.25, frames: P / R | 0.909 / 0.948 | 0.980 / 0.657 |
+  | conf 0.25, close-ups: P / R | 0.990 / 0.989 | 0.983 / 0.753 |
+
+  Recall falls because dev now boxes the 544 boards and 92 far signs the review added, which round 1 never learnt; precision rises, as some of round 1's "extra" boxes were unlabelled boards or signs. Not used to tune anything.
+- **Two more TRAIN sources, each switched on or off** (`finetune/yolo_v2_data.py`, owner 2026-12-29):
+  - **VLSP** (`vlsp`, off with `--no-vlsp`): the 70 `vlsp_train_clean` images, whole, shrunk to 1280 px; every top-level box is "sign" (192 boxes, the 2 unreadable and 9 NOT_IN_CATALOG boxes without text included); the 3 local notices and the 28 auxiliary plates are not boxes; no close-up. Own folder `data/external/yolo_v2_vlsp/` and own zip `kaggle_yolo_v2_vlsp.zip`, checked to hold only those files, like the Qwen VLSP zip. **Built 2026-12-29, kept on this machine only:** `kaggle_yolo_v2_vlsp.zip`, 142 files (70 images, 70 labels, index, stats), 9.4 MB, sha256 `0caa744b…`.
+    - **Upload permission (owner, 2026-12-30).** The 70 `vlsp_train_clean` images, whole, with their labels (`kaggle_yolo_v2_vlsp.zip`), may go to Kaggle to train YOLO v2, as a **Private** dataset, deleted after training. Nothing else from VLSP: no question text, no train_dev, validation, public or private image. Fill in when it happens:
+
+      | zip | Kaggle dataset | uploaded | deleted |
+      |---|---|---|---|
+      | `kaggle_yolo_v2_vlsp.zip` | _(name)_ | _(date)_ | _(date)_ |
+
+    - **Checked before upload (2026-12-30), `yolo_v2_data.py check-vlsp`** (labels only; no question read): the zip holds exactly 142 files: the 70 `vlsp_train_clean` images, their 70 label files, `index.jsonl` and `stats.json`. The 70 images are all train ids in the clean finetune train (`vlsp_finetune.json`), with none in train_dev, validation or the finetune dev. Each image has its source's size after the 1280 px shrink. Each label file equals what the current `vlsp_train_boxes_v1/boxes.jsonl` gives: 192 boxes, as in the zip, so no rebuild was needed (`boxes.jsonl` last changed 2026-12-25, before the build). The label files end lines with `\r\n` (written on Windows), as the main zip's do; Ultralytics strips them. If the labels in `vlsp_train_boxes_v1` change: `vlsp --build`, then `check-vlsp`, and the new box count and sha256 go here.
+  - **Synthetic** (`synth`, off with `pack --no-synth` or the notebook's `USE_SYNTH`): law_db cut-outs pasted on the TRAIN frames of the built v2 set with their v2 labels (1,827: a frame with an undecided board candidate is not in the set, checked against its list of dropped frames; never dev), the frame's boxes kept and avoided, one "sign" box per pasted sign (the opaque part of the cut-out). 1–3 signs per image (60/30/10%), long side 20–320 px log-uniform, `synth_signs.transform` (squash, shear, ±10°, light, no flip) and some blur; half kept as the frame, half as a close-up around a pasted sign (`prepare_yolo.zoom_crop(target=...)`). Templates: 102 guide-board cut-outs (I., IE. figures that cut into one sign per code), 3 lane boards (R.411, R.415a, R.415b: law_db has no other single lane-board figure), the 27 new codes (`synth_signs.SPEC`, numbers redrawn); group weights guide 0.5, new 0.35, lane 0.15. At most 15% of train images, counted on the Roboflow images alone so it holds with or without VLSP: **624** (14.7% with VLSP, 15.0% without).
+  - **Preview** (`synth --preview 30`): `reports/yolo_v2_synth_preview/index.html`, 30 samples (18 frames, 12 close-ups; pasted 20 guide, 14 new, 12 lane), orange = pasted box, blue = old box, and the template sheet. **Approved by the owner (2026-12-29).**
+  - **Built** (`synth --build`, seed 20261229; `data/external/yolo_v2_synth/`, stats `synth_stats.json` in the zip): 624 images (351 frames, 273 close-ups), 2,021 boxes, of which 927 pasted signs (guide 470, new codes 308, lane 149) on 532 of the 1,827 frames (136 videos).
+  - Tests: `tests/test_yolo_v2_data.py`.
+- **Permission (owner, 2026-12-29):** law_db figures may be pasted on Roboflow TRAIN frames for the YOLO detector too (CLAUDE.md, second exception).
+- **Built and packed (2026-12-29):** `rebuild_yolo_extra.py --build` (same 4,704 decisions as the plan; its dev equals the fixed v2 dev, files sha256 `31fa3e3e…`), then `yolo_v2_data.py pack`: **`kaggle_yolo_signs_v2.zip`**, 10,903 files, 696 MB, sha256 `b82459ee…`, no VLSP file (checked by name; the Roboflow images were checked against VLSP in round 1).
+
+  | source | images | boxes |
+  |---|---|---|
+  | Roboflow v2 train frames | 1,827 | 5,998 |
+  | Roboflow v2 train close-ups | 1,714 | 2,620 |
+  | synthetic (main zip) | 624 | 2,021 (927 pasted) |
+  | VLSP `vlsp_train_clean` (own zip) | 70 | 192 |
+  | **train, all sources** | **4,235** | **10,831** |
+  | dev v2 frames / close-ups | 644 / 640 | 1,779 / 924 |
+
+  Train frames left out: 383 of 2,210 (17.3%, an undecided board candidate), with their close-ups.
+- **Notebook `finetune/kaggle_yolo_signs_v2.ipynb`** (made from round 1's, which stays unchanged; steps `finetune/KAGGLE_YOLO.md`, "Lần 2"): `SMOKE_TEST = True`; `USE_VLSP = None` (uses the VLSP zip if attached, trains without it otherwise), `USE_SYNTH`; `data.yaml` lists the train folders; the dev files' sha256 is checked; after every epoch `results.csv`, `fitness_log.jsonl`, `last.pt`, `best.pt` and `progress.json` are copied into `output/`, and `/kaggle/working` is checked to stay under 500 files; with VLSP, no `train_batch*.jpg` (Ultralytics' training mosaics) and the output is checked to hold no image that could be VLSP. **Dry runs** on the WSL CPU on a small subset (imgsz 320, batch 2; paths patched), with and without the VLSP part: every cell passed, 16 and 33 files in `/kaggle/working`, no image with VLSP. The first dry run found that round 1's VLSP name check flagged `train_synth`; fixed. The generator is `finetune/make_nb_v2.py` (`.venv/Scripts/python.exe finetune/make_nb_v2.py`; it regenerates the notebook byte for byte).
+- **Training plan (done 2026-12-30, results in the section above):** from the official `yolo26m.pt` (sha256 `401cea9a…`), round 1's configuration unchanged (`models/yolo26m_roboflow_sign.yaml`: imgsz 640, batch 12, 60 epochs, patience 20, seed 20261222, fitness = mAP50, same augmentation); dev = the fixed v2 dev; train = Roboflow v2 (+ VLSP, + synthetic, by the notebook's `USE_VLSP` / `USE_SYNTH`). Compared with round 1 on the same v2 dev labels (the rescore above), then Test 2 on train_dev.
+  - **Time:** round 1 took 147.7 min for 60 epochs on 4,287 train + 1,279 dev images (one T4), scaled by images: both sources 4,235 train + 1,284 dev, **about 147 min (2.44 h)**; without VLSP 2.41 h; without synthetic 2.16 h; neither 2.13 h; plus setup and scoring (about 20–30 min). Early stopping (patience 20) can only shorten it. If the train review finishes, the 383 frames come back (about +740 images, about +20 min).
+
+### One-class sign detector: trained (Kaggle, 2026-12-23), scored locally on the CPU (not committed yet)
+
+YOLO26m, fine-tuned to find every sign as one class "sign" (direction B, step 1), because yolo26m_vtsdb100 found no sign on 23/40 labelled train_dev images (small close-ups).
+- `finetune/prepare_yolo.py`: the Roboflow images with boxes, the crops' split by video (`roboflow59_crops/sources.json`), one close-up per image (200-800 px, the sign filling 25-85% of the long side), zip for a private Kaggle dataset. Doubtful boxes take their image out; boxes only wrong in code stay.
+- `finetune/kaggle_yolo_signs.ipynb` and `finetune/KAGGLE_YOLO.md`: Kaggle T4, smoke run first, from the official `yolo26m.pt`, ultralytics 8.4.253; `best.pt` by dev mAP50 (owner, 2026-12-22; Ultralytics' fitness set to mAP50, checked from a per-epoch log since the stripped `best.pt` loses `best_fitness`); batch 12 (batch 16 used 13.4/14.6 GB in the Kaggle smoke run); `train_run.json` with mAP50-95, precision, recall, and precision/recall at conf 0.1/0.25/0.4/0.5.
+- `eval/score_detection.py`: Test 2, YOLO boxes against `vlsp_boxes_v1/boxes.jsonl` at IoU 0.5, local notices and plates ignored; recall, extras, by size (px and share of the image), by kind (in the 55 codes / guide boards I., IE. / lane boards R.411, R.412, R.415 / other), unreadable signs, missed signs; per-image drawings in `eval/runs/`; `--summary` writes ids and figures only.
+- `models/yolo26m_roboflow_sign.yaml`: manifest with licences (Ultralytics AGPL-3.0, Roboflow CC0), status trained, sha256 and results.
+- **The Kaggle full run (2026-12-23)** trained all 60 epochs (147.7 min, no early stop; best epoch 53, mAP50 0.97585,
+  `train_metrics.fitness` = mAP50). Then it failed in the threshold cell: CUDA OOM, "Tried to allocate 31.23 GiB".
+  Ultralytics 8.4.253 makes a list of paths ONE batch (`LoadPilAndNumpy`, bs = len(list)), and warmup runs on it
+  (1279 dev images); the trainer also still held 7.4 GB. Its output kept only 500 files, all from the data copy in
+  `/kaggle/working/data`, so results.csv, fitness_log.jsonl and last.pt were lost; `best.pt` was downloaded in the
+  session (`models/yolo/yolo26m_roboflow_sign_best.pt`, sha256 `5fc43d85…`, gitignored).
+- **Scored locally** (`finetune/eval_yolo_local.py`, WSL CPU venv with ultralytics 8.4.253, 958 s; record
+  `docs/finetune/yolo_stage1/train_run.json`, `eval_local_cpu`). The checkpoint checks rest on `best.pt` alone
+  (`train_metrics` and `train_results`, the per-epoch log Ultralytics keeps in it): epoch 53 has the highest mAP50,
+  fitness = mAP50 there, dev mAP50 validated again 0.9758 (difference 0.00005). "fitness = mAP50 at every epoch"
+  cannot be checked again (fitness_log.jsonl lost). Peak VRAM was not recorded.
+  - Roboflow dev, imgsz 640: all 1279 images / 1855 signs: P 0.988, R 0.943, mAP50 **0.976**, mAP50-95 0.821;
+    frames (644 / 1143): mAP50 0.962, mAP50-95 0.797; close-ups (635 / 712): mAP50 0.999, mAP50-95 0.857.
+  - Precision / recall at IoU 0.5: conf 0.25: all 0.939 / 0.964, frames 0.909 / 0.948, close-ups 0.990 / 0.989;
+    conf 0.5: all 0.971 / 0.954, frames 0.958 / 0.935, close-ups 0.993 / 0.983 (all four thresholds in the record).
+- **Notebook fixed** (dry runs in WSL on CPU: a train pass, then EVAL_ONLY on its output): predict in batches of 16;
+  the trainer freed before scoring; `EVAL_ONLY` (score a finished run from a previous version's output, no training);
+  the data copy in `/tmp/data`, outside the output, and only `stats.json` copied to it (a dry run's output: 28 files).
+- Tests: `tests/test_prepare_yolo.py`, `tests/test_eval_yolo_local.py`, `tests/test_score_detection.py`.
+- **Test 2 on VLSP train_dev (2026-12-23, local, WSL CPU, 18 s for 60 images):** An's latest records, 60 images,
+  109 signs (6 local notices ignored; unreadable signs counted). Labels sha256 `9a42f30d…`, weights `5fc43d85…`.
+  Summary `docs/finetune/yolo_stage1/vlsp_test2.json` (ids and figures); drawings in `eval/runs/test2_detection/`.
+  - Recall at conf 0.1 / 0.25 / 0.4 / 0.5: 60 / 59 / 58 / 57 of 109 (55.0% / 54.1% / 53.2% / 52.3%); extra boxes
+    26 / 21 / 17 / 16; images with no sign found 18 / 19 / 20 / 20 of 60 (yolo26m_vtsdb100: 23/40, earlier check,
+    not run again: its weights are not on this machine).
+  - By kind at 0.25: in the 55 codes 42/46 (91.3%); guide boards 1/33; lane boards 0/6; other 16/22; unreadable 0/4.
+    The 55 codes kept from Roboflow include no direction board (I.414, I.419, IE.) and no lane board (the only I. codes are I.407a, I.409, I.425, I.434a), so the detector does not see
+    them as signs; most misses are those boards, large ones included (by long side, 256 px and over: 10/26).
+  - Missed in the 55 codes (0.25): [image] R.303, [image] P.102 (40×36 px), [image] I.434a, [image] W.208.
+  - Next: guide and lane boards go to stage 2 anyway (step 2 above), but the detector must still find them: add
+    board images with boxes to the YOLO training data (from VLSP train with labels, or another source), then run
+    Test 2 again. Extra boxes are few (21 at 0.25), so background images are not urgent.
+- WSL venv `~/venvs/yolo_eval` also has pydantic and pyyaml now (needed by `eval/score_detection.py`).
+- Kept as built (owner, 2026-12-22): close-ups as they are (median long side about 250 px).
+- **Reviewed after Test 2:** no background images yet (the 766 Roboflow images without boxes are left out, as nobody has checked they hold no sign). Test 2 shows few extra boxes (21 on 60 images at 0.25), so this waits.
+
+### Extra boxes for the Roboflow frames: machine proposes, person reviews (2026-12-23, not committed yet; nothing trained)
+
+Board audit result: 30 of 200 train frames have an unboxed guide or lane board, about 23% of train frames
+(14–34%), about 517 frames, 26 of 168 videos (`reports/roboflow_board_audit/summary.json`); far signs are missed too.
+- `finetune/extra_boxes.py` (+ `extra_boxes_page.html`; models, prompts, licences: `docs/finetune/extra_boxes.md`):
+  board candidates from YOLOE-26 (open-vocabulary, text prompts), sign candidates from our detector at conf 0.2,
+  kept only off existing boxes (IoU < 0.3), grouped by video for review on a local page (127.0.0.1:8768); decisions
+  append to `data/annotations/roboflow_extra_boxes_v1.jsonl`. All Roboflow frames (train 2210 + dev 644); close-ups
+  will be cut again from the corrected labels. **Licence note:** YOLOE-26's text encoder, MobileCLIP2-B, is
+  research-only (Apple AMLR).
+- Probe on the 60 audit frames (30 with an unboxed board, 30 without; WSL CPU): YOLOE-26m at imgsz 1280 gives a board
+  candidate on 30/30 board frames down to conf 0.15 (126 candidates), with 47 on the 30 frames without (conf 0.2:
+  29/30, 104, 36). At 640 it misses more (0.15: 27/30). YOLOE-26l is no better (0.15: 29/30, 105, 32). These are
+  image-level figures: whether a candidate is the board is not checked until the owner reviews the probe
+  candidates (`serve --candidates candidates_probe.json`, 237 candidates in 119 groups at conf 0.1).
+- Not run on every frame yet. Estimate: YOLOE-26m at 1280 1.03 s/frame and the sign detector 0.23 s/frame on the
+  WSL CPU, about 60 min for 2854 frames (peak 1.2 GB); about 6,200 board candidates at conf 0.15 or 4,900 at 0.2,
+  plus about 430 sign candidates; the frames fall in 324 runs of nearby frames, so groups are several times fewer.
+- WSL venv `~/venvs/yolo_eval` also has Ultralytics' `clip` tokenizer now; weights in `~/yoloe_work`.
+- **Probe reviewed in full (2026-12-24, 237/237):** board precision 0.1: 66%, 0.15: 75%, **0.2: 78%**, 0.3: 83%, 0.4: 83%;
+  'unboxed board' frames with at least one accepted board 30 / 30 / 28 / 25 / 21 of 30; 12 of the 30 audit 'none' frames
+  also got an accepted board (boards the audit missed, so the true share of frames with an unboxed board is above 23%).
+  Sign candidates: 2 of 8 right.
+- **All frames, owner's settings (2026-12-24):** YOLOE-26m imgsz 1280, conf 0.2, sign detector conf 0.2 (WSL CPU:
+  0.98 and 0.19 s/frame, 54 min). 5,407 candidates in 1,664 tracks: dev 957 boards (322 tracks) and 122 signs (84);
+  train 3,879 boards (1,041) and 449 signs (217); 148 decisions carried over from the probe. Board candidates on
+  436 of 644 dev frames and 1,569 of 2,210 train frames. Review time at the probe's pace: about 4.4 h by tracks,
+  8.4 h by candidates (tracks hold more tiles than the probe's groups, so somewhere between).
+- Page (owner, 2026-12-24): groups are tracks, dev first, filters by split and kind; a saved decision is never
+  overwritten by a group decision; leaving an open track asks first; records carry `by` (group / tile / edit).
+- `finetune/rebuild_yolo_extra.py` (written, not built): accepted boxes added; train frames with an undecided board
+  candidate leave train; undecided train sign candidates ignored; refuses while dev is undecided. Plan now (before the
+  review): 1,522 of 2,210 train frames (69%) would leave, so the train review is needed, not optional.
+- Tests: `tests/test_extra_boxes.py`.
+
+### Board audit and VLSP train labelling (2026-12-23, not committed yet; nothing trained)
+
+After Test 2 (guide boards 1/33, lane boards 0/6). Hypothesis: Roboflow frames show such boards without a box,
+so YOLO learnt them as background. Checked by the owner's eye only, no model labels or sorts the images.
+- `finetune/board_audit.py serve`: a local page (127.0.0.1:8766, page in the gitignored `reports/roboflow_board_audit/`)
+  with 200 Roboflow YOLO train frames (seed 20261223, every one of the 168 videos once, then 32 a second time,
+  shown shuffled) and their existing boxes; three buttons (unboxed guide/lane board / none / unsure). Results append
+  to `data/annotations/roboflow_board_audit_v1.jsonl` (image id and choice only; the last line per image wins).
+- `finetune/board_audit.py summary`: the share of frames with an unboxed board (unsure set apart, and counted
+  either way), weighted by video size for the estimate over all 2210 train frames, 95% bootstrap over videos.
+  Not run yet: the audit is not done.
+- `tools/annotate_boxes/server.py --set vlsp_train_clean`: the same page and form for the 70 clean train images
+  (`data/splits/vlsp_finetune.json`), labels in `data/annotations/vlsp_train_boxes_v1/` (its own assignment:
+  6 shared, 64 in 4 parts). The set is refused if it holds a train_dev or validation image, or one in a duplicate
+  group with public, private, train_dev or validation; only that set's images are served. train_dev stays the default.
+- Tests: `tests/test_board_audit.py`, `tests/test_annotate_boxes.py`.
+
+### Labelling tool for VLSP train_dev (2026-12-22, not committed yet)
+
+Hand labels for measuring stages 1 and 2 on real VLSP photos. Only train_dev's 60 images are served (public and private give 403), the server listens on 127.0.0.1 only, and nothing is filled in from any model output.
+
+- **Files:**
+  - `tools/annotate_boxes/`: `server.py`, `index.html`, `content.py` (forms generated from `vqa/schemas.py`, Vietnamese errors, model checks), `export_signs.py`, `review_page.py` (writes to the gitignored `reports/`);
+  - `docs/annotation/vlsp_boxes_guide.md` (the annotators' guide, in Vietnamese);
+  - `tests/test_annotate_boxes.py`;
+  - `data/annotations/vlsp_boxes_v1/`: `assignment.json` (6 shared images, 4 parts) and `boxes.jsonl` (ids and labels only; append-only, the last line per image and annotator wins).
+- **What it records:**
+  - pass 1: box and code per sign, with "auxiliary plate below" and "unreadable" flags;
+  - pass 2: value and unit, `rules`, `lanes`, plate boxes and fields, guide boards (`GuideBoard`), and a whole-image form (road with markings, signals, vehicles).
+  - The export is one full SceneGraph per image (everything but context), checked with `SceneGraph.model_validate`, plus side lists.
+- **Owner decisions (2026-12-22):**
+  - "Trừ xe buýt" → plate kind exception, `city_bus`;
+  - several (vehicle, time) pairs → `Sign.rules`, and that plate is kind `text`;
+  - "NGÀY LẺ" → kind time, days odd;
+  - unreadable plates keep their box and kind, in `unreadable_plates`, not in the Sign;
+  - I./IE. codes: a distance in km is `GuideEntry.distance_m`, not the sign's value (a value there only warns);
+  - a speed disc printed on a board → `speeds`; a separate disc → its own P.127/R.306 box;
+  - `road.type`: urban = in a built-up area, rural = outside one, expressway = motorway (IE signs, guard rails), else `unknown`;
+  - `road.lanes`: lanes in the camera's direction only;
+  - `divided`: true for a physical median (concrete, barrier, trees), false for paint only;
+  - `flashing` defaults to false;
+  - vehicles only as scene v6 says;
+  - "ô tô con" = `passenger_car` (`car` only when the kind of car is unclear);
+  - no `speed_kmh`; `confidence` left at its default;
+  - two passes: pass 1 needs boxes and codes only; pass 2 ("Xong nội dung") needs a clean model check;
+  - one person may label all 60 images (shared images once); agreement is measured on any image labelled under two names.
+  - **Standalone local notices** (a NOT_IN_CATALOG box with its text typed) follow scene v6: never in `signs`, only in `local_notices` (id `n1`…, text, box) and `ignore_in_scoring`, so Test 2's scoring skips them. **This differs from `docs/gold_signs_guide.md`**, where such a board is an UNKNOWN sign. A NOT_IN_CATALOG box with no text stays an UNKNOWN sign.
+- **Tests (2026-12-22):**
+  - Windows `.venv`: 48/48 in `tests/test_annotate_boxes.py`;
+  - WSL `.venv-linux`: 120/120 for annotate_boxes, leakage_guard, prepare_crops, make_split and build_crop_sft, none skipped;
+  - `reports/external_check/tests.xml` (the training gate) was not rewritten;
+  - the real `boxes.jsonl` was unchanged by every test and smoke run.
+- **Left to do:**
+  - try the page in a real browser (only its JavaScript syntax is checked);
+  - label the 60 images (pass 1, then pass 2), then review them with `review_page.py`;
+  - write the Test 2 scorer (it must skip `ignore_in_scoring` boxes);
+  - commit the tool after the owner's go-ahead.
 
 ## Committee Review 3 follow-up (2026-12-01)
 

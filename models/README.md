@@ -22,6 +22,17 @@ cd models/qwen35_4b_signcode_lora && sha256sum *    # each must match `files:` i
 Load the base model from its id and revision (not the Kaggle path in `adapter_config.json`), then the
 adapter, and resize each crop as the notebook's `load_image` does.
 
+## qwen35_4b_signcode_v2_lora (`qwen35_4b_signcode_v2_lora.yaml`)
+
+Stage 1, round 2: the same LoRA setup on Qwen3.5-4B (revision `3764fa35…`), naming one of 82 codes (55 + 27 new) or OTHER.
+Trained on Kaggle (1 T4, 834 steps, 1.5 epochs) with `finetune/kaggle_qwen2_signcode.ipynb` on 4438 crops (Roboflow, synthetic
+crops from law_db figures, VLSP train crops); checkpoint-834, chosen by the rule fixed before training. **Dev:** R55 96.2% (round 1:
+97.0% on the same 504 Roboflow crops), synthetic 97.0%, OTHER 97.5%. Results: `docs/finetune/stage1b_signcode_v2/`.
+
+The folder (13 files: `best_adapter/` with the Trainer's optimizer and state, 486 MB) is backed up on the owner's Google Drive.
+Check it with `python finetune/qwen2_results.py check`, or `sha256sum *` against `files:` in the manifest. Only
+`adapter_model.safetensors` (sha256 `8a8b214d…`) is needed to run the model.
+
 ## yolo26m_vtsdb100 (`yolo26m_vtsdb100.yaml`)
 
 The sign detector of `vqa/perception/yolo.py`: YOLO26m from the earlier project

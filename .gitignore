@@ -68,3 +68,26 @@ models/*
 
 # third-party datasets (e.g. Roboflow exports): local only, never committed
 data/external/
+
+# perception data kept off the public repo (owner, 2026-12-31): new labels, per-image / per-question results
+# and the handoff note. They are sent to the team as perception_gr2_data.zip; where each file goes and which
+# code reads it: docs/finetune/local_data.md. Only aggregate *_summary.json files are committed.
+HANDOFF.md
+data/annotations/vlsp_boxes_v1/
+data/annotations/vlsp_train_boxes_v1/
+data/annotations/roboflow_board_audit_v1.jsonl
+data/annotations/roboflow_extra_boxes_v1.jsonl
+data/annotations/qwen2_*_review_v1.jsonl
+docs/finetune/stage1_signcode/vlsp_test1.json
+docs/finetune/stage1b_signcode_v2/vlsp_test1_r2.json
+docs/finetune/stage1b_signcode_v2/after_wrong_*.jsonl
+docs/finetune/stage1b_signcode_v2/checkpoints/*/scores.json
+docs/finetune/stage1b_signcode_v2/checkpoints/*/wrong_*.jsonl
+docs/finetune/test3_yolo_qwen/vlsp_test3*.json
+!docs/finetune/test3_yolo_qwen/vlsp_test3*_summary.json
+docs/finetune/yolo_stage1/vlsp_test2.json
+docs/finetune/yolo_stage2/vlsp_test2_r2.json
+docs/finetune/yolo_stage2/stats.json
+docs/finetune/yolo_stage2/fitness_log.jsonl
+docs/finetune/yolo_stage2/results.csv
+finetune/kaggle_vlsp_test3_readft.ipynb
