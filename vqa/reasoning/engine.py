@@ -1069,6 +1069,8 @@ class Engine:
         ids = self.resolve_value(scene, p.sign)
         readable = [i for i in ids if self.catalog.has(scene.sign(i).code)]
         unread = [i for i in ids if i not in readable]
+        if p.aspect == "group" and any(scene.sign(i).board_family for i in unread):
+            return self._group_with_boards(scene, readable, unread)
         if not readable:
             return Answer(verdict=Verdict.unknown, uncertain_signs=unread,
                           note="no readable sign in the scene matches the selector")
@@ -1113,6 +1115,24 @@ class Engine:
                           note=f"no {p.aspect} rule for the selected signs")
         cites = list({(c.law_id, c.article_id): c for c in cites}.values())
         return Answer(verdict=Verdict.value, value={p.aspect: out}, citations=cites, uncertain_signs=unread)
+
+    def _group_with_boards(self, scene: SceneGraph, readable: list[str], unread: list[str]) -> Answer:
+        """Perception profile b2 (owner, 2026-12-31): an unreadable sign that perception took as a guide
+        board (`Sign.board_family`, I or IE) counts as "biển chỉ dẫn" for the group question only. The
+        other unreadable signs are dropped and listed as before; decided only when every counted sign is
+        in one group. No code is named for the board."""
+        from vqa.reasoning import sign_info as si
+        boards = [i for i in unread if scene.sign(i).board_family]
+        rest = [i for i in unread if i not in boards]
+        entries = [(i, self.catalog.get(scene.sign(i).code)) for i in readable]
+        groups = {sign_group_vi(e.code) for _, e in entries} | {"biển chỉ dẫn"}
+        if len(groups) != 1 or None in groups:
+            return Answer(verdict=Verdict.unknown, value={"groups": sorted(g for g in groups if g)},
+                          uncertain_signs=unread, note="the selected signs are not all in one group")
+        return Answer(verdict=Verdict.value, value={"group": groups.pop()},
+                      citations=[si.ART11] + list({e.source.article_id: e.source for _, e in entries}.values()),
+                      uncertain_signs=rest, basis=["board_family_by_perception"],
+                      note=f"{len(boards)} board(s) read as a guide board, code not named, counted as biển chỉ dẫn")
 
     def _limit_values(self, scene: SceneGraph, entries, unread: list[str]) -> Answer:
         """Phase 4.8 B3: the limit each selected sign sets: the number read on it with the catalog

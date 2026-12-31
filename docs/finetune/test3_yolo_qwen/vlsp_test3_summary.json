@@ -1,0 +1,209 @@
+{
+ "summary_of": "vlsp_test3.json",
+ "kept": "aggregate figures only: per-image, per-sign and per-question entries, ids and read text removed",
+ "test": "Test 3: YOLO v2 (conf 0.25, fixed) -> Qwen round 2 (checkpoint-834), VLSP train_dev",
+ "detector": {
+  "weights": "models/yolo/yolo26m_roboflow_sign_v2_best.pt",
+  "weights_sha256": "c210078a87beae5b09fce0c688ed8a764008b44309ca66e22e28b58ccac6f376",
+  "conf": 0.25,
+  "imgsz": 640
+ },
+ "zip_sha256": "4957c545186aa20c99beee8a58272145c2696f1d96ae45465129079dd39698ce",
+ "labels": {
+  "sha256": "9a42f30db7dfcfb96f1d3e8f3db3587de9164f99d31338d799f7d7899fd80161",
+  "lines": 1665
+ },
+ "predictions_sha256": "851c8a28c2ba6fa694fdf4f28386c7c488d80a7323ac061170d17c79188c339d",
+ "reads_sha256": "cd8fa888622d19ada8402cb14f7ead2afb9a51a63e346774fce74b2ab6275b23",
+ "rule": "right = found (IoU >= 0.5, Test 2 matching) and the round-2 answer: the code if one of the 82, else OTHER (unreadable or no code: OTHER). Not used to tune anything.",
+ "signs": 109,
+ "found": 99,
+ "right": 90,
+ "lost_at_yolo": 10,
+ "lost_at_qwen": 9,
+ "qwen_wrong_by_severity": {
+  "nguy hiểm": 5,
+  "nhẹ": 3,
+  "mất mã": 1
+ },
+ "groups": {
+  "in82": {
+   "signs": 65,
+   "found": 62,
+   "right": 59
+  },
+  "other": {
+   "signs": 40,
+   "found": 35,
+   "right": 30
+  },
+  "unreadable_or_no_code": {
+   "signs": 4,
+   "found": 2,
+   "right": 1
+  }
+ },
+ "by_kind": {
+  "lane": {
+   "signs": 6,
+   "found": 6,
+   "right": 4
+  },
+  "in55": {
+   "signs": 46,
+   "found": 45,
+   "right": 44
+  },
+  "guide": {
+   "signs": 33,
+   "found": 28,
+   "right": 27
+  },
+  "other": {
+   "signs": 22,
+   "found": 20,
+   "right": 15
+  },
+  "no_code": {
+   "signs": 2,
+   "found": 0,
+   "right": 0
+  }
+ },
+ "extra": {
+  "answers": {
+   "mã": 17,
+   "OTHER": 22
+  },
+  "coded_by_severity": {
+   "nhẹ": 10,
+   "nguy hiểm": 7
+  }
+ },
+ "on_ignored_boxes": {
+  "answers": {
+   "OTHER": 10
+  }
+ },
+ "content": {
+  "json": {
+   "valid": 141,
+   "replies": 148,
+   "share": 0.9527
+  },
+  "value": {
+   "labelled": 23,
+   "right": 16,
+   "WRONG": 1,
+   "empty": 4,
+   "missed_by_yolo": 2,
+   "pipeline_right": 16
+  },
+  "plates": {
+   "labelled_signs": 7,
+   "right": 4,
+   "missed_by_yolo": 0,
+   "invented_kinds": {
+    "exception": 18,
+    "vehicle": 15,
+    "text": 12,
+    "lane": 3,
+    "local": 7,
+    "time": 5,
+    "distance": 1
+   }
+  },
+  "boards_kept_in_scene": {
+   "lane_boards": {
+    "labelled": 6,
+    "found": 6,
+    "kept": 1
+   },
+   "guide_boards": {
+    "labelled": 34,
+    "found": 29,
+    "kept_from_other": 22
+   },
+   "extra_boxes_taken_as_boards": 11
+  },
+  "lanes": {
+   "max_speed": {
+    "right": 0,
+    "labelled": 0
+   },
+   "min_speed": {
+    "right": 0,
+    "labelled": 0
+   },
+   "vehicles": {
+    "right": 0,
+    "labelled": 6
+   },
+   "directions": {
+    "right": 3,
+    "labelled": 7
+   }
+  },
+  "guide_boards": {
+   "label_entries": 36,
+   "read_entries": 38,
+   "matched": 22,
+   "matched_with_accents": 19,
+   "direction_right": 18,
+   "boards": 18,
+   "boards_found": 15
+  },
+  "look": {
+   "signs": 92,
+   "shape": 85,
+   "border": 44,
+   "background": 87
+  },
+  "kind": {
+   "lane_boards": 4,
+   "lane_boards_read_as_lane_board": 2,
+   "other_signs": 60,
+   "other_signs_read_as_sign": 59,
+   "guide_boards": 28,
+   "guide_boards_read_as_guide_board": 23,
+   "extra_boxes": 39,
+   "extra_read_as_none": 0
+  },
+  "criteria": {
+   "counted_on": "signs YOLO found (changed before any result, owner 2026-12-31); all signs reported beside",
+   "value": {
+    "right": 16,
+    "of_found": 21,
+    "share": 0.7619,
+    "threshold": 0.9,
+    "pass": false,
+    "WRONG": 1,
+    "empty": 4,
+    "all_signs": {
+     "right": 16,
+     "of": 23,
+     "missed_by_yolo": 2
+    }
+   },
+   "plates": {
+    "right": 4,
+    "of_found": 7,
+    "share": 0.5714,
+    "threshold": "5/7 (71.4%)",
+    "pass": false,
+    "all_signs": {
+     "right": 4,
+     "of": 7,
+     "missed_by_yolo": 0
+    }
+   },
+   "json": {
+    "valid": 141,
+    "replies": 148,
+    "share": 0.9527,
+    "threshold": 0.95,
+    "pass": true
+   }
+  }
+ }
+}

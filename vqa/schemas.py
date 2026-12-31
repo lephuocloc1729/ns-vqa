@@ -326,6 +326,11 @@ class Sign(_Model):
     rules: list[ConditionGroup] = []  # the sign applies when any group matches
     lanes: list[LaneSpec] = []
     alternatives: list[AltReading] = []
+    # Direction B, perception profile b2 (owner, 2026-12-31): an UNKNOWN sign that the assembly took as a guide
+    # board (vqa/perception/direction_b.other_board) records the family it was read as. Used only to answer
+    # "which group" (biển chỉ dẫn); it names no code, sets no road type and decides nothing permitted.
+    # Left out of the dump when None, so every other scene serializes as before.
+    board_family: Literal["I", "IE"] | None = None
 
     @model_validator(mode="after")
     def _rules_xor_plates(self) -> "Sign":

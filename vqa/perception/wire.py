@@ -40,7 +40,7 @@ from vqa.schemas import (
 )
 
 SIGN_FIELDS = {"code", "confidence", "value", "unit", "shape", "border", "background", "rank",
-               "side", "lane", "placement", "box", "plates", "rules", "lanes", "alt"}
+               "side", "lane", "placement", "box", "plates", "rules", "lanes", "alt", "board_family"}
 _CLASSES = {c.value for c in VehicleClass}
 
 
@@ -175,7 +175,7 @@ def _sign(raw: Any, sid: str, catalog: Catalog, col: _Collector, raw_codes: dict
             except ValidationError as e:
                 col.bad(_msg(f"{where} {name} {k}", e), name[:-1])
         fields[name] = items
-    for name in ("confidence", "value", "unit", "shape", "border", "background"):
+    for name in ("confidence", "value", "unit", "shape", "border", "background", "board_family"):
         if raw.get(name) is None:
             continue
         try:
