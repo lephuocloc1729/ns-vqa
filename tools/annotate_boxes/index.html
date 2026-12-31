@@ -1,0 +1,948 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Khoanh biển báo — VLSP train_dev</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.4 system-ui, "Segoe UI", sans-serif; color: #1d2433; background: #f3f4f6;
+         height: 100vh; display: flex; flex-direction: column; }
+  header { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 8px 12px; background: #fff;
+           border-bottom: 1px solid #d9dce3; }
+  header label { display: flex; gap: 6px; align-items: center; }
+  input[type=text], select { font: inherit; padding: 4px 6px; border: 1px solid #b9bfcc; border-radius: 4px; }
+  button { font: inherit; padding: 4px 10px; border: 1px solid #b9bfcc; border-radius: 4px; background: #fff; cursor: pointer; }
+  button:hover { background: #eef1f6; }
+  button.primary { background: #1f6feb; border-color: #1f6feb; color: #fff; }
+  button.primary:hover { background: #185bc4; }
+  button:disabled { opacity: .45; cursor: default; }
+  .progress { display: flex; align-items: center; gap: 6px; }
+  .bar { width: 160px; height: 10px; background: #e3e6ec; border-radius: 5px; overflow: hidden; }
+  .bar > div { height: 100%; background: #2da44e; width: 0; }
+  #status { min-width: 110px; color: #57606a; }
+  #status.err { color: #c62828; font-weight: 600; }
+  main { flex: 1; display: flex; min-height: 0; }
+  #view { flex: 1; overflow: auto; background: #2b2f36; position: relative; cursor: crosshair; }
+  #view.panning { cursor: grabbing; }
+  #stage { position: relative; margin: 0 auto; }
+  #stage img { display: block; width: 100%; height: 100%; user-select: none; -webkit-user-drag: none; }
+  #overlay { position: absolute; inset: 0; width: 100%; height: 100%; }
+  aside { width: 470px; background: #fff; border-left: 1px solid #d9dce3; overflow-y: auto; padding: 10px 12px; }
+  aside h3 { margin: 12px 0 6px; font-size: 14px; }
+  .imgid { font-weight: 600; font-size: 15px; }
+  .chips span { display: inline-block; margin: 2px 4px 2px 0; padding: 2px 8px; border-radius: 10px; background: #e7f0ff;
+                color: #1f4fa3; cursor: pointer; font-size: 13px; }
+  .muted { color: #6b7280; font-size: 13px; }
+  .box { border: 1px solid #d9dce3; border-radius: 6px; padding: 6px 8px; margin-bottom: 6px; position: relative; }
+  .box.sel { border-color: #1f6feb; box-shadow: 0 0 0 2px #1f6feb33; }
+  .box .row { display: flex; gap: 6px; align-items: center; }
+  .box .num { font-weight: 700; width: 22px; }
+  .box .code { flex: 1; }
+  .box .code input { width: 100%; }
+  .box .name { font-size: 12px; color: #374151; margin: 2px 0 2px 28px; min-height: 16px; }
+  .box .flags { margin-left: 28px; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+  .box .warn { color: #b45309; font-size: 12px; margin-left: 28px; }
+  #dropdown { position: fixed; z-index: 10; background: #fff; border: 1px solid #b9bfcc; border-radius: 4px;
+              max-height: 280px; overflow-y: auto; box-shadow: 0 4px 14px #0003; display: none; width: 340px; }
+  #dropdown { width: 400px; max-height: 360px; }
+  #dropdown div { padding: 3px 8px; cursor: pointer; font-size: 13px; display: flex; align-items: center; gap: 8px; }
+  #dropdown div b { display: inline-block; min-width: 64px; flex: none; }
+  .th { flex: none; width: 56px; height: 40px; display: inline-flex; align-items: center; justify-content: center; }
+  .th img { max-width: 56px; max-height: 40px; }
+  .box .name { display: flex; align-items: center; gap: 6px; }
+  .box .name .th { width: 42px; height: 30px; } .box .name .th img { max-width: 42px; max-height: 30px; }
+  #board { position: fixed; inset: 0; background: #0008; z-index: 15; display: none; }
+  #board > div { position: absolute; inset: 24px; background: #fff; border-radius: 8px; display: flex; flex-direction: column; }
+  #board .bhead { padding: 10px 14px; border-bottom: 1px solid #ddd; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  #board .bhead .grp { border: 1px solid #b9bfcc; background: #f6f7fa; border-radius: 12px; padding: 2px 10px; cursor: pointer; }
+  #board .bhead .grp.on { background: #1f6feb; color: #fff; border-color: #1f6feb; }
+  #board .bhead input { width: 240px; }
+  #board .bhint { font-size: 12px; color: #4b5563; width: 100%; }
+  #bgrid { overflow-y: auto; padding: 12px; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  #bgrid .card { border: 1px solid #e0e3ea; border-radius: 6px; padding: 6px; text-align: center; cursor: pointer; font-size: 12px; }
+  #bgrid .card:hover { border-color: #1f6feb; background: #f2f7ff; }
+  #bgrid .card .pic { height: 80px; display: flex; align-items: center; justify-content: center; }
+  #bgrid .card .pic img { max-width: 100%; max-height: 80px; }
+  #bgrid .card .pic.none { color: #9ca3af; font-size: 11px; }
+  #bgrid .card b { display: block; margin-top: 4px; font-size: 13px; }
+  #bgrid .card .fam { color: #b45309; font-size: 11px; }
+  #dropdown div.act, #dropdown div:hover { background: #e7f0ff; }
+  .nosign { margin: 8px 0; padding: 6px 8px; border-radius: 6px; background: #fff7e6; }
+  .done { margin-top: 10px; }
+  .done.ok { color: #1a7f37; font-weight: 600; }
+  kbd { font: 12px monospace; background: #eef1f6; border: 1px solid #ccd; border-radius: 3px; padding: 0 4px; }
+  .help { font-size: 12px; color: #4b5563; line-height: 1.7; }
+  .box .plates { margin: 4px 0 0 28px; font-size: 13px; color: #9a3412; }
+  #view.plating { cursor: cell; }
+  .form { border-top: 2px solid #e5e7eb; margin-top: 10px; padding-top: 6px; }
+  .form h3 { display: flex; align-items: center; gap: 8px; }
+  .form .f { margin: 6px 0; }
+  .form .f > label { font: 12px monospace; color: #374151; display: block; }
+  .form .h { font-size: 11.5px; color: #6b7280; }
+  .form .err { color: #c62828; font-size: 12px; font-weight: 600; }
+  .form .err:empty { display: none; }
+  .form input[type=text] { width: 100%; }
+  .form .row2 { display: flex; gap: 6px; align-items: center; }
+  .form .row2 > * { flex: 1; }
+  .form .lst { border-left: 3px solid #e5e7eb; padding-left: 8px; margin: 4px 0; }
+  .form .item { background: #f9fafb; border: 1px solid #eceef2; border-radius: 4px; padding: 4px 6px; margin: 4px 0; position: relative; }
+  .form .item > .x { position: absolute; right: 4px; top: 2px; padding: 0 6px; }
+  .form .inline { display: flex; gap: 6px; align-items: flex-start; }
+  .form .inline > .f { flex: 1; margin: 0; }
+  .form .checks label { display: inline-block; margin-right: 10px; font-size: 13px; }
+  .form .plate { border: 1px dashed #f97316; border-radius: 6px; padding: 6px 8px; margin: 8px 0; }
+  .form .plate.sel { box-shadow: 0 0 0 2px #1f6feb55; }
+  .form .plate .ph { display: flex; gap: 8px; align-items: center; font-weight: 600; color: #9a3412; }
+  .form .pcodes span { display: inline-flex; align-items: center; gap: 4px; border: 1px solid #d1d5db; border-radius: 4px;
+                          padding: 1px 6px 1px 2px; margin: 2px 4px 2px 0; cursor: pointer; font-size: 12px; }
+  .form .pcodes span.on { border-color: #1f6feb; background: #e7f0ff; }
+  .form .pcodes .th { width: 34px; height: 26px; } .form .pcodes .th img { max-width: 34px; max-height: 26px; }
+  .form details { margin: 6px 0; } .form summary { cursor: pointer; font-weight: 600; font-size: 13px; }
+  .form pre { background: #0f172a; color: #e2e8f0; font-size: 11px; padding: 6px; border-radius: 4px; max-height: 260px; overflow: auto; white-space: pre-wrap; }
+  .form .warn2 { color: #b45309; font-size: 12px; font-weight: 600; } .form .warn2:empty { display: none; }
+  .form .arrows label { display: inline-flex; flex-direction: column; align-items: center; margin: 0 6px 4px 0; font-size: 11px;
+                           border: 1px solid #d1d5db; border-radius: 4px; padding: 2px 6px; cursor: pointer; }
+  .form .arrows label b { font-size: 20px; line-height: 22px; }
+  .form .arrows input { display: none; } .form .arrows label.on { border-color: #1f6feb; background: #e7f0ff; }
+  .form textarea { width: 100%; font: inherit; }
+  .form .board { border: 1px solid #16a34a; border-radius: 6px; padding: 6px 8px; margin: 8px 0; background: #f6fef8; }
+  .form .general { background: #fdecea; border-radius: 4px; padding: 4px 6px; }
+  .form .general:empty { display: none; }
+  #helpbox { position: fixed; inset: 0; background: #0008; z-index: 16; display: none; }
+  #helpbox > div { position: absolute; inset: 30px 60px; background: #fff; border-radius: 8px; overflow-y: auto; padding: 14px 18px; }
+  #helpbox table { border-collapse: collapse; width: 100%; margin-bottom: 12px; font-size: 13px; }
+  #helpbox td, #helpbox th { border: 1px solid #e0e3ea; padding: 4px 6px; text-align: left; vertical-align: top; }
+  #gate { position: fixed; inset: 0; background: #0008; display: flex; align-items: center; justify-content: center; z-index: 20; }
+  #gate > div { background: #fff; padding: 20px 24px; border-radius: 8px; width: 420px; }
+  #gate label { display: block; margin: 10px 0; }
+  #gate input, #gate select { width: 100%; margin-top: 4px; }
+  .form .grp { border-left: 3px solid #93c5fd; padding-left: 8px; margin: 4px 0; }
+  #scenebox { border-top: 2px solid #e5e7eb; margin-top: 10px; padding-top: 6px; }
+  #scenebox > summary { cursor: pointer; font-weight: 700; font-size: 14px; }
+  .passes { font-size: 12px; color: #374151; }
+</style>
+</head>
+<body>
+<header>
+  <label>Người gán <input type="text" id="who" size="14" maxlength="40"></label>
+  <label>Phần <select id="part"></select></label>
+  <button id="prev" title="Ảnh trước (← hoặc A)">◀ Trước</button>
+  <select id="jump"></select>
+  <button id="next" title="Ảnh sau (→ hoặc D)">Sau ▶</button>
+  <span class="progress"><span class="bar"><div id="barfill"></div></span><span id="progtext"></span></span>
+  <button id="zout" title="Thu nhỏ (-)">−</button><button id="zfit" title="Vừa khung (0)">Vừa</button><button id="zin" title="Phóng to (+)">+</button>
+  <span id="zlabel" class="muted"></span>
+  <button id="boardbtn" title="Bảng hình biển, lọc theo nhóm (B)">Xem bảng biển</button>
+  <span id="status"></span>
+</header>
+<main>
+  <div id="view"><div id="stage"><img id="img" alt=""><svg id="overlay"></svg></div></div>
+  <aside>
+    <div><span class="imgid" id="imgid"></span> <span class="muted" id="imgpos"></span></div>
+    <div class="muted" id="sharedtag"></div>
+    <h3>Gợi ý mã (gold_signs_v1)</h3>
+    <div class="chips" id="sugg"></div>
+    <label class="nosign"><input type="checkbox" id="nosign"> Ảnh không có biển báo</label>
+    <h3>Khung (<span id="nbox">0</span>)</h3>
+    <div class="muted" id="hintdraw">Kéo chuột trên ảnh để vẽ khung sát mặt biển (không gồm cột).</div>
+    <div id="boxes"></div>
+    <div id="content" class="form"></div>
+    <details id="scenebox"><summary>Cả ảnh: đường, vạch, đèn, xe (lượt 2)</summary>
+      <div id="sceneform" class="form"></div></details>
+    <div class="done"><button class="primary" id="donebtn">Xong ảnh này ✓ (Ctrl+Enter)</button> <span id="donestate"></span>
+      <div class="muted" style="font-size:11.5px">Lượt 1: chỉ cần khung và mã.</div></div>
+    <div class="done"><button class="primary" id="cdonebtn">Xong nội dung ✓✓ (Ctrl+Shift+Enter)</button> <span id="cdonestate"></span>
+      <div class="muted" style="font-size:11.5px">Lượt 2: biển phụ, số trên biển, bảng chỉ dẫn và form "Cả ảnh" không còn lỗi đỏ.</div></div>
+    <h3>Phím tắt</h3>
+    <div class="help">
+      <kbd>←</kbd>/<kbd>A</kbd> ảnh trước · <kbd>→</kbd>/<kbd>D</kbd> ảnh sau<br>
+      <kbd>Del</kbd> xóa khung đang chọn · <kbd>Esc</kbd> bỏ chọn<br>
+      <kbd>+</kbd>/<kbd>-</kbd> phóng to/thu nhỏ · <kbd>0</kbd> vừa khung · <kbd>Ctrl</kbd>+lăn chuột: zoom<br>
+      Giữ <kbd>Space</kbd> + kéo (hoặc kéo chuột giữa): di chuyển ảnh<br>
+      Kéo trong khung: di chuyển · kéo góc: đổi cỡ<br>
+      <kbd>Ctrl</kbd>+<kbd>Enter</kbd> xong lượt 1 và sang ảnh sau<br>
+      <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> xong nội dung (lượt 2) và sang ảnh sau<br>
+      <kbd>P</kbd> vẽ khung biển phụ cho khung đang chọn · <kbd>Del</kbd> trên khung phụ: xóa khung phụ<br>
+      <kbd>B</kbd> mở bảng biển · ô mã: gõ mã (<i>p127</i>) hoặc tên không dấu (<i>toc do</i>)
+    </div>
+  </aside>
+</main>
+<div id="dropdown"></div>
+<div id="board"><div>
+  <div class="bhead">
+    <b>Bảng biển</b>
+    <span id="bgroups"></span>
+    <input type="text" id="bsearch" placeholder="Lọc theo mã hoặc tên (không cần dấu)…" autocomplete="off">
+    <span class="muted" id="bcount"></span>
+    <button id="bclose" style="margin-left:auto">Đóng (Esc)</button>
+    <div class="bhint" id="bhint"></div>
+  </div>
+  <div id="bgrid"></div>
+</div></div>
+<div id="helpbox"><div>
+  <div style="display:flex;align-items:center"><h3 style="margin:0">Ví dụ điền nội dung biển, theo từng kind</h3>
+    <button id="helpclose" style="margin-left:auto">Đóng (Esc)</button></div>
+  <div id="helpbody"></div>
+</div></div>
+<div id="gate"><div>
+  <h3 style="margin-top:0">Bắt đầu gán nhãn</h3>
+  <label>Tên người gán<input type="text" id="gwho" maxlength="40" placeholder="Ví dụ: An"></label>
+  <label>Phần được giao<select id="gpart"></select></label>
+  <div class="muted">Mỗi phần gồm 6 ảnh chung (cả 4 người cùng gán, để đo độ đồng thuận) và khoảng 13–14 ảnh riêng.
+    Xem hướng dẫn: docs/annotation/vlsp_boxes_guide.md</div>
+  <p><button class="primary" id="gstart">Bắt đầu</button></p>
+</div></div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const SVGNS = "http://www.w3.org/2000/svg";
+let CFG = null, LIST = [], IDX = 0, STATE = {}, CUR = null, SEL = -1, ZOOM = 1, IW = 0, IH = 0;
+let saveTimer = null, saving = Promise.resolve(), spaceDown = false;
+let PSEL = -1, PLATE_MODE = false, CHECK = null, checkSeq = 0;   // stage 2: selected plate, plate drawing, last model check
+
+let CAT = [], NAME = {}, BYCODE = {};
+const GROUPS = [["", "Tất cả"], ["cam", "Cấm"], ["hieu_lenh", "Hiệu lệnh"], ["nguy_hiem", "Nguy hiểm"], ["chi_dan", "Chỉ dẫn"], ["phu", "Phụ"]];
+const esc = (s) => String(s).replace(/[&<>"]/g, ch => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"})[ch]);
+// The sign's law_db picture (served by the local server, from the dataset folder); empty when it has none.
+function pic(code) {
+  const c = BYCODE[code];
+  if (!c || !c.fig) return `<span class="th"></span>`;
+  const t = c.fig === "family" ? "Hình cả nhóm biển (law_db)" : "Hình trong law_db";
+  return `<span class="th" title="${t}"><img src="/sign/${encodeURIComponent(code)}.png" loading="lazy" alt=""></span>`;
+}
+
+async function boot() {
+  CFG = await (await fetch("/api/config")).json();
+  CAT = CFG.catalog;
+  CAT.forEach(c => { NAME[c.code] = c.name; BYCODE[c.code] = c; });
+  const opts = Object.keys(CFG.assignment.parts).map(p => `<option value="${p}">Phần ${p}</option>`).join("")
+             + `<option value="all">Tất cả ${CFG.images.length} ảnh (một người gán hết)</option>`;
+  document.title = "Khoanh biển báo — " + (CFG.title || "VLSP train_dev");
+  $("part").innerHTML = opts; $("gpart").innerHTML = opts;
+  $("gwho").value = localStorage.getItem("vb_who") || "";
+  $("gpart").value = localStorage.getItem("vb_part") || "1";
+  $("gstart").onclick = start;
+  $("gwho").addEventListener("keydown", e => { if (e.key === "Enter") start(); });
+}
+
+async function start() {
+  const who = $("gwho").value.trim();
+  if (!who) { $("gwho").focus(); return; }
+  localStorage.setItem("vb_who", who); localStorage.setItem("vb_part", $("gpart").value);
+  $("who").value = who; $("part").value = $("gpart").value;
+  $("gate").style.display = "none";
+  await loadState();
+  setList();
+  const first = LIST.findIndex(id => !(STATE[id] && STATE[id].done));
+  go(first < 0 ? 0 : first);
+}
+
+async function loadState() {
+  STATE = await (await fetch("/api/state?annotator=" + encodeURIComponent(who()))).json();
+}
+const who = () => $("who").value.trim();
+const part = () => $("part").value;
+
+function setList() {
+  const a = CFG.assignment;
+  // "all": one person labels everything; the 6 shared images come once, then parts 1-4
+  LIST = part() === "all" ? [...new Set(a.shared.concat(...Object.values(a.parts)))] : a.shared.concat(a.parts[part()]);
+  renderJump(); renderProgress();
+}
+
+function renderJump() {
+  $("jump").innerHTML = LIST.map((id, i) => {
+    const s = STATE[id], mark = s && s.content_done ? "✓✓" : s && s.done ? "✓" : (s ? "…" : " ");
+    const sh = CFG.assignment.shared.includes(id) ? " (chung)" : "";
+    return `<option value="${i}">${mark} ${i + 1}. ${id}${sh}</option>`;
+  }).join("");
+  $("jump").value = String(IDX);
+}
+
+function renderProgress() {
+  const done = LIST.filter(id => STATE[id] && STATE[id].done).length;
+  const cdone = LIST.filter(id => STATE[id] && STATE[id].content_done).length;
+  $("barfill").style.width = (LIST.length ? 100 * done / LIST.length : 0) + "%";
+  $("progtext").textContent = `lượt 1: ${done}/${LIST.length} · lượt 2: ${cdone}/${LIST.length}`;
+}
+
+async function go(i) {
+  if (i < 0 || i >= LIST.length) return;
+  await flush();
+  IDX = i; SEL = -1;
+  const id = LIST[i], s = STATE[id];
+  CUR = s ? JSON.parse(JSON.stringify(s)) : {image_id: id, boxes: [], no_signs: false, done: false};
+  CUR.scene = CUR.scene || {}; CUR.content_done = !!CUR.content_done;
+  CUR.boxes.forEach(b => { b.aux_plate = !!b.aux_plate; b.unreadable = !!b.unreadable; b.plates = b.plates || []; });
+  PSEL = -1; PLATE_MODE = false; CHECK = null;
+  $("imgid").textContent = id;
+  $("imgpos").textContent = `(${i + 1}/${LIST.length})`;
+  $("sharedtag").textContent = !CFG.assignment.shared.includes(id) ? ""
+    : part() === "all" ? "Ảnh chung: gán một lần. Muốn đo đồng thuận thì gán lại lần 2 dưới một tên khác."
+    : "Ảnh chung: cả 4 người cùng gán (đo độ đồng thuận)";
+  $("jump").value = String(i);
+  const sg = CFG.suggestions[id] || [];
+  $("sugg").innerHTML = sg.length ? sg.map(c => `<span data-c="${c}" title="${NAME[c] || ""}">${c}</span>`).join("")
+                                  : `<span class="muted" style="background:none;cursor:default;padding:0">Không có gợi ý cho ảnh này.</span>`;
+  $("sugg").querySelectorAll("span[data-c]").forEach(el => el.onclick = () => {
+    if (SEL < 0) { setStatus("Chọn một khung trước, rồi bấm mã gợi ý.", true); return; }
+    CUR.boxes[SEL].code = el.dataset.c; changed(); renderAll();
+  });
+  const img = $("img");
+  img.onload = () => { IW = img.naturalWidth; IH = img.naturalHeight; fit(); renderAll(); };
+  img.src = "/img/" + id + ".jpg";
+  runCheck();
+}
+
+/* ---------- zoom ---------- */
+function setZoom(z, cx, cy) {
+  const view = $("view"), old = ZOOM;
+  ZOOM = Math.max(0.05, Math.min(8, z));
+  const st = $("stage");
+  // keep the point under (cx, cy) in place
+  const px = cx === undefined ? view.clientWidth / 2 : cx, py = cy === undefined ? view.clientHeight / 2 : cy;
+  const ix = (view.scrollLeft + px - st.offsetLeft) / old, iy = (view.scrollTop + py - st.offsetTop) / old;
+  st.style.width = IW * ZOOM + "px"; st.style.height = IH * ZOOM + "px";
+  view.scrollLeft = ix * ZOOM - px + st.offsetLeft; view.scrollTop = iy * ZOOM - py + st.offsetTop;
+  $("zlabel").textContent = Math.round(ZOOM * 100) + "%";
+  renderBoxes();
+}
+function fit() {
+  const v = $("view");
+  ZOOM = Math.min((v.clientWidth - 8) / IW, (v.clientHeight - 8) / IH);
+  setZoom(ZOOM); v.scrollLeft = 0; v.scrollTop = 0;
+}
+
+/* ---------- drawing ---------- */
+function toImg(e) {
+  const r = $("overlay").getBoundingClientRect();
+  return [Math.max(0, Math.min(IW, (e.clientX - r.left) / r.width * IW)),
+          Math.max(0, Math.min(IH, (e.clientY - r.top) / r.height * IH))];
+}
+let drag = null;
+$("overlay").addEventListener("mousedown", (e) => {
+  if (e.button === 1 || spaceDown) return startPan(e);
+  if (e.button !== 0 || !CUR) return;
+  e.preventDefault();
+  const p = toImg(e), t = e.target;
+  const pi = t.dataset.p !== undefined ? +t.dataset.p : -1;     // a plate box of main box i
+  if (t.dataset.h !== undefined) {                       // resize handle
+    const i = +t.dataset.i; SEL = i; PSEL = pi;
+    drag = {mode: "resize", i, p: pi, h: t.dataset.h, orig: target(i, pi).box.slice()};
+  } else if (t.dataset.i !== undefined) {                // move a box
+    const i = +t.dataset.i; SEL = i; PSEL = pi;
+    drag = {mode: "move", i, p: pi, start: p, orig: target(i, pi).box.slice()};
+  } else {
+    if (CUR.no_signs) { setStatus("Ảnh đang đánh dấu 'không có biển'. Bỏ tích trước khi vẽ.", true); return; }
+    drag = {mode: PLATE_MODE && SEL >= 0 ? "newplate" : "new", start: p, cur: p};
+  }
+  renderAll();
+});
+window.addEventListener("mousemove", (e) => {
+  if (pan) return doPan(e);
+  if (!drag) return;
+  const p = toImg(e);
+  if (drag.mode === "new" || drag.mode === "newplate") { drag.cur = p; renderBoxes(); return; }
+  const b = target(drag.i, drag.p), o = drag.orig;
+  if (drag.mode === "move") {
+    const w = o[2] - o[0], h = o[3] - o[1];
+    let x0 = Math.max(0, Math.min(IW - w, o[0] + p[0] - drag.start[0]));
+    let y0 = Math.max(0, Math.min(IH - h, o[1] + p[1] - drag.start[1]));
+    b.box = [x0, y0, x0 + w, y0 + h];
+  } else {
+    const n = o.slice();
+    if (drag.h.includes("w")) n[0] = p[0]; if (drag.h.includes("e")) n[2] = p[0];
+    if (drag.h.includes("n")) n[1] = p[1]; if (drag.h.includes("s")) n[3] = p[1];
+    b.box = [Math.min(n[0], n[2]), Math.min(n[1], n[3]), Math.max(n[0], n[2]), Math.max(n[1], n[3])];
+  }
+  renderBoxes();
+});
+window.addEventListener("mouseup", () => {
+  if (pan) { pan = null; $("view").classList.remove("panning"); return; }
+  if (!drag) return;
+  if (drag.mode === "newplate") {
+    const [a, b] = [drag.start, drag.cur];
+    const box = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
+    PLATE_MODE = false; $("view").classList.remove("plating");
+    if ((box[2] - box[0]) * ZOOM >= 5 && (box[3] - box[1]) * ZOOM >= 5) {
+      const main = CUR.boxes[SEL];
+      main.plates.push({box}); main.aux_plate = true; PSEL = main.plates.length - 1;
+      drag = null; changed(); renderAll(); return;
+    }
+  } else if (drag.mode === "new") {
+    const [a, b] = [drag.start, drag.cur];
+    const box = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
+    if ((box[2] - box[0]) * ZOOM >= 5 && (box[3] - box[1]) * ZOOM >= 5) {
+      CUR.boxes.push({box, code: "", aux_plate: false, unreadable: false, plates: []});
+      SEL = CUR.boxes.length - 1; PSEL = -1; drag = null; changed(); renderAll();
+      const inp = document.querySelector(`.box[data-i="${SEL}"] .code input`); if (inp) inp.focus();
+      return;
+    }
+  } else if (target(drag.i, drag.p).box.some((v, k) => Math.round(v) !== Math.round(drag.orig[k]))) {
+    changed();                                            // only a real move or resize is saved
+  }
+  drag = null; renderAll();
+});
+
+/* ---------- panning ---------- */
+let pan = null;
+function startPan(e) { e.preventDefault(); pan = {x: e.clientX, y: e.clientY, l: $("view").scrollLeft, t: $("view").scrollTop}; $("view").classList.add("panning"); }
+function doPan(e) { $("view").scrollLeft = pan.l - (e.clientX - pan.x); $("view").scrollTop = pan.t - (e.clientY - pan.y); }
+$("view").addEventListener("mousedown", (e) => { if ((e.button === 1 || spaceDown) && e.target === $("view")) startPan(e); });
+$("view").addEventListener("wheel", (e) => {
+  if (!e.ctrlKey) return;
+  e.preventDefault();
+  const r = $("view").getBoundingClientRect();
+  setZoom(ZOOM * (e.deltaY < 0 ? 1.15 : 1 / 1.15), e.clientX - r.left, e.clientY - r.top);
+}, {passive: false});
+
+/* ---------- rendering ---------- */
+function renderAll() { renderBoxes(); renderPanel(); }
+function renderBoxes() {
+  const svg = $("overlay");
+  svg.setAttribute("viewBox", `0 0 ${IW} ${IH}`);
+  svg.setAttribute("preserveAspectRatio", "none");
+  svg.innerHTML = "";
+  if (!CUR) return;
+  const px = 1 / ZOOM;                                    // one screen pixel in image pixels
+  const add = (tag, attrs) => { const el = document.createElementNS(SVGNS, tag); for (const k in attrs) el.setAttribute(k, attrs[k]); svg.appendChild(el); return el; };
+  CUR.boxes.forEach((b, i) => {
+    const [x0, y0, x1, y1] = b.box;
+    const color = b.unreadable ? "#9ca3af" : (b.code ? "#22c55e" : "#f59e0b");
+    const r = add("rect", {x: x0, y: y0, width: x1 - x0, height: y1 - y0, fill: i === SEL ? "#1f6feb22" : "#ffffff08",
+      stroke: i === SEL ? "#3b82f6" : color, "stroke-width": (i === SEL ? 3 : 2) * px, "stroke-dasharray": b.unreadable ? `${6 * px} ${4 * px}` : "",
+      style: "cursor: move"});
+    r.dataset.i = i;
+    const label = `${i + 1}${b.code ? " " + b.code : ""}${b.aux_plate ? " +phụ" : ""}${b.unreadable ? " ?" : ""}`;
+    const fs = 13 * px, ty = y0 - 3 * px > fs ? y0 - 3 * px : y1 + fs + 2 * px;
+    const bg = add("rect", {x: x0, y: ty - fs, width: (label.length * 7.6 + 6) * px, height: fs + 3 * px, fill: "#000a"});
+    bg.style.pointerEvents = "none";
+    const t = add("text", {x: x0 + 3 * px, y: ty, fill: "#fff", "font-size": fs, "font-family": "system-ui, sans-serif"});
+    t.textContent = label; t.style.pointerEvents = "none";
+    if (i === SEL && PSEL < 0) handles(add, px, i, -1, b.box);
+  });
+  CUR.boxes.forEach((b, i) => (b.plates || []).forEach((pl, k) => {        // plate boxes, tied to their main box
+    const [x0, y0, x1, y1] = pl.box, sel = i === SEL && k === PSEL;
+    const ln = add("line", {x1: (b.box[0] + b.box[2]) / 2, y1: b.box[3], x2: (x0 + x1) / 2, y2: y0, stroke: "#f97316", "stroke-width": 1.5 * px});
+    ln.style.pointerEvents = "none";
+    const r = add("rect", {x: x0, y: y0, width: x1 - x0, height: y1 - y0, fill: sel ? "#f9731622" : "#ffffff08",
+      stroke: sel ? "#3b82f6" : "#f97316", "stroke-width": (sel ? 3 : 2) * px, "stroke-dasharray": `${5 * px} ${3 * px}`, style: "cursor: move"});
+    r.dataset.i = i; r.dataset.p = k;
+    const label = `${i + 1}.p${k + 1}${pl.kind ? " " + pl.kind : ""}${pl.unreadable ? " ?" : ""}`;
+    const fs = 12 * px, ty = y1 + fs + 2 * px;
+    const bg = add("rect", {x: x0, y: ty - fs, width: (label.length * 7 + 6) * px, height: fs + 3 * px, fill: "#7c2d12cc"});
+    bg.style.pointerEvents = "none";
+    const tx = add("text", {x: x0 + 3 * px, y: ty, fill: "#fff", "font-size": fs, "font-family": "system-ui, sans-serif"});
+    tx.textContent = label; tx.style.pointerEvents = "none";
+    if (sel) handles(add, px, i, k, pl.box);
+  }));
+  if (drag && (drag.mode === "new" || drag.mode === "newplate")) {
+    const [a, b] = [drag.start, drag.cur];
+    add("rect", {x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), width: Math.abs(b[0] - a[0]), height: Math.abs(b[1] - a[1]),
+      fill: "#3b82f622", stroke: "#3b82f6", "stroke-width": 2 * px, "stroke-dasharray": `${5 * px} ${3 * px}`});
+  }
+}
+
+function handles(add, px, i, k, box) {
+  const [x0, y0, x1, y1] = box, hs = 9 * px;
+  [["nw", x0, y0], ["ne", x1, y0], ["sw", x0, y1], ["se", x1, y1]].forEach(([h, x, y]) => {
+    const el = add("rect", {x: x - hs / 2, y: y - hs / 2, width: hs, height: hs, fill: "#fff", stroke: "#3b82f6", "stroke-width": 1.5 * px,
+      style: `cursor: ${h}-resize`});
+    el.dataset.i = i; el.dataset.h = h; if (k >= 0) el.dataset.p = k;
+  });
+}
+const target = (i, k) => k >= 0 ? CUR.boxes[i].plates[k] : CUR.boxes[i];
+
+function renderPanel() {
+  if (!CUR) return;
+  $("nosign").checked = !!CUR.no_signs;
+  $("nbox").textContent = CUR.boxes.length;
+  $("hintdraw").style.display = CUR.boxes.length ? "none" : "";
+  $("boxes").innerHTML = CUR.boxes.map((b, i) => `
+    <div class="box ${i === SEL ? "sel" : ""}" data-i="${i}">
+      <div class="row"><span class="num">${i + 1}</span>
+        <span class="code"><input type="text" value="${b.code}" placeholder="Tìm mã hoặc tên biển…" autocomplete="off"></span>
+        <button class="del" title="Xóa khung (Del)">✕</button></div>
+      <div class="name">${b.code ? pic(b.code) + esc(NAME[b.code] || "") : ""}</div>
+      <div class="flags">
+        <label><input type="checkbox" class="aux" ${b.aux_plate ? "checked" : ""}> có biển phụ bên dưới</label>
+        <label><input type="checkbox" class="unr" ${b.unreadable ? "checked" : ""}> không rõ (quá nhỏ/mờ, không đọc được mã)</label>
+      </div>
+      ${b.aux_plate ? `<div class="plates">Biển phụ: ${b.plates.length} khung
+        <button class="addplate" title="Bấm rồi kéo trên ảnh, ngay dưới biển chính (phím P)">+ Vẽ khung biển phụ</button></div>` : ""}
+      ${!b.code && !b.unreadable ? '<div class="warn">Chưa có mã: chọn mã, hoặc tích "không rõ".</div>' : ""}
+      ${CHECK && CHECK.boxes[i] && CHECK.boxes[i].errors.length ? `<div class="warn">⚠ Nội dung còn ${CHECK.boxes[i].errors.length} lỗi</div>` : ""}
+    </div>`).join("");
+  document.querySelectorAll(".box").forEach(el => {
+    const i = +el.dataset.i, b = CUR.boxes[i];
+    el.addEventListener("mousedown", (e) => { if (SEL !== i) { SEL = i; PSEL = -1; renderBoxes(); renderContent(); document.querySelectorAll(".box").forEach(x => x.classList.toggle("sel", +x.dataset.i === i)); } });
+    el.querySelector(".del").onclick = () => delBox(i);
+    el.querySelector(".aux").onchange = (e) => {
+      if (!e.target.checked && b.plates.length) {
+        if (!confirm(`Bỏ tích sẽ xóa ${b.plates.length} khung biển phụ của biển này. Tiếp tục?`)) { e.target.checked = true; return; }
+        b.plates = []; PSEL = -1;
+      }
+      b.aux_plate = e.target.checked; changed(); renderAll();
+    };
+    const ap = el.querySelector(".addplate"); if (ap) ap.onclick = () => startPlate(i);
+    el.querySelector(".unr").onchange = (e) => { b.unreadable = e.target.checked; changed(); renderAll(); };
+    const inp = el.querySelector(".code input");
+    inp.addEventListener("focus", () => { SEL = i; renderBoxes(); showDrop(inp, i); });
+    inp.addEventListener("input", () => showDrop(inp, i));
+    inp.addEventListener("keydown", (e) => dropKey(e, inp, i));
+    inp.addEventListener("blur", () => setTimeout(() => { hideDrop(); if (CUR.boxes[i] && inp.value !== CUR.boxes[i].code) inp.value = CUR.boxes[i].code; }, 150));
+  });
+  renderContent();
+  renderScene();
+  doneButtons();
+}
+// Pass 1 needs boxes and codes; pass 2 needs pass 1 and a clean model check of the whole image.
+function doneButtons() {
+  $("donestate").textContent = CUR.done ? "Đã xong lượt 1 ✓" : "";
+  $("donestate").className = CUR.done ? "done ok" : "";
+  $("donebtn").disabled = !stage1Done();
+  $("cdonestate").textContent = CUR.content_done ? "Đã xong nội dung ✓✓" : (CHECK && !CHECK.ok ? "còn lỗi đỏ" : "");
+  $("cdonestate").className = CUR.content_done ? "done ok" : "";
+  $("cdonebtn").disabled = !contentOk();
+}
+
+/* ---------- code search ---------- */
+let DROP = {items: [], act: 0, i: -1};
+let dropSeq = 0;
+// Search runs on the server (tools/annotate_boxes/server.py: search), by code or Vietnamese name, marks ignored.
+async function matches(q, limit = 40) {
+  const r = await fetch(`/api/search?q=${encodeURIComponent(q)}&limit=${limit}`);
+  return r.ok ? r.json() : [];
+}
+async function showDrop(inp, i) {
+  const seq = ++dropSeq, items = await matches(inp.value);
+  if (seq !== dropSeq || document.activeElement !== inp) return;     // an older answer, or the box lost focus
+  DROP = {items, act: 0, i};
+  const d = $("dropdown"), r = inp.getBoundingClientRect();
+  d.style.left = r.left + "px"; d.style.top = r.bottom + 2 + "px"; d.style.display = "block";
+  d.innerHTML = DROP.items.length ? DROP.items.map((c, j) => `<div data-j="${j}" class="${j === 0 ? "act" : ""}">${pic(c.code)}<b>${esc(c.code)}</b><span>${esc(c.name)}</span></div>`).join("")
+                                  : `<div class="muted">Không thấy mã nào. Thử gõ ít chữ hơn, hoặc mở "Xem bảng biển".</div>`;
+  d.querySelectorAll("div[data-j]").forEach(el => el.onmousedown = (e) => { e.preventDefault(); pick(+el.dataset.j); });
+}
+function hideDrop() { dropSeq++; $("dropdown").style.display = "none"; }
+
+/* ---------- sign table ---------- */
+let BOARD = {group: "", all: []};
+async function openBoard() {
+  hideDrop();
+  if (!BOARD.all.length) BOARD.all = await matches("", 400);
+  $("board").style.display = "block";
+  $("bhint").textContent = CUR && SEL >= 0 && CUR.boxes[SEL]
+    ? `Bấm vào một biển để gán mã cho khung #${SEL + 1}.` : "Chọn một khung trước (bấm vào khung) nếu muốn gán mã bằng bảng này; không thì chỉ để xem.";
+  $("bsearch").value = ""; renderBoard(); $("bsearch").focus();
+}
+function closeBoard() { $("board").style.display = "none"; }
+async function renderBoard() {
+  $("bgroups").innerHTML = GROUPS.map(([g, l]) => `<span class="grp ${g === BOARD.group ? "on" : ""}" data-g="${g}">${l}</span>`).join(" ");
+  $("bgroups").querySelectorAll(".grp").forEach(el => el.onclick = () => { BOARD.group = el.dataset.g; renderBoard(); });
+  const q = $("bsearch").value.trim();
+  let list = q ? await matches(q, 400) : BOARD.all;
+  if (BOARD.group) list = list.filter(c => c.group === BOARD.group);
+  $("bcount").textContent = `${list.length} biển`;
+  $("bgrid").innerHTML = list.map(c => `<div class="card" data-c="${esc(c.code)}" title="${esc(c.name)}">
+      <div class="pic ${c.fig ? "" : "none"}">${c.fig ? `<img src="/sign/${encodeURIComponent(c.code)}.png" loading="lazy" alt="">` : "(không có hình)"}</div>
+      <b>${esc(c.code)}</b>${esc(c.name)}${c.fig === "family" ? `<div class="fam">hình cả nhóm</div>` : ""}</div>`).join("");
+  $("bgrid").querySelectorAll(".card").forEach(el => el.onclick = () => {
+    if (!(CUR && SEL >= 0 && CUR.boxes[SEL])) return;
+    CUR.boxes[SEL].code = el.dataset.c; closeBoard(); changed(); renderAll();
+  });
+}
+$("boardbtn").onclick = openBoard;
+$("bclose").onclick = closeBoard;
+$("bsearch").addEventListener("input", renderBoard);
+$("board").addEventListener("mousedown", (e) => { if (e.target === $("board")) closeBoard(); });
+function dropKey(e, inp, i) {
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    DROP.act = Math.max(0, Math.min(DROP.items.length - 1, DROP.act + (e.key === "ArrowDown" ? 1 : -1)));
+    $("dropdown").querySelectorAll("div[data-j]").forEach((el, j) => el.classList.toggle("act", j === DROP.act));
+  } else if (e.key === "Enter") { e.preventDefault(); pick(DROP.act); }
+  else if (e.key === "Escape") { hideDrop(); inp.blur(); }
+}
+function pick(j) {
+  const c = DROP.items[j]; if (!c || DROP.i < 0) return;
+  CUR.boxes[DROP.i].code = c.code; hideDrop(); changed(); renderAll();
+}
+
+/* ---------- stage 2: sign content (the form comes from the server, generated from vqa/schemas.py) ---------- */
+const FORM = () => CFG.form;
+const fieldsOf = (list, names) => list.filter(f => names.includes(f.name));
+function getPath(o, path) { return path.split(".").reduce((a, k) => a == null ? undefined : a[k], o); }
+function setPath(o, path, v) {
+  const ks = path.split("."); let a = o;
+  ks.slice(0, -1).forEach((k, j) => { if (a[k] == null) a[k] = /^\d+$/.test(ks[j + 1]) ? [] : {}; a = a[k]; });
+  const last = ks[ks.length - 1];
+  if (v === undefined || v === "" || (Array.isArray(v) && !v.length)) { if (Array.isArray(a)) a[last] = v; else delete a[last]; }
+  else a[last] = v;
+}
+const optLabel = (o) => o.label === o.value ? esc(o.value) : `${esc(o.label)} (${esc(o.value)})`;
+function helpLine(f, show) {
+  if (!show || !f.help) return "";
+  return `<div class="h">${esc(f.help)}${f.example ? ` <i>Ví dụ: ${esc(f.example)}</i>` : ""}</div>`;
+}
+const UNITPICK = {};                                     // the unit shown per metre field (km/m), page-only
+function distParts(f, path, v) {
+  const unit = UNITPICK[path] || (typeof v === "number" && v >= 1000 ? "km" : "m");
+  const shown = typeof v === "number" ? String(Math.round(v / f.units[unit] * 1e6) / 1e6) : (v ?? "");
+  return {unit, shown};
+}
+// One field of the spec, at `path` (relative to the main box); `show` = print its help line.
+function fieldHTML(f, obj, path, show = true) {
+  const v = getPath(obj, path), id = `data-path="${path}"`;
+  let w;
+  if (f.units) {                                         // typed in km or m, stored in metres
+    const {unit, shown} = distParts(f, path, v);
+    w = `<div class="row2"><input type="text" ${id} data-t="dist" value="${esc(shown)}" placeholder="số" inputmode="decimal">
+         <select data-path="${path}" data-t="distunit">${Object.keys(f.units).map(u => `<option ${u === unit ? "selected" : ""}>${u}</option>`).join("")}</select></div>
+         <div class="h" data-metres="${path}">${typeof v === "number" ? `= ${v} m` : ""}</div>`;
+  } else if (f.type === "enum" && f.options.some(o => o.icon)) {     // arrows: one button per direction
+    w = `<div class="arrows">${f.options.map(o => `<label class="${(v ?? (f.required ? "" : "none")) === o.value ? "on" : ""}" title="${esc(o.value)}">
+         <input type="radio" name="${path}" ${id} data-t="enum" value="${esc(o.value)}" ${v === o.value ? "checked" : ""}><b>${o.icon}</b>${esc(o.label)}</label>`).join("")}</div>`;
+  } else if (f.type === "bool") {                       // three states: empty = not seen (null) or the model's default
+    const none = f.optional ? "không thấy rõ" : "mặc định (không)";
+    w = `<select ${id} data-t="tribool"><option value="">${none}</option>${[["true", "có"], ["false", "không"]].map(([k, l]) =>
+         `<option value="${k}" ${String(v) === k ? "selected" : ""}>${l}</option>`).join("")}</select>`;
+  } else if (f.type === "object") {
+    w = `<div class="grp">${f.fields.map(x => fieldHTML(x, obj, `${path}.${x.name}`, show)).join("")}</div>`;
+  } else if (f.type === "list" && f.item.type === "str") {
+    w = `<textarea rows="2" ${id} data-t="strlist" placeholder="mỗi dòng một mục">${esc((v || []).join("\n"))}</textarea>`;
+  } else if (f.type === "enum") {
+    const blank = path.startsWith("scene.") ? (f.required ? "— chọn —" : "không thấy rõ") : "—";
+    w = `<select ${id} data-t="enum"><option value="">${blank}</option>${f.options.map(o => `<option value="${esc(o.value)}" ${v === o.value ? "selected" : ""}>${optLabel(o)}</option>`).join("")}</select>`;
+  } else if (f.type === "list" && f.item.type === "enum") {
+    const have = new Set(v || []);
+    w = `<div class="checks">${f.item.options.map(o => `<label><input type="checkbox" ${id} data-t="enumlist" value="${esc(o.value)}" ${have.has(o.value) ? "checked" : ""}> ${o.icon ? `<b>${o.icon}</b> ` : ""}${esc(o.label)}</label>`).join("")}</div>`;
+  } else if (f.type === "list" && f.item.type === "int") {
+    w = `<input type="text" ${id} data-t="intlist" value="${esc((v || []).join(", "))}" placeholder="1, 2">`;
+  } else if (f.type === "list" && f.item.type === "object") {
+    const rows = v || [], inline = f.item.fields.every(x => x.type === "time");
+    w = `<div class="lst">${rows.map((r, k) => `<div class="item"><button class="x" data-act="del" data-path="${path}.${k}" title="Xóa dòng">✕</button>
+          <div class="${inline ? "inline" : ""}">${f.item.fields.map(x => fieldHTML(x, obj, `${path}.${k}.${x.name}`, show && k === 0)).join("")}</div></div>`).join("")}
+         <button data-act="add" data-path="${path}">+ thêm ${inline ? "khung giờ" : "dòng"}</button></div>`;
+  } else {
+    const ph = f.type === "time" ? "HH:MM" : (f.type === "number" || f.type === "int") ? "số" : "";
+    w = `<input type="text" ${id} data-t="${f.type}" value="${esc(v ?? "")}" placeholder="${ph}" ${f.type === "number" ? 'inputmode="decimal"' : ""}>`;
+  }
+  return `<div class="f"><label>${esc(f.name)}${f.required ? " *" : ""}</label>${w}${helpLine(f, show)}<div class="err" data-err="${path}"></div><div class="warn2" data-warn="${path}"></div></div>`;
+}
+function plateHTML(b, k) {
+  const pl = b.plates[k], F = FORM(), sel = k === PSEL;
+  const shown = F.common_plate_fields.concat(pl.kind ? F.kind_fields[pl.kind] || [] : []);
+  let body = "";
+  if (pl.unreadable) {                                     // kept: its box and, if you can tell, its kind
+    body += fieldHTML(F.plate.find(f => f.name === "kind"), b, `plates.${k}.kind`, false)
+          + `<div class="h">Biển phụ không đọc được: giữ khung, chọn kind nếu nhận ra (ví dụ biển giờ). Không đưa vào plates của Sign; xuất riêng trong unreadable_plates.</div>`;
+  } else {
+    const kindF = F.plate.find(f => f.name === "kind"), textF = F.plate.find(f => f.name === "text"), codeF = F.plate.find(f => f.name === "code");
+    body += fieldHTML(kindF, b, `plates.${k}.kind`);
+    body += `<div class="f"><label>code</label><div class="pcodes">${CFG.plate_codes.map(c =>
+        `<span data-act="pcode" data-path="plates.${k}.code" data-c="${esc(c)}" class="${pl.code === c ? "on" : ""}" title="${esc(NAME[c] || "")}">${pic(c)}${esc(c)}</span>`).join("")}</div>
+        ${helpLine(codeF, true)}<div class="err" data-err="plates.${k}.code"></div></div>`;
+    body += fieldHTML(textF, b, `plates.${k}.text`);
+    if (!pl.kind) body += `<div class="h">Chọn kind để hiện các trường còn lại.</div>`;
+    body += F.plate.filter(f => shown.includes(f.name) && !F.common_plate_fields.includes(f.name))
+                   .map(f => fieldHTML(f, b, `plates.${k}.${f.name}`)).join("");
+  }
+  return `<div class="plate ${sel ? "sel" : ""}" data-plate="${k}">
+    <div class="ph">Biển phụ ${k + 1} <button data-act="pselect" data-k="${k}">chọn khung</button>
+      <button data-act="pdel" data-k="${k}" title="Xóa khung biển phụ">✕</button></div>
+    <label><input type="checkbox" data-path="plates.${k}.unreadable" data-t="bool" ${pl.unreadable ? "checked" : ""}> không đọc được biển phụ này</label>
+    <div class="err" data-err="plates.${k}"></div>${body}</div>`;
+}
+function renderContent() {
+  const el = $("content");
+  if (!CUR || SEL < 0 || !CUR.boxes[SEL]) {
+    el.innerHTML = CUR && CUR.boxes.length ? `<div class="muted">Bấm vào một khung để điền nội dung biển (giai đoạn 2).</div>` : ""; return;
+  }
+  const b = CUR.boxes[SEL], F = FORM(), sid = CHECK && CHECK.boxes[SEL] ? CHECK.boxes[SEL].id : "";
+  const board = isBoard(b.code);
+  const f = (name) => F.sign.find(x => x.name === name);
+  el.innerHTML = `<h3>Nội dung biển #${SEL + 1} ${sid ? `<span class="muted">(${sid})</span>` : ""} <button id="formhelp" title="Bảng ví dụ theo từng kind">?</button></h3>
+    <div class="muted">${b.code ? esc(b.code + " — " + (NAME[b.code] || "")) : "chưa có mã"}${b.unreadable ? " · biển không rõ: thường không cần điền nội dung" : ""}</div>
+    <div class="general err" id="generalerr"></div>
+    <div class="err" data-err="sign"></div><div class="err" data-err="aux_plate"></div>
+    ${b.code === CFG.not_in_catalog ? fieldHTML(F.notice, b, "local_notice") : ""}
+    ${board ? boardHTML(b) : ""}
+    ${board ? `<details ${b.value != null || b.unit ? "open" : ""}><summary>value / unit của biển (thường để trống với bảng chỉ dẫn)</summary>` : ""}
+    ${fieldHTML(f("value"), b, "value")}
+    <label><input type="checkbox" data-path="value_unreadable" data-t="bool" ${b.value_unreadable ? "checked" : ""}> không đọc được số trên biển</label>
+    ${fieldHTML(f("unit"), b, "unit")}
+    ${board ? "</details>" : ""}
+    <details ${b.rules && b.rules.length ? "open" : ""}><summary>Bảng nhiều cặp (xe, giờ) — rules (${(b.rules || []).length})</summary>${fieldHTML(f("rules"), b, "rules")}</details>
+    <details ${b.lanes && b.lanes.length ? "open" : ""}><summary>Bảng làn — lanes (${(b.lanes || []).length})</summary>${fieldHTML(f("lanes"), b, "lanes")}</details>
+    <h3>Biển phụ (${b.plates.length})</h3>
+    ${b.aux_plate ? (b.plates.length ? "" : `<div class="h">Bấm "+ Vẽ khung biển phụ" (hoặc phím P) rồi kéo trên ảnh, sát biển phụ.</div>`)
+                  : `<div class="h">Tích "có biển phụ bên dưới" ở khung #${SEL + 1} để vẽ biển phụ.</div>`}
+    ${b.plates.map((_, k) => plateHTML(b, k)).join("")}
+    ${b.aux_plate ? `<button id="addplate2">+ Vẽ khung biển phụ</button>` : ""}
+    <h3>Xem trước: phần tử "signs"${board ? ' và "guide_boards"' : ""} của scene graph</h3><pre id="preview">…</pre>`;
+  $("formhelp").onclick = openHelp;
+  const a2 = $("addplate2"); if (a2) a2.onclick = () => startPlate(SEL);
+  applyCheck();
+}
+const isBoard = (code) => !!code && FORM().board_prefixes.some(p => code.startsWith(p));
+// The guide-board form (GuideBoard of vqa/schemas.py, schema 1.3) for an I / IE box.
+function boardHTML(b) {
+  return `<div class="board"><h3 style="margin-top:0">Bảng chỉ dẫn — guide_board</h3>
+    <div class="h">Ghi đúng chữ in trên bảng. Số km trên bảng là distance_m của từng dòng, không phải value của biển.</div>
+    <div class="err" data-err="guide_board"></div>
+    ${FORM().board.map(f => fieldHTML(f, b, `guide_board.${f.name}`)).join("")}</div>`;
+}
+function normTime(s) {                                   // "6h" -> 06:00, "19h30" -> 19:30, "6:5" stays for the model to refuse
+  const m = String(s).trim().toLowerCase().match(/^(\d{1,2})\s*(?:h|:|giờ)?\s*(\d{1,2})?\s*(?:p|phút)?$/);
+  if (!m) return String(s).trim();
+  return `${m[1].padStart(2, "0")}:${(m[2] || "0").padStart(2, "0")}`;
+}
+// The object a form edits: the selected box for #content, the image (CUR, paths "scene.…") for #sceneform.
+function formObj(root) { return root.id === "sceneform" ? CUR : (SEL >= 0 ? CUR.boxes[SEL] : null); }
+function contentInput(e, structural) {
+  const el = e.target, path = el.dataset.path, t = el.dataset.t, root = e.currentTarget;
+  if (!path || !t || !CUR) return;
+  const b = formObj(root); if (!b) return;
+  if (t === "bool") setPath(b, path, el.checked || undefined);
+  else if (t === "tribool") setPath(b, path, el.value === "" ? undefined : el.value === "true");
+  else if (t === "enumlist") {
+    const cur = new Set(getPath(b, path) || []); el.checked ? cur.add(el.value) : cur.delete(el.value);
+    setPath(b, path, [...cur]);
+  } else if (t === "intlist") setPath(b, path, el.value.split(/[,\s;]+/).filter(Boolean));
+  else if (t === "strlist") setPath(b, path, el.value.split("\n").map(s => s.trim()).filter(Boolean));
+  else if (t === "dist" || t === "distunit") {
+    const box = el.closest(".row2"), inp = box.querySelector('[data-t="dist"]'), sel = box.querySelector('[data-t="distunit"]');
+    const m = inp.value.trim().replace(",", ".").match(/^([0-9]*\.?[0-9]+)\s*(km|m)?$/i);
+    if (m && m[2]) { sel.value = m[2].toLowerCase(); if (structural) inp.value = m[1]; }   // "4km" typed: take its unit
+    UNITPICK[path] = sel.value;
+    const metres = m ? Math.round(parseFloat(m[1]) * (sel.value === "km" ? 1000 : 1) * 1000) / 1000 : null;
+    setPath(b, path, inp.value.trim() === "" ? undefined : (metres ?? inp.value.trim()));
+    const out = root.querySelector(`[data-metres="${CSS.escape(path)}"]`);
+    if (out) out.textContent = metres != null ? `= ${metres} m` : "";
+  }
+  else if (t === "time" && structural) { el.value = normTime(el.value); setPath(b, path, el.value); }
+  else setPath(b, path, el.value);
+  if (/^plates\.\d+\.kind$/.test(path)) dropHidden(b.plates[+path.split(".")[1]]);
+  if (/^plates\.\d+\.unreadable$/.test(path) && el.checked) {   // unreadable: keep only its box and kind
+    const pl = b.plates[+path.split(".")[1]];
+    Object.keys(pl).forEach(k => { if (!["box", "kind", "unreadable"].includes(k)) delete pl[k]; });
+  }
+  changed();
+  if (structural && (t === "enum" || t === "bool" || t === "enumlist" || t === "tribool")) rerender(root);
+}
+function rerender(root) { if (root.id === "sceneform") renderScene(); else { renderContent(); renderBoxes(); } }
+function dropHidden(pl) {                                // a kind change: forget the fields the new kind doesn't show
+  const F = FORM(), keep = new Set(["box", "unreadable", ...F.common_plate_fields, ...(F.kind_fields[pl.kind] || [])]);
+  Object.keys(pl).forEach(k => { if (!keep.has(k)) delete pl[k]; });
+}
+for (const r of ["content", "sceneform"]) {
+  $(r).addEventListener("input", (e) => contentInput(e, false));
+  $(r).addEventListener("change", (e) => contentInput(e, true));
+  $(r).addEventListener("click", formClick);
+}
+function formClick(e) {
+  const root = e.currentTarget, el = e.target.closest("[data-act]"); if (!el || !CUR) return;
+  const b = formObj(root), act = el.dataset.act; if (!b) return;
+  if (act === "add") { const arr = getPath(b, el.dataset.path) || []; arr.push({}); setPath(b, el.dataset.path, arr); }
+  else if (act === "del") {
+    const ks = el.dataset.path.split("."), k = +ks.pop(), arr = getPath(b, ks.join("."));
+    arr.splice(k, 1); if (!arr.length) setPath(b, ks.join("."), undefined);
+  } else if (act === "pcode") {
+    const k = +el.dataset.path.split(".")[1], pl = b.plates[k], c = el.dataset.c;
+    pl.code = pl.code === c ? undefined : c;
+    if (pl.code && !pl.kind && FORM().code_kind[c]) { pl.kind = FORM().code_kind[c]; dropHidden(pl); }
+    if (!pl.code) delete pl.code;
+  } else if (act === "pselect") { PSEL = +el.dataset.k; renderAll(); return; }
+  else if (act === "pdel") { delPlate(SEL, +el.dataset.k); return; }
+  else return;
+  changed(); rerender(root);
+}
+// The whole-image form (road with markings, vehicles, signals; generated from SceneGraph) and the scene preview.
+function renderScene() {
+  const el = $("sceneform");
+  if (!CUR) { el.innerHTML = ""; return; }
+  el.innerHTML = `<div class="h">Một form cho cả ảnh, không cần khung. Chỉ điền điều thấy rõ; ô nào không thấy rõ thì để "không thấy rõ".
+      Không điền sẵn từ bất kỳ kết quả máy nào.</div>
+    <div class="general err" id="sceneerr"></div>
+    ${FORM().scene.map(f => fieldHTML(f, CUR, `scene.${f.name}`)).join("")}
+    <h3>Xem trước: cả SceneGraph của ảnh</h3><pre id="scenepreview">…</pre>`;
+  applyCheck();
+}
+function startPlate(i) {
+  if (i < 0 || !CUR.boxes[i]) return;
+  SEL = i; PSEL = -1; PLATE_MODE = true; $("view").classList.add("plating");
+  setStatus(`Kéo trên ảnh để vẽ khung biển phụ cho biển #${i + 1} (Esc để hủy).`); renderAll();
+}
+function delPlate(i, k) { CUR.boxes[i].plates.splice(k, 1); PSEL = -1; changed(); renderAll(); }
+
+// The model check: errors in Vietnamese next to their field, the scene-graph preview, and the done button.
+function runCheck() {
+  if (!CUR) return;
+  const seq = ++checkSeq, id = CUR.image_id;
+  fetch("/api/check", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(record())})
+    .then(r => r.json()).then(j => { if (seq === checkSeq && CUR && CUR.image_id === id && j.ok) { CHECK = j.check; applyCheck(); } })
+    .catch(() => {});
+}
+function applyCheck() {
+  doneButtons();
+  applySceneCheck();
+  if (SEL < 0 || !$("preview")) return;
+  const res = CHECK && CHECK.boxes[SEL];
+  $("content").querySelectorAll("[data-err], [data-warn]").forEach(el => el.textContent = "");
+  const general = [];
+  if (res) {
+    for (const x of res.errors) {
+      let ks = x.path.split("."), slot = null;            // the field's own line, else its nearest parent's
+      while (ks.length && !(slot = document.querySelector(`#content [data-err="${CSS.escape(ks.join("."))}"]`))) ks.pop();
+      if (slot) slot.textContent += (slot.textContent ? " " : "") + x.msg;
+      else general.push(`${x.path}: ${x.msg}`);
+    }
+    for (const x of res.warnings || []) {
+      const slot = document.querySelector(`#content [data-warn="${CSS.escape(x.path)}"]`);
+      if (slot) slot.textContent = "⚠ " + x.msg; else general.push("⚠ " + x.msg);
+    }
+    $("preview").textContent = res.sign ? JSON.stringify(res.sign, null, 1)
+      : res.local_notice && !res.errors.length ? "Bảng thông báo địa phương (" + res.id + "): không phải biển, không nằm trong signs. "
+        + "Xuất vào local_notices kèm khung, và được bỏ qua khi chấm Test 2."
+      : "Chưa tạo được: còn " + res.errors.length + " lỗi (xem các dòng đỏ).";
+    if (res.guide_board) $("preview").textContent += "\n\nguide_boards (phần tử của ảnh, khung " + res.id + "):\n" + JSON.stringify(res.guide_board, null, 1);
+    if (res.notes.length) $("preview").textContent += "\n\nGhi chú (notes): " + res.notes.join("; ");
+    if (res.unreadable_plates.length) $("preview").textContent += "\n\nunreadable_plates (ngoài Sign): " + JSON.stringify(res.unreadable_plates);
+    if (res.local_notice) $("preview").textContent += "\n\nlocal_notices (ngoài Sign): " + JSON.stringify(res.local_notice);
+  } else $("preview").textContent = "…";
+  $("generalerr").textContent = general.join(" · ");
+}
+function applySceneCheck() {
+  const root = $("sceneform"), pre = $("scenepreview");
+  if (!pre) return;
+  root.querySelectorAll("[data-err]").forEach(el => el.textContent = "");
+  const general = [];
+  for (const x of (CHECK && CHECK.scene_errors) || []) {
+    let ks = x.path.split("."), slot = null;
+    while (ks.length > 1 && !(slot = root.querySelector(`[data-err="${CSS.escape(ks.join("."))}"]`))) ks.pop();
+    if (slot) slot.textContent += (slot.textContent ? " " : "") + x.msg; else general.push(`${x.path}: ${x.msg}`);
+  }
+  $("sceneerr").textContent = general.join(" · ");
+  pre.textContent = !CHECK ? "…" : CHECK.scene_graph ? JSON.stringify(CHECK.scene_graph, null, 1)
+    : "Chưa tạo được: sửa các lỗi đỏ (ở form này hoặc ở nội dung các biển) trước.";
+}
+function openHelp() {
+  const F = FORM(), kindLabel = Object.fromEntries(F.plate.find(f => f.name === "kind").options.map(o => [o.value, o.label]));
+  const fieldsTable = `<table><tr><th>kind</th><th>nghĩa</th><th>trường hiện thêm (ngoài kind, code, text)</th></tr>${
+    Object.entries(F.kind_fields).map(([k, fs]) => `<tr><td><b>${k}</b></td><td>${esc(kindLabel[k] || "")}</td><td>${fs.join(", ") || "—"}</td></tr>`).join("")}</table>`;
+  const ex = Object.entries(F.examples).map(([k, rows]) => `<h4>${esc(k)}</h4><table><tr><th>trên biển</th><th>điền</th></tr>${
+    rows.map(([a, b]) => `<tr><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join("")}</table>`).join("");
+  const veh = F.plate.find(f => f.name === "vehicles").item.fields.find(f => f.name === "class").options;
+  const vt = `<h4>Loại xe (VehicleClass)</h4><table>${veh.map(o => `<tr><td><b>${esc(o.value)}</b></td><td>${esc(o.label)}</td></tr>`).join("")}</table>`;
+  $("helpbody").innerHTML = `<p class="muted">Quy ước theo docs/gold_signs_guide.md. Giờ dạng HH:MM (24 giờ); gõ "6h" hay "19h30" sẽ tự đổi thành 06:00, 19:30.</p>${fieldsTable}${ex}${vt}`;
+  $("helpbox").style.display = "block";
+}
+function closeHelp() { $("helpbox").style.display = "none"; }
+$("helpclose").onclick = closeHelp;
+$("helpbox").addEventListener("mousedown", (e) => { if (e.target === $("helpbox")) closeHelp(); });
+
+/* ---------- edits and saving ---------- */
+function delBox(i) { CUR.boxes.splice(i, 1); SEL = -1; PSEL = -1; CHECK = null; changed(); renderAll(); }
+function stage1Done() { return CUR.no_signs || (CUR.boxes.length > 0 && CUR.boxes.every(b => b.code || b.unreadable)); }
+function contentOk() { return stage1Done() && !!CHECK && CHECK.ok; }
+// Every edit reopens pass 2; an edit that breaks boxes or codes also reopens pass 1.
+function changed(keepContent = false) {
+  if (CUR.done && !stage1Done()) CUR.done = false;
+  if (!keepContent) CUR.content_done = false;
+  clearTimeout(saveTimer); saveTimer = setTimeout(save, 400); setStatus("Đang lưu…");
+}
+function flush() { if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; return save(); } return saving; }
+function save() {
+  saveTimer = null;
+  const rec = record();
+  const snapshot = JSON.parse(JSON.stringify(CUR)), seq = ++checkSeq;
+  saving = saving.then(async () => {
+    try {
+      const r = await fetch("/api/save", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(rec)});
+      const j = await r.json();
+      if (!j.ok) throw new Error(j.error);
+      snapshot.boxes.forEach(b => { b.box = b.box.map(Math.round); (b.plates || []).forEach(p => p.box = p.box.map(Math.round)); });
+      STATE[rec.image_id] = {...snapshot, done: j.done, content_done: j.content_done};
+      if (seq === checkSeq && CUR && CUR.image_id === rec.image_id) {
+        CHECK = j.check; if (!j.done) CUR.done = false; if (!j.content_done) CUR.content_done = false; applyCheck();
+        document.querySelectorAll(".box").forEach((el) => { const i = +el.dataset.i, n = CHECK.boxes[i] ? CHECK.boxes[i].errors.length : 0;
+          el.classList.toggle("haserr", n > 0); });
+      }
+      setStatus("Đã lưu " + j.saved_at.slice(11, 19)); renderJump(); renderProgress();
+    } catch (err) { setStatus("LỖI LƯU: " + err.message, true); }
+  });
+  return saving;
+}
+// What the page sends: every label field of the image, stage 1 and 2; the server keeps only known fields.
+function record() {
+  return {image_id: CUR.image_id, annotator: who(), part: part(), image_size: [IW, IH], no_signs: !!CUR.no_signs, done: !!CUR.done,
+          content_done: !!CUR.content_done, scene: JSON.parse(JSON.stringify(CUR.scene || {})),
+          boxes: CUR.boxes.map(b => ({...JSON.parse(JSON.stringify(b)), box: b.box.map(Math.round),
+                                      plates: (b.plates || []).map(p => ({...JSON.parse(JSON.stringify(p)), box: p.box.map(Math.round)}))}))};
+}
+function setStatus(t, err) { $("status").textContent = t; $("status").className = err ? "err" : ""; }
+
+$("nosign").onchange = (e) => {
+  if (e.target.checked && CUR.boxes.length) {
+    if (!confirm("Ảnh này đang có khung. Xóa hết khung và đánh dấu 'không có biển'?")) { e.target.checked = false; return; }
+    CUR.boxes = []; SEL = -1;
+  }
+  CUR.no_signs = e.target.checked; changed(); renderAll();
+};
+async function markDone() {
+  if (!stage1Done()) { setStatus("Chưa xong: mỗi khung cần mã hoặc 'không rõ', hoặc tích 'không có biển'.", true); return; }
+  CUR.done = true; changed(true); await flush();
+  if (!(STATE[CUR.image_id] && STATE[CUR.image_id].done)) { renderAll(); return; }   // the server refused: the status says why
+  renderAll();
+  if (IDX < LIST.length - 1) go(IDX + 1);
+}
+async function markContentDone() {
+  if (!stage1Done()) { setStatus("Xong lượt 1 (khung và mã) trước.", true); return; }
+  await flush();
+  if (!contentOk()) { setStatus("Chưa xong nội dung: còn lỗi đỏ ở nội dung biển hoặc form 'Cả ảnh'.", true); $("scenebox").open = true; renderAll(); return; }
+  CUR.done = true; CUR.content_done = true; changed(true); await flush();
+  if (!(STATE[CUR.image_id] && STATE[CUR.image_id].content_done)) { renderAll(); return; }
+  renderAll();
+  if (IDX < LIST.length - 1) go(IDX + 1);
+}
+$("donebtn").onclick = markDone;
+$("cdonebtn").onclick = markContentDone;
+$("prev").onclick = () => go(IDX - 1);
+$("next").onclick = () => go(IDX + 1);
+$("jump").onchange = (e) => go(+e.target.value);
+$("zin").onclick = () => setZoom(ZOOM * 1.25);
+$("zout").onclick = () => setZoom(ZOOM / 1.25);
+$("zfit").onclick = fit;
+$("part").onchange = async () => { await flush(); localStorage.setItem("vb_part", part()); setList(); go(0); };
+$("who").onchange = async () => {
+  if (!who()) { $("who").value = localStorage.getItem("vb_who") || ""; return; }
+  await flush(); localStorage.setItem("vb_who", who()); await loadState(); setList(); go(0);
+};
+
+window.addEventListener("keydown", (e) => {
+  const typing = ["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName) && document.activeElement.type !== "checkbox";
+  if ($("board").style.display === "block") { if (e.key === "Escape") closeBoard(); return; }
+  if ($("helpbox").style.display === "block") { if (e.key === "Escape") closeHelp(); return; }
+  if (e.ctrlKey && e.shiftKey && e.key === "Enter") { e.preventDefault(); markContentDone(); return; }
+  if (e.ctrlKey && e.key === "Enter") { e.preventDefault(); markDone(); return; }
+  if (typing || $("gate").style.display !== "none") return;
+  if (e.key === " ") { spaceDown = true; e.preventDefault(); return; }
+  if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") go(IDX - 1);
+  else if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") go(IDX + 1);
+  else if ((e.key === "Delete" || e.key === "Backspace") && SEL >= 0) { e.preventDefault(); PSEL >= 0 ? delPlate(SEL, PSEL) : delBox(SEL); }
+  else if (e.key === "Escape") { if (PLATE_MODE) { PLATE_MODE = false; $("view").classList.remove("plating"); setStatus(""); } else { SEL = -1; PSEL = -1; } renderAll(); }
+  else if ((e.key === "p" || e.key === "P") && SEL >= 0) { if (!CUR.boxes[SEL].aux_plate) { CUR.boxes[SEL].aux_plate = true; changed(); } startPlate(SEL); }
+  else if (e.key === "+" || e.key === "=") setZoom(ZOOM * 1.25);
+  else if (e.key === "-") setZoom(ZOOM / 1.25);
+  else if (e.key === "0") fit();
+  else if (e.key === "b" || e.key === "B") openBoard();
+});
+window.addEventListener("keyup", (e) => { if (e.key === " ") spaceDown = false; });
+window.addEventListener("resize", () => { if (IW) renderBoxes(); });
+window.addEventListener("beforeunload", (e) => { if (saveTimer) { save(); e.preventDefault(); } });
+boot();
+</script>
+</body>
+</html>
