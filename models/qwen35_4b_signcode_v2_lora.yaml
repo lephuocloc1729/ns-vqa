@@ -1,0 +1,122 @@
+# Stage 1, round 2 of the fine-tuned perception (owner, 2026-12-26/27; docs/finetune/qwen_stage1_v2_plan.md):
+# a LoRA adapter that makes Qwen3.5-4B name the sign code of one cropped sign, out of 82 codes, or
+# OTHER. The adapter files are never committed (models/* is gitignored): models/README.md says where
+# the copy is and how to check it. Written by finetune/qwen2_results.py check --write.
+#
+# FIGURES ARE ON ROBOFLOW AND SYNTHETIC CROPS: dev is the list fixed before training (974 crops:
+# R55 504 Roboflow, 270 synthetic, 200 Roboflow OTHER) plus 36 real VLSP boxes of the new codes,
+# reported only. The synthetic crops paste law_db figures on Roboflow frames (CLAUDE.md, second
+# exception). VLSP train crops (44 of the 55 codes, 21 OTHER) were in training, from vlsp_train_clean.
+#
+# Licences (to name in the thesis):
+# - Qwen3.5-4B (unsloth/Qwen3.5-4B, a copy of Qwen/Qwen3.5-4B): Apache-2.0.
+# - Roboflow "Vietnam-Traffic-Sign-Detection" v1: CC0 1.0 (Public Domain).
+# - law_db figures (QCVN 41:2024/BGTVT, a Vietnamese technical regulation) as synthetic training data.
+name: qwen35_4b_signcode_v2_lora
+path: models/qwen35_4b_signcode_v2_lora/
+kind: PEFT LoRA adapter (peft 0.18.1), task CAUSAL_LM
+round: 2                            # round 1: models/qwen35_4b_signcode_lora.yaml
+base_model:
+  id: unsloth/Qwen3.5-4B
+  original: Qwen/Qwen3.5-4B
+  revision: 3764fa359b9082ea5a1e4a5e3ac3aaf6e9671636
+  architecture: Qwen3_5ForConditionalGeneration
+  note: adapter_config.json names the base as '/root/.cache/huggingface/hub/models--unsloth--Qwen3.5-4B/snapshots/3764fa359b9082ea5a1e4a5e3ac3aaf6e9671636';
+    load the base from the id and revision above, then the adapter.
+data:
+  package: data/external/kaggle_qwen2_signs.zip (no VLSP file) and kaggle_qwen2_vlsp.zip (VLSP train crops),
+    private Kaggle datasets, deleted after training (owner, 2026-12-26; dates in docs/status.md)
+  sha256:
+    kaggle_qwen2_signs.zip: 7b89544847475308c0ca0277233c7aabff787fdfbd5ab9f38eed581a2c832364
+    kaggle_qwen2_vlsp.zip: aa84ca7647d67487094c3641bd477c6fc86d9ab1a17278c352d9a1893a778deb
+  codes: 82                         # 55 of round 1 + 27 new; P.110b dropped
+  other_label: OTHER
+  train_crops: 4438
+  train_by_source:
+    r55: 2108
+    synth: 1620
+    rf_board: 403
+    rf_rejected: 160
+    synth_other: 82
+    vlsp_other: 21
+    vlsp_r55: 44
+  other_share: 0.1501
+  dev:
+    list_sha256: 8047614af80e062c6f0ffe52b8742b86bdbd64f41df427a52d07ee71df8d79df
+    r55: 504
+    rf_rejected: 87
+    rf_board: 113
+    synth: 270
+    real_new: 36   # VLSP boxes of the new codes, reported only
+task:
+  input: one crop, resized once by load_image (long side 256, then smart_resize), plus one fixed
+    Vietnamese question listing the 82 codes with their catalog names and OTHER
+  question_sha256: c47f297fd6989f0c5113d0208d07e5699e1a61494b0b09def2b38ec9a34b1a04
+  output: one code or OTHER, read by the notebook's parse(); greedy, max_new_tokens 12, enable_thinking False
+  notebook: finetune/kaggle_qwen2_signcode.ipynb
+training:
+  method: 16-bit LoRA (no 4-bit), vision and language layers, attention and MLP modules
+  lora: {r: 16, alpha: 16, dropout: 0, bias: none, rslora: false}
+  adapter_tensors: 688 (496 language, 192 vision), F32
+  epochs: 1.5
+  steps: 834
+  checkpoints: 3
+  batch: 2
+  grad_accumulation: 4
+  learning_rate: 0.0002
+  scheduler: linear, warmup 41 steps
+  optimizer: adamw_torch
+  weight_decay: 0.001
+  seed: 3407
+  precision: float32 training (Unsloth's switch for Qwen3.5), base loaded in float16
+  hardware: Kaggle, 1x Tesla T4; peak VRAM 10.97 GB; 28.56 s per step (median)
+  loss_finite: true
+library_versions:
+  torch: 2.11.0+cu130
+  torchvision: 0.26.0+cu130
+  xformers: 0.0.36
+  triton: 3.6.0
+  unsloth: 2026.12.13
+  unsloth_zoo: 2026.12.10
+  transformers: 5.2.0
+  trl: 0.22.2
+  tokenizers: 0.22.2
+  peft: 0.18.1
+  accelerate: 1.13.0
+  datasets: 4.8.5
+  bitsandbytes: 0.49.2
+  torchao: 0.16.0
+  huggingface_hub: 1.33.0
+checkpoint:
+  chosen: checkpoint-834
+  chosen_by: the rule fixed before training (meta.json selection), the mean of R55, synthetic and
+    OTHER dev scores, among checkpoints with R55 >= round 1 - 0.01 and R55 called OTHER <= 2%;
+    ties go to fewer steps; real_new and VLSP Test 1 never used
+  verdict: chọn checkpoint-834
+  per_checkpoint:
+    checkpoint-278: {r55: 0.8194, r55_called_other: 0.0099, synth: 0.8222, other_recall: 0.9250, score: 0.8555, eligible: false}
+    checkpoint-556: {r55: 0.9306, r55_called_other: 0.0099, synth: 0.9407, other_recall: 0.9100, score: 0.9271, eligible: false}
+    checkpoint-834: {r55: 0.9623, r55_called_other: 0.0040, synth: 0.9704, other_recall: 0.9750, score: 0.9692, eligible: true}
+  note: dev chose the checkpoint, so its dev scores are slightly optimistic
+dev_scores:                         # the chosen checkpoint; docs/finetune/stage1b_signcode_v2/
+  r55_exact: 0.9623           # 504 Roboflow dev crops; round 1: 0.9702 on the same 504
+  r55_called_other: 0.0040
+  synth_exact: 0.9704         # 270 synthetic dev crops (DEV frames, own seed)
+  other_recall: 0.9750        # 200 Roboflow OTHER dev crops
+  real_new: 32/36                 # VLSP boxes of the new codes, reported only
+  files: docs/finetune/stage1b_signcode_v2/ (after.json, after_wrong_<set>.jsonl, confusions.json, train_run.json, versions.json)
+files:                              # sha256 and size of every file in models/qwen35_4b_signcode_v2_lora/
+  adapter_config.json: {sha256: e25225a8bfb56ac3337f95a5ffef3b6fe3d516e4c490450c765b7f6cb8d8c1fc, size_bytes: 1718}
+  adapter_model.safetensors: {sha256: 8a8b214dddb45da1016b99e12e38b83586876c98764ce00a6d4d69e1d4c0d2ed, size_bytes: 155126928}
+  chat_template.jinja: {sha256: 8452ca85cb1e0ff04304c02f417a53305d5ba17f6eb9d5693343ad8355f985a8, size_bytes: 7992}
+  optimizer.pt: {sha256: cc94c5194fa2c6ac4185570c2746574a852494e4efdf189e19731d13ebf2042d, size_bytes: 310631475}
+  processor_config.json: {sha256: 14932921ca485d458a04dafd8069fbb0a4505622a48208d19ed247115801385b, size_bytes: 1300}
+  README.md: {sha256: 542dcd9141accb0f04d5d05ab424180dcdc26bbd645ccebfae3f8020e4624649, size_bytes: 5390}
+  rng_state.pth: {sha256: 7c800b778fa7e115e4c34de8529902de8b61c9a1b4bab3eb8295d06dafff030e, size_bytes: 14645}
+  scaler.pt: {sha256: a22f0d3eee557079b3fadaaf999bb51f59477d95cb7a17a9007f872bc5b7d555, size_bytes: 1383}
+  scheduler.pt: {sha256: 6cec65a8b714d254ad62b72328ff5d553fd8380dbf133d54681a074b6bb67cab, size_bytes: 1465}
+  tokenizer.json: {sha256: 87a7830d63fcf43bf241c3c5242e96e62dd3fdc29224ca26fed8ea333db72de4, size_bytes: 19989343}
+  tokenizer_config.json: {sha256: f2d25c9215714046568b4f144f2a33f8caf544e2d2734b3df64479b21be61818, size_bytes: 7158}
+  trainer_state.json: {sha256: 343f0f126bbeadb283e5a391d3363eaea8e8f5f5d2875842f55332542f505717, size_bytes: 159457}
+  training_args.bin: {sha256: 66207db8d7c8e8caef1a71cdcb675f36d437af59015402681d548958c43aade8, size_bytes: 6033}
+backup: Google Drive (owner's account)

@@ -1,0 +1,513 @@
+{
+ "best_checkpoint": "checkpoint-834",
+ "r55": {
+  "I.407a": {
+   "n": 8,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "I.409": {
+   "n": 6,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "I.434a": {
+   "n": 14,
+   "wrong": 2,
+   "confused_with": [
+    [
+     "OTHER",
+     2
+    ]
+   ]
+  },
+  "P.102": {
+   "n": 27,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "P.103a": {
+   "n": 3,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "P.103c": {
+   "n": 8,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "P.104": {
+   "n": 7,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "P.106a": {
+   "n": 8,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "P.106b": {
+   "n": 8,
+   "wrong": 2,
+   "confused_with": [
+    [
+     "P.106a",
+     2
+    ]
+   ]
+  },
+  "P.117": {
+   "n": 9,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "P.123a": {
+   "n": 2,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "P.123b": {
+   "n": 8,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "P.124a": {
+   "n": 8,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "P.127": {
+   "n": 60,
+   "wrong": 7,
+   "confused_with": [
+    [
+     "DP.134",
+     6
+    ],
+    [
+     "P.107a",
+     1
+    ]
+   ]
+  },
+  "P.130": {
+   "n": 62,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "P.131a": {
+   "n": 62,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "R.302a": {
+   "n": 19,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "R.303": {
+   "n": 8,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "W.201a": {
+   "n": 9,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "W.201b": {
+   "n": 9,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "W.202a": {
+   "n": 6,
+   "wrong": 4,
+   "confused_with": [
+    [
+     "W.246b",
+     1
+    ],
+    [
+     "W.219",
+     1
+    ],
+    [
+     "W.203b",
+     1
+    ],
+    [
+     "W.201a",
+     1
+    ]
+   ]
+  },
+  "W.203c": {
+   "n": 2,
+   "wrong": 1,
+   "confused_with": [
+    [
+     "W.203b",
+     1
+    ]
+   ]
+  },
+  "W.205a": {
+   "n": 8,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "W.205d": {
+   "n": 8,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "W.207a": {
+   "n": 8,
+   "wrong": 2,
+   "confused_with": [
+    [
+     "W.205d",
+     2
+    ]
+   ]
+  },
+  "W.207b": {
+   "n": 30,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "W.207c": {
+   "n": 8,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "W.208": {
+   "n": 7,
+   "wrong": 1,
+   "confused_with": [
+    [
+     "W.207a",
+     1
+    ]
+   ]
+  },
+  "W.210": {
+   "n": 3,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "W.224": {
+   "n": 36,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "W.225": {
+   "n": 13,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "W.227": {
+   "n": 1,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "W.233": {
+   "n": 6,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "W.239b": {
+   "n": 8,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "W.245a": {
+   "n": 15,
+   "wrong": 0,
+   "confused_with": []
+  }
+ },
+ "synth": {
+  "DP.133": {
+   "n": 10,
+   "wrong": 1,
+   "confused_with": [
+    [
+     "R.302a",
+     1
+    ]
+   ]
+  },
+  "DP.134": {
+   "n": 10,
+   "wrong": 1,
+   "confused_with": [
+    [
+     "R.307",
+     1
+    ]
+   ]
+  },
+  "P.107": {
+   "n": 10,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "P.107b": {
+   "n": 10,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "P.110a": {
+   "n": 10,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "P.126": {
+   "n": 10,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "P.127a": {
+   "n": 10,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "P.127b": {
+   "n": 10,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "P.127c": {
+   "n": 10,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "P.131b": {
+   "n": 10,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "P.131c": {
+   "n": 10,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "R.122": {
+   "n": 10,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "R.301a": {
+   "n": 10,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "R.301b": {
+   "n": 10,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "R.301f": {
+   "n": 10,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "R.301g": {
+   "n": 10,
+   "wrong": 1,
+   "confused_with": [
+    [
+     "R.301f",
+     1
+    ]
+   ]
+  },
+  "R.301h": {
+   "n": 10,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "R.306": {
+   "n": 10,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "R.307": {
+   "n": 10,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "R.403a": {
+   "n": 10,
+   "wrong": 1,
+   "confused_with": [
+    [
+     "OTHER",
+     1
+    ]
+   ]
+  },
+  "R.403b": {
+   "n": 10,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "R.420": {
+   "n": 10,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "R.421": {
+   "n": 10,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "W.240": {
+   "n": 10,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "W.246a": {
+   "n": 10,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "W.246b": {
+   "n": 10,
+   "wrong": 4,
+   "confused_with": [
+    [
+     "W.246c",
+     4
+    ]
+   ]
+  },
+  "W.246c": {
+   "n": 10,
+   "wrong": 0,
+   "confused_with": []
+  }
+ },
+ "other": {
+  "OTHER": {
+   "n": 200,
+   "wrong": 5,
+   "confused_with": [
+    [
+     "I.434a",
+     1
+    ],
+    [
+     "W.240",
+     1
+    ],
+    [
+     "P.102",
+     1
+    ],
+    [
+     "I.409",
+     1
+    ],
+    [
+     "R.403a",
+     1
+    ]
+   ]
+  }
+ },
+ "real_new": {
+  "DP.134": {
+   "n": 1,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "P.107": {
+   "n": 4,
+   "wrong": 1,
+   "confused_with": [
+    [
+     "OTHER",
+     1
+    ]
+   ]
+  },
+  "P.107b": {
+   "n": 2,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "P.110a": {
+   "n": 6,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "P.126": {
+   "n": 1,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "P.127c": {
+   "n": 2,
+   "wrong": 2,
+   "confused_with": [
+    [
+     "P.127b",
+     2
+    ]
+   ]
+  },
+  "P.131b": {
+   "n": 1,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "P.131c": {
+   "n": 5,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "R.122": {
+   "n": 1,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "R.301a": {
+   "n": 1,
+   "wrong": 1,
+   "confused_with": [
+    [
+     "I.407a",
+     1
+    ]
+   ]
+  },
+  "R.306": {
+   "n": 6,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "R.403a": {
+   "n": 3,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "R.420": {
+   "n": 1,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "W.240": {
+   "n": 1,
+   "wrong": 0,
+   "confused_with": []
+  },
+  "W.246a": {
+   "n": 1,
+   "wrong": 0,
+   "confused_with": []
+  }
+ }
+}

@@ -1,0 +1,538 @@
+{
+ "summary_of": "vlsp_test1.json",
+ "kept": "aggregate figures only: per-image, per-sign and per-question entries, ids and read text removed",
+ "what": "Test 1 (direction B, code step): Qwen3.5-4B base vs the sign-code LoRA on VLSP train_dev sign crops, on Kaggle (one T4). Ids and codes only.",
+ "setup": {
+  "model": "unsloth/Qwen3.5-4B",
+  "revision": "3764fa359b9082ea5a1e4a5e3ac3aaf6e9671636",
+  "adapter": "best_adapter (checkpoint-528)",
+  "margin": 0.1,
+  "img_side": 256,
+  "max_new_tokens": 12,
+  "decoding": "greedy",
+  "enable_thinking": false,
+  "question_sha256": "b285817512c0cf01f3f687605a5e0fe011b3e4dfe7f484a816326fc6b4d4e893",
+  "notebook": "finetune/kaggle_vlsp_test1.ipynb"
+ },
+ "kaggle_run": {
+  "gpu": "Tesla T4",
+  "weight_dtype": "float16",
+  "prompt_tokens": 973,
+  "peak_vram_gb": 9.12,
+  "seconds_per_box": {
+   "base": 1.515,
+   "finetune": 1.743
+  },
+  "versions": {
+   "torch": "2.11.0+cu130",
+   "transformers": "5.2.0",
+   "unsloth": "2026.12.13",
+   "unsloth_zoo": "2026.12.10",
+   "peft": "0.18.1",
+   "accelerate": "1.13.0"
+  },
+  "adapter_sha256": "51577d698aa8236e928bca2a774971f7ca732a4ef560ee2443b7a8ca5a52d007",
+  "padding_side": "left"
+ },
+ "labels": {
+  "file": "data/annotations/vlsp_boxes_v1/boxes.jsonl",
+  "annotator": "An",
+  "record": "last line per image",
+  "sha256": "9a42f30db7dfcfb96f1d3e8f3db3587de9164f99d31338d799f7d7899fd80161",
+  "lines": 1665
+ },
+ "labels_now": {
+  "sha256": "9a42f30db7dfcfb96f1d3e8f3db3587de9164f99d31338d799f7d7899fd80161",
+  "lines": 1665,
+  "same_as_packed": true,
+  "code_changed": [],
+  "gone_or_moved": [],
+  "new": []
+ },
+ "counts": {
+  "inside_55": 46,
+  "outside_55": 59,
+  "small": 9
+ },
+ "inside_55": {
+  "n": 46,
+  "small": 5,
+  "roboflow_dev": {
+   "n": 504,
+   "exact": {
+    "base": 0.5317,
+    "finetune": 0.9702
+   },
+   "family": {
+    "base": 0.5734,
+    "finetune": 0.9821
+   },
+   "source": "docs/finetune/stage1_signcode/baseline.json, after.json"
+  },
+  "base": {
+   "exact": {
+    "n": 46,
+    "correct": 32,
+    "accuracy": 0.6957
+   },
+   "family": {
+    "n": 46,
+    "correct": 33,
+    "accuracy": 0.7174
+   },
+   "exact_without_small": {
+    "n": 41,
+    "correct": 29,
+    "accuracy": 0.7073
+   },
+   "family_without_small": {
+    "n": 41,
+    "correct": 30,
+    "accuracy": 0.7317
+   },
+   "unparsed": 0
+  },
+  "finetune": {
+   "exact": {
+    "n": 46,
+    "correct": 44,
+    "accuracy": 0.9565
+   },
+   "family": {
+    "n": 46,
+    "correct": 45,
+    "accuracy": 0.9783
+   },
+   "exact_without_small": {
+    "n": 41,
+    "correct": 39,
+    "accuracy": 0.9512
+   },
+   "family_without_small": {
+    "n": 41,
+    "correct": 40,
+    "accuracy": 0.9756
+   },
+   "unparsed": 0
+  },
+  "per_code": {
+   "I.409": {
+    "n": 2,
+    "base": 2,
+    "finetune": 2
+   },
+   "I.434a": {
+    "n": 1,
+    "base": 1,
+    "finetune": 1
+   },
+   "P.102": {
+    "n": 7,
+    "base": 0,
+    "finetune": 7
+   },
+   "P.103b": {
+    "n": 1,
+    "base": 1,
+    "finetune": 1
+   },
+   "P.104": {
+    "n": 1,
+    "base": 1,
+    "finetune": 1
+   },
+   "P.106a": {
+    "n": 1,
+    "base": 1,
+    "finetune": 1
+   },
+   "P.115": {
+    "n": 1,
+    "base": 0,
+    "finetune": 0
+   },
+   "P.124a": {
+    "n": 1,
+    "base": 1,
+    "finetune": 1
+   },
+   "P.124c": {
+    "n": 1,
+    "base": 0,
+    "finetune": 1
+   },
+   "P.127": {
+    "n": 15,
+    "base": 15,
+    "finetune": 15
+   },
+   "P.128": {
+    "n": 1,
+    "base": 1,
+    "finetune": 1
+   },
+   "P.130": {
+    "n": 3,
+    "base": 3,
+    "finetune": 3
+   },
+   "P.131a": {
+    "n": 1,
+    "base": 0,
+    "finetune": 1
+   },
+   "R.301d": {
+    "n": 1,
+    "base": 1,
+    "finetune": 1
+   },
+   "R.302a": {
+    "n": 2,
+    "base": 0,
+    "finetune": 2
+   },
+   "R.303": {
+    "n": 1,
+    "base": 0,
+    "finetune": 1
+   },
+   "W.203b": {
+    "n": 1,
+    "base": 1,
+    "finetune": 0
+   },
+   "W.208": {
+    "n": 1,
+    "base": 0,
+    "finetune": 1
+   },
+   "W.209": {
+    "n": 1,
+    "base": 1,
+    "finetune": 1
+   },
+   "W.224": {
+    "n": 1,
+    "base": 1,
+    "finetune": 1
+   },
+   "W.227": {
+    "n": 1,
+    "base": 1,
+    "finetune": 1
+   },
+   "W.245a": {
+    "n": 1,
+    "base": 1,
+    "finetune": 1
+   }
+  },
+  "confusions": {
+   "base": {
+    "P.102": {
+     "DP.135": 7
+    },
+    "P.115": {
+     "P.106b": 1
+    },
+    "P.124c": {
+     "P.124a": 1
+    },
+    "P.131a": {
+     "DP.135": 1
+    },
+    "R.302a": {
+     "I.407a": 2
+    },
+    "R.303": {
+     "I.409": 1
+    },
+    "W.208": {
+     "W.207a": 1
+    }
+   },
+   "finetune": {
+    "P.115": {
+     "P.106b": 1
+    },
+    "W.203b": {
+     "W.203c": 1
+    }
+   }
+  }
+ },
+ "outside_55": {
+  "n": 59,
+  "by_kind": {
+   "lane": 6,
+   "guide": 31,
+   "other": 22
+  },
+  "base": {
+   "answered_a_listed_code": {
+    "n": 59,
+    "correct": 58,
+    "accuracy": 0.9831
+   },
+   "unparsed": 1,
+   "same_family_as_truth": 1,
+   "by_kind": {
+    "guide": {
+     "n": 31,
+     "answered_a_listed_code": 30
+    },
+    "lane": {
+     "n": 6,
+     "answered_a_listed_code": 6
+    },
+    "other": {
+     "n": 22,
+     "answered_a_listed_code": 22
+    }
+   },
+   "replies": {
+    "I.407a": 17,
+    "P.127": 13,
+    "I.409": 8,
+    "P.130": 5,
+    "R.301c": 4,
+    "R.301d": 3,
+    "DP.135": 3,
+    "W.224": 2,
+    "P.102": 1,
+    "P.103a": 1,
+    "None": 1,
+    "I.425": 1
+   },
+   "per_true_code": {
+    "I.414a": {
+     "I.407a": 4,
+     "R.301c": 4,
+     "I.409": 2
+    },
+    "I.414b": {
+     "R.301d": 1
+    },
+    "I.419a": {
+     "DP.135": 2
+    },
+    "I.423b": {
+     "W.224": 2
+    },
+    "I.426": {
+     "I.425": 1
+    },
+    "IE.452": {
+     "P.127": 3,
+     "None": 1
+    },
+    "IE.453a": {
+     "I.409": 1
+    },
+    "IE.453b": {
+     "I.409": 1
+    },
+    "IE.465": {
+     "I.407a": 1,
+     "I.409": 1
+    },
+    "IE.467": {
+     "I.407a": 1
+    },
+    "IE.470": {
+     "I.409": 1
+    },
+    "IE.471": {
+     "I.407a": 1,
+     "P.130": 1
+    },
+    "IE.473": {
+     "P.127": 2
+    },
+    "IE.474": {
+     "R.301d": 1
+    },
+    "P.105": {
+     "P.103a": 1
+    },
+    "P.131c": {
+     "P.130": 3,
+     "P.102": 1
+    },
+    "R.122": {
+     "DP.135": 1
+    },
+    "R.301b": {
+     "R.301d": 1
+    },
+    "R.306": {
+     "P.127": 8
+    },
+    "R.411": {
+     "I.407a": 1,
+     "I.409": 1
+    },
+    "R.412b": {
+     "I.407a": 1
+    },
+    "R.412f": {
+     "I.407a": 2
+    },
+    "R.415a": {
+     "I.407a": 1
+    },
+    "R.420": {
+     "I.407a": 3,
+     "I.409": 1
+    },
+    "R.421": {
+     "P.130": 1
+    },
+    "W.204": {
+     "I.407a": 1
+    },
+    "W.239a": {
+     "I.407a": 1
+    }
+   }
+  },
+  "finetune": {
+   "answered_a_listed_code": {
+    "n": 59,
+    "correct": 52,
+    "accuracy": 0.8814
+   },
+   "unparsed": 7,
+   "same_family_as_truth": 4,
+   "by_kind": {
+    "guide": {
+     "n": 31,
+     "answered_a_listed_code": 24
+    },
+    "lane": {
+     "n": 6,
+     "answered_a_listed_code": 6
+    },
+    "other": {
+     "n": 22,
+     "answered_a_listed_code": 22
+    }
+   },
+   "replies": {
+    "I.407a": 13,
+    "I.434a": 11,
+    "P.127": 8,
+    "None": 7,
+    "P.131a": 4,
+    "W.224": 2,
+    "DP.135": 2,
+    "R.302a": 2,
+    "R.301d": 1,
+    "W.207c": 1,
+    "P.130": 1,
+    "W.203b": 1,
+    "P.104": 1,
+    "I.409": 1,
+    "W.208": 1,
+    "W.233": 1,
+    "W.245a": 1,
+    "I.425": 1
+   },
+   "per_true_code": {
+    "I.414a": {
+     "I.434a": 3,
+     "I.407a": 3,
+     "None": 2,
+     "I.409": 1,
+     "R.302a": 1
+    },
+    "I.414b": {
+     "I.407a": 1
+    },
+    "I.419a": {
+     "DP.135": 2
+    },
+    "I.423b": {
+     "W.224": 2
+    },
+    "I.426": {
+     "I.425": 1
+    },
+    "IE.452": {
+     "I.407a": 2,
+     "None": 2
+    },
+    "IE.453a": {
+     "I.434a": 1
+    },
+    "IE.453b": {
+     "None": 1
+    },
+    "IE.465": {
+     "I.407a": 2
+    },
+    "IE.467": {
+     "W.207c": 1
+    },
+    "IE.470": {
+     "I.434a": 1
+    },
+    "IE.471": {
+     "W.245a": 1,
+     "I.434a": 1
+    },
+    "IE.473": {
+     "None": 2
+    },
+    "IE.474": {
+     "I.407a": 1
+    },
+    "P.105": {
+     "P.104": 1
+    },
+    "P.131c": {
+     "P.131a": 3,
+     "P.130": 1
+    },
+    "R.122": {
+     "W.208": 1
+    },
+    "R.301b": {
+     "R.301d": 1
+    },
+    "R.306": {
+     "P.127": 8
+    },
+    "R.411": {
+     "I.407a": 1,
+     "R.302a": 1
+    },
+    "R.412b": {
+     "I.407a": 1
+    },
+    "R.412f": {
+     "I.407a": 2
+    },
+    "R.415a": {
+     "I.434a": 1
+    },
+    "R.420": {
+     "I.434a": 4
+    },
+    "R.421": {
+     "P.131a": 1
+    },
+    "W.204": {
+     "W.203b": 1
+    },
+    "W.239a": {
+     "W.233": 1
+    }
+   },
+   "unlisted_code_in_reply": {
+    "R.307a": 1,
+    "I.408": 1
+   }
+  }
+ }
+}

@@ -1,0 +1,548 @@
+{
+ "summary_of": "vlsp_test1_r2.json",
+ "kept": "aggregate figures only: per-image, per-sign and per-question entries, ids and read text removed",
+ "what": "Test 1, round 2: Qwen3.5-4B base vs the round-2 adapter, both with round 2's question, on the 105 VLSP train_dev crops of Test 1 (Kaggle, one T4). Ids and codes only. Never used to choose a checkpoint or change data.",
+ "setup": {
+  "model": "unsloth/Qwen3.5-4B",
+  "revision": "3764fa359b9082ea5a1e4a5e3ac3aaf6e9671636",
+  "adapter": "checkpoint-834",
+  "adapter_sha256": "8a8b214dddb45da1016b99e12e38b83586876c98764ce00a6d4d69e1d4c0d2ed",
+  "question_sha256": "c47f297fd6989f0c5113d0208d07e5699e1a61494b0b09def2b38ec9a34b1a04",
+  "img_side": 256,
+  "max_new_tokens": 12,
+  "decoding": "greedy",
+  "enable_thinking": false,
+  "notebook": "finetune/kaggle_vlsp_test1_r2.ipynb"
+ },
+ "kaggle_run": {
+  "gpu": "Tesla T4",
+  "weight_dtype": "float16",
+  "prompt_tokens": 1455,
+  "peak_vram_gb": 9.31,
+  "seconds_per_box": {
+   "base": 1.839,
+   "v2": 1.938
+  },
+  "versions": {
+   "torch": "2.11.0+cu130",
+   "transformers": "5.2.0",
+   "unsloth": "2026.12.13",
+   "unsloth_zoo": "2026.12.10",
+   "peft": "0.18.1",
+   "accelerate": "1.13.0"
+  },
+  "adapter_sha256": "8a8b214dddb45da1016b99e12e38b83586876c98764ce00a6d4d69e1d4c0d2ed",
+  "padding_side": "left"
+ },
+ "labels": {
+  "file": "data/annotations/vlsp_boxes_v1/boxes.jsonl",
+  "annotator": "An",
+  "record": "last line per image",
+  "sha256": "9a42f30db7dfcfb96f1d3e8f3db3587de9164f99d31338d799f7d7899fd80161",
+  "lines": 1665
+ },
+ "labels_now": {
+  "sha256": "9a42f30db7dfcfb96f1d3e8f3db3587de9164f99d31338d799f7d7899fd80161",
+  "lines": 1665,
+  "same_as_packed": true,
+  "code_changed": [],
+  "gone_or_moved": [],
+  "new": []
+ },
+ "predictions_check": {
+  "lines": 210,
+  "base": 105,
+  "v2": 105,
+  "duplicates": 0,
+  "missing": 0,
+  "unknown_keys": 0
+ },
+ "round1_column": "checkpoint-528 with round 1's question (55 codes, no OTHER), from its stored predictions; scored against round 2's answers",
+ "groups_counts": {
+  "r55": 46,
+  "new": 19,
+  "other": 40
+ },
+ "columns": [
+  "base",
+  "r1",
+  "v2"
+ ],
+ "groups": {
+  "r55": {
+   "n": 46,
+   "small": 5,
+   "base": {
+    "right": {
+     "n": 46,
+     "correct": 35,
+     "accuracy": 0.7609
+    },
+    "right_without_small": {
+     "n": 41,
+     "correct": 32,
+     "accuracy": 0.7805
+    },
+    "called_other": 0,
+    "unparsed": 0,
+    "read_as_another_code": 11,
+    "wrong": {
+     "P.127 -> DP.134": 1,
+     "R.303 -> I.409": 1,
+     "P.131a -> DP.135": 1,
+     "P.102 -> P.130": 1,
+     "R.301d -> I.407a": 1,
+     "P.115 -> P.106b": 1,
+     "P.102 -> DP.135": 1,
+     "R.302a -> DP.133": 1,
+     "R.302a -> I.407a": 1,
+     "P.124c -> P.124b": 1,
+     "W.208 -> DP.135": 1
+    },
+    "family": {
+     "n": 46,
+     "correct": 36,
+     "accuracy": 0.7826
+    }
+   },
+   "r1": {
+    "right": {
+     "n": 46,
+     "correct": 44,
+     "accuracy": 0.9565
+    },
+    "right_without_small": {
+     "n": 41,
+     "correct": 39,
+     "accuracy": 0.9512
+    },
+    "called_other": 0,
+    "unparsed": 0,
+    "read_as_another_code": 2,
+    "wrong": {
+     "W.203b -> W.203c": 1,
+     "P.115 -> P.106b": 1
+    },
+    "family": {
+     "n": 46,
+     "correct": 45,
+     "accuracy": 0.9783
+    }
+   },
+   "v2": {
+    "right": {
+     "n": 46,
+     "correct": 44,
+     "accuracy": 0.9565
+    },
+    "right_without_small": {
+     "n": 41,
+     "correct": 40,
+     "accuracy": 0.9756
+    },
+    "called_other": 0,
+    "unparsed": 0,
+    "read_as_another_code": 2,
+    "wrong": {
+     "P.127 -> DP.134": 1,
+     "P.124c -> P.124a": 1
+    },
+    "family": {
+     "n": 46,
+     "correct": 45,
+     "accuracy": 0.9783
+    }
+   },
+   "per_code": {
+    "I.409": {
+     "n": 2,
+     "base": 2,
+     "r1": 2,
+     "v2": 2
+    },
+    "I.434a": {
+     "n": 1,
+     "base": 1,
+     "r1": 1,
+     "v2": 1
+    },
+    "P.102": {
+     "n": 7,
+     "base": 5,
+     "r1": 7,
+     "v2": 7
+    },
+    "P.103b": {
+     "n": 1,
+     "base": 1,
+     "r1": 1,
+     "v2": 1
+    },
+    "P.104": {
+     "n": 1,
+     "base": 1,
+     "r1": 1,
+     "v2": 1
+    },
+    "P.106a": {
+     "n": 1,
+     "base": 1,
+     "r1": 1,
+     "v2": 1
+    },
+    "P.115": {
+     "n": 1,
+     "base": 0,
+     "r1": 0,
+     "v2": 1
+    },
+    "P.124a": {
+     "n": 1,
+     "base": 1,
+     "r1": 1,
+     "v2": 1
+    },
+    "P.124c": {
+     "n": 1,
+     "base": 0,
+     "r1": 1,
+     "v2": 0
+    },
+    "P.127": {
+     "n": 15,
+     "base": 14,
+     "r1": 15,
+     "v2": 14
+    },
+    "P.128": {
+     "n": 1,
+     "base": 1,
+     "r1": 1,
+     "v2": 1
+    },
+    "P.130": {
+     "n": 3,
+     "base": 3,
+     "r1": 3,
+     "v2": 3
+    },
+    "P.131a": {
+     "n": 1,
+     "base": 0,
+     "r1": 1,
+     "v2": 1
+    },
+    "R.301d": {
+     "n": 1,
+     "base": 0,
+     "r1": 1,
+     "v2": 1
+    },
+    "R.302a": {
+     "n": 2,
+     "base": 0,
+     "r1": 2,
+     "v2": 2
+    },
+    "R.303": {
+     "n": 1,
+     "base": 0,
+     "r1": 1,
+     "v2": 1
+    },
+    "W.203b": {
+     "n": 1,
+     "base": 1,
+     "r1": 0,
+     "v2": 1
+    },
+    "W.208": {
+     "n": 1,
+     "base": 0,
+     "r1": 1,
+     "v2": 1
+    },
+    "W.209": {
+     "n": 1,
+     "base": 1,
+     "r1": 1,
+     "v2": 1
+    },
+    "W.224": {
+     "n": 1,
+     "base": 1,
+     "r1": 1,
+     "v2": 1
+    },
+    "W.227": {
+     "n": 1,
+     "base": 1,
+     "r1": 1,
+     "v2": 1
+    },
+    "W.245a": {
+     "n": 1,
+     "base": 1,
+     "r1": 1,
+     "v2": 1
+    }
+   }
+  },
+  "new": {
+   "n": 19,
+   "small": 4,
+   "base": {
+    "right": {
+     "n": 19,
+     "correct": 1,
+     "accuracy": 0.0526
+    },
+    "right_without_small": {
+     "n": 15,
+     "correct": 1,
+     "accuracy": 0.0667
+    },
+    "called_other": 1,
+    "unparsed": 0,
+    "read_as_another_code": 17,
+    "wrong": {
+     "R.306 -> DP.134": 5,
+     "R.306 -> P.127": 3,
+     "R.420 -> R.421": 2,
+     "P.131c -> P.125": 2,
+     "P.131c -> DP.133": 1,
+     "R.301b -> I.409": 1,
+     "P.131c -> P.130": 1,
+     "R.420 -> OTHER": 1,
+     "R.421 -> DP.135": 1,
+     "R.420 -> DP.133": 1
+    },
+    "family": {
+     "n": 19,
+     "correct": 1,
+     "accuracy": 0.0526
+    }
+   },
+   "r1": {
+    "right": {
+     "n": 19,
+     "correct": 0,
+     "accuracy": 0.0
+    },
+    "right_without_small": {
+     "n": 15,
+     "correct": 0,
+     "accuracy": 0.0
+    },
+    "called_other": 0,
+    "unparsed": 0,
+    "read_as_another_code": 19,
+    "wrong": {
+     "R.306 -> P.127": 8,
+     "R.420 -> I.434a": 4,
+     "P.131c -> P.131a": 3,
+     "R.301b -> R.301d": 1,
+     "P.131c -> P.130": 1,
+     "R.122 -> W.208": 1,
+     "R.421 -> P.131a": 1
+    },
+    "family": {
+     "n": 19,
+     "correct": 4,
+     "accuracy": 0.2105
+    }
+   },
+   "v2": {
+    "right": {
+     "n": 19,
+     "correct": 15,
+     "accuracy": 0.7895
+    },
+    "right_without_small": {
+     "n": 15,
+     "correct": 13,
+     "accuracy": 0.8667
+    },
+    "called_other": 2,
+    "unparsed": 0,
+    "read_as_another_code": 2,
+    "wrong": {
+     "P.131c -> P.131b": 1,
+     "R.301b -> R.301d": 1,
+     "R.306 -> OTHER": 1,
+     "R.420 -> OTHER": 1
+    },
+    "family": {
+     "n": 19,
+     "correct": 17,
+     "accuracy": 0.8947
+    }
+   },
+   "per_code": {
+    "P.131c": {
+     "n": 4,
+     "base": 0,
+     "r1": 0,
+     "v2": 3
+    },
+    "R.122": {
+     "n": 1,
+     "base": 1,
+     "r1": 0,
+     "v2": 1
+    },
+    "R.301b": {
+     "n": 1,
+     "base": 0,
+     "r1": 0,
+     "v2": 0
+    },
+    "R.306": {
+     "n": 8,
+     "base": 0,
+     "r1": 0,
+     "v2": 7
+    },
+    "R.420": {
+     "n": 4,
+     "base": 0,
+     "r1": 0,
+     "v2": 3
+    },
+    "R.421": {
+     "n": 1,
+     "base": 0,
+     "r1": 0,
+     "v2": 1
+    }
+   }
+  },
+  "other": {
+   "n": 40,
+   "small": 0,
+   "base": {
+    "right": {
+     "n": 40,
+     "correct": 12,
+     "accuracy": 0.3
+    },
+    "right_without_small": {
+     "n": 40,
+     "correct": 12,
+     "accuracy": 0.3
+    },
+    "called_other": 12,
+    "unparsed": 0,
+    "read_as_another_code": 28,
+    "wrong": {
+     "IE.452 -> DP.134": 4,
+     "I.414a -> I.407a": 4,
+     "I.414a -> I.409": 2,
+     "I.423b -> W.224": 2,
+     "I.419a -> DP.133": 2,
+     "R.412b -> I.407a": 1,
+     "R.412f -> R.403a": 1,
+     "R.412f -> P.103a": 1,
+     "I.414b -> I.407a": 1,
+     "IE.473 -> DP.134": 1,
+     "W.204 -> I.407a": 1,
+     "I.414a -> I.434a": 1,
+     "P.105 -> P.104": 1,
+     "W.239a -> I.407a": 1,
+     "IE.473 -> P.127": 1,
+     "R.411 -> I.407a": 1,
+     "R.415a -> P.127b": 1,
+     "I.426 -> I.425": 1,
+     "R.411 -> I.409": 1
+    }
+   },
+   "r1": {
+    "right": {
+     "n": 40,
+     "correct": 0,
+     "accuracy": 0.0
+    },
+    "right_without_small": {
+     "n": 40,
+     "correct": 0,
+     "accuracy": 0.0
+    },
+    "called_other": 0,
+    "unparsed": 7,
+    "read_as_another_code": 33,
+    "wrong": {
+     "I.414a -> I.434a": 3,
+     "I.414a -> I.407a": 3,
+     "R.412f -> I.407a": 2,
+     "IE.452 -> I.407a": 2,
+     "IE.473 -> None": 2,
+     "IE.465 -> I.407a": 2,
+     "I.423b -> W.224": 2,
+     "IE.452 -> None": 2,
+     "I.419a -> DP.135": 2,
+     "I.414a -> None": 2,
+     "R.412b -> I.407a": 1,
+     "I.414b -> I.407a": 1,
+     "IE.467 -> W.207c": 1,
+     "W.204 -> W.203b": 1,
+     "IE.474 -> I.407a": 1,
+     "IE.453b -> None": 1,
+     "P.105 -> P.104": 1,
+     "IE.470 -> I.434a": 1,
+     "I.414a -> I.409": 1,
+     "W.239a -> W.233": 1,
+     "R.411 -> I.407a": 1,
+     "R.415a -> I.434a": 1,
+     "IE.453a -> I.434a": 1,
+     "IE.471 -> W.245a": 1,
+     "I.426 -> I.425": 1,
+     "IE.471 -> I.434a": 1,
+     "I.414a -> R.302a": 1,
+     "R.411 -> R.302a": 1
+    }
+   },
+   "v2": {
+    "right": {
+     "n": 40,
+     "correct": 33,
+     "accuracy": 0.825
+    },
+    "right_without_small": {
+     "n": 40,
+     "correct": 33,
+     "accuracy": 0.825
+    },
+    "called_other": 33,
+    "unparsed": 0,
+    "read_as_another_code": 7,
+    "wrong": {
+     "R.412f -> R.403a": 2,
+     "I.423b -> W.224": 2,
+     "W.204 -> W.203b": 1,
+     "P.105 -> P.104": 1,
+     "W.239a -> W.233": 1
+    }
+   },
+   "by_kind": {
+    "guide": {
+     "n": 31,
+     "base": 12,
+     "r1": 0,
+     "v2": 29
+    },
+    "lane": {
+     "n": 6,
+     "base": 0,
+     "r1": 0,
+     "v2": 4
+    },
+    "other": {
+     "n": 3,
+     "base": 0,
+     "r1": 0,
+     "v2": 0
+    }
+   }
+  }
+ }
+}

@@ -1,0 +1,645 @@
+{
+ "smoke_test": false,
+ "best_checkpoint": "checkpoint-834",
+ "eligible_best": "checkpoint-834",
+ "verdict": "chọn checkpoint-834",
+ "r55_full": {
+  "n": 504,
+  "exact": 0.9623,
+  "exact_measurable": 0.9623,
+  "called_other": 0.004
+ },
+ "selection": {
+  "score": "mean(r55_exact, synth_exact, other_recall)",
+  "round1_r55_exact": 0.9702,
+  "round1_r55_exact_on": "the 504 R55 crops of dev.jsonl",
+  "round1_r55_exact_all_504": 0.9702,
+  "r55_dev_is_full": true,
+  "max_r55_drop": 0.01,
+  "max_r55_other_rate": 0.02,
+  "real_new": "reported only, never used to choose",
+  "table": {
+   "checkpoint-278": {
+    "step": 278,
+    "score": 0.8555,
+    "eligible": false,
+    "excluded_because": [
+     "R55-dev 0.8194 < 0.9602"
+    ]
+   },
+   "checkpoint-556": {
+    "step": 556,
+    "score": 0.9271,
+    "eligible": false,
+    "excluded_because": [
+     "R55-dev 0.9306 < 0.9602"
+    ]
+   },
+   "checkpoint-834": {
+    "step": 834,
+    "score": 0.9692,
+    "eligible": true,
+    "excluded_because": []
+   }
+  }
+ },
+ "checkpoints": {
+  "checkpoint-278": {
+   "step": 278,
+   "train_loss": 0.00021721955272369087,
+   "metrics": {
+    "r55_exact": 0.8194,
+    "r55_other_rate": 0.0099,
+    "synth_exact": 0.8222,
+    "other_recall": 0.925,
+    "real_new_exact_reported_only": 0.7222
+   }
+  },
+  "checkpoint-556": {
+   "step": 556,
+   "train_loss": 0.0006641998770646751,
+   "metrics": {
+    "r55_exact": 0.9306,
+    "r55_other_rate": 0.0099,
+    "synth_exact": 0.9407,
+    "other_recall": 0.91,
+    "real_new_exact_reported_only": 0.9444
+   }
+  },
+  "checkpoint-834": {
+   "step": 834,
+   "train_loss": 8.101092680590227e-05,
+   "metrics": {
+    "r55_exact": 0.9623,
+    "r55_other_rate": 0.004,
+    "synth_exact": 0.9704,
+    "other_recall": 0.975,
+    "real_new_exact_reported_only": 0.8889
+   }
+  }
+ },
+ "best_sets": {
+  "r55": {
+   "n": 504,
+   "exact": 0.9623,
+   "exact_measurable": 0.9623,
+   "family": 0.9683,
+   "called_other": 0.004,
+   "unparsed": 0,
+   "per_code": {
+    "I.407a": {
+     "n": 8,
+     "correct": 8,
+     "accuracy": 1.0
+    },
+    "I.409": {
+     "n": 6,
+     "correct": 6,
+     "accuracy": 1.0
+    },
+    "I.434a": {
+     "n": 14,
+     "correct": 12,
+     "accuracy": 0.8571
+    },
+    "P.102": {
+     "n": 27,
+     "correct": 27,
+     "accuracy": 1.0
+    },
+    "P.103a": {
+     "n": 3,
+     "correct": 3,
+     "accuracy": 1.0
+    },
+    "P.103c": {
+     "n": 8,
+     "correct": 8,
+     "accuracy": 1.0
+    },
+    "P.104": {
+     "n": 7,
+     "correct": 7,
+     "accuracy": 1.0
+    },
+    "P.106a": {
+     "n": 8,
+     "correct": 8,
+     "accuracy": 1.0
+    },
+    "P.106b": {
+     "n": 8,
+     "correct": 6,
+     "accuracy": 0.75
+    },
+    "P.117": {
+     "n": 9,
+     "correct": 9,
+     "accuracy": 1.0
+    },
+    "P.123a": {
+     "n": 2,
+     "correct": 2,
+     "accuracy": 1.0
+    },
+    "P.123b": {
+     "n": 8,
+     "correct": 8,
+     "accuracy": 1.0
+    },
+    "P.124a": {
+     "n": 8,
+     "correct": 8,
+     "accuracy": 1.0
+    },
+    "P.127": {
+     "n": 60,
+     "correct": 53,
+     "accuracy": 0.8833
+    },
+    "P.130": {
+     "n": 62,
+     "correct": 62,
+     "accuracy": 1.0
+    },
+    "P.131a": {
+     "n": 62,
+     "correct": 62,
+     "accuracy": 1.0
+    },
+    "R.302a": {
+     "n": 19,
+     "correct": 19,
+     "accuracy": 1.0
+    },
+    "R.303": {
+     "n": 8,
+     "correct": 8,
+     "accuracy": 1.0
+    },
+    "W.201a": {
+     "n": 9,
+     "correct": 9,
+     "accuracy": 1.0
+    },
+    "W.201b": {
+     "n": 9,
+     "correct": 9,
+     "accuracy": 1.0
+    },
+    "W.202a": {
+     "n": 6,
+     "correct": 2,
+     "accuracy": 0.3333
+    },
+    "W.203c": {
+     "n": 2,
+     "correct": 1,
+     "accuracy": 0.5
+    },
+    "W.205a": {
+     "n": 8,
+     "correct": 8,
+     "accuracy": 1.0
+    },
+    "W.205d": {
+     "n": 8,
+     "correct": 8,
+     "accuracy": 1.0
+    },
+    "W.207a": {
+     "n": 8,
+     "correct": 6,
+     "accuracy": 0.75
+    },
+    "W.207b": {
+     "n": 30,
+     "correct": 30,
+     "accuracy": 1.0
+    },
+    "W.207c": {
+     "n": 8,
+     "correct": 8,
+     "accuracy": 1.0
+    },
+    "W.208": {
+     "n": 7,
+     "correct": 6,
+     "accuracy": 0.8571
+    },
+    "W.210": {
+     "n": 3,
+     "correct": 3,
+     "accuracy": 1.0
+    },
+    "W.224": {
+     "n": 36,
+     "correct": 36,
+     "accuracy": 1.0
+    },
+    "W.225": {
+     "n": 13,
+     "correct": 13,
+     "accuracy": 1.0
+    },
+    "W.227": {
+     "n": 1,
+     "correct": 1,
+     "accuracy": 1.0
+    },
+    "W.233": {
+     "n": 6,
+     "correct": 6,
+     "accuracy": 1.0
+    },
+    "W.239b": {
+     "n": 8,
+     "correct": 8,
+     "accuracy": 1.0
+    },
+    "W.245a": {
+     "n": 15,
+     "correct": 15,
+     "accuracy": 1.0
+    }
+   },
+   "top_confusions": [
+    [
+     "P.127 -> DP.134",
+     6
+    ],
+    [
+     "P.106b -> P.106a",
+     2
+    ],
+    [
+     "W.207a -> W.205d",
+     2
+    ],
+    [
+     "I.434a -> OTHER",
+     2
+    ],
+    [
+     "W.202a -> W.246b",
+     1
+    ],
+    [
+     "W.202a -> W.219",
+     1
+    ],
+    [
+     "W.202a -> W.203b",
+     1
+    ],
+    [
+     "W.202a -> W.201a",
+     1
+    ],
+    [
+     "W.203c -> W.203b",
+     1
+    ],
+    [
+     "W.208 -> W.207a",
+     1
+    ],
+    [
+     "P.127 -> P.107a",
+     1
+    ]
+   ]
+  },
+  "synth": {
+   "n": 270,
+   "exact": 0.9704,
+   "exact_measurable": 0.9704,
+   "family": 0.9889,
+   "called_other": 0.0037,
+   "unparsed": 0,
+   "per_code": {
+    "DP.133": {
+     "n": 10,
+     "correct": 9,
+     "accuracy": 0.9
+    },
+    "DP.134": {
+     "n": 10,
+     "correct": 9,
+     "accuracy": 0.9
+    },
+    "P.107": {
+     "n": 10,
+     "correct": 10,
+     "accuracy": 1.0
+    },
+    "P.107b": {
+     "n": 10,
+     "correct": 10,
+     "accuracy": 1.0
+    },
+    "P.110a": {
+     "n": 10,
+     "correct": 10,
+     "accuracy": 1.0
+    },
+    "P.126": {
+     "n": 10,
+     "correct": 10,
+     "accuracy": 1.0
+    },
+    "P.127a": {
+     "n": 10,
+     "correct": 10,
+     "accuracy": 1.0
+    },
+    "P.127b": {
+     "n": 10,
+     "correct": 10,
+     "accuracy": 1.0
+    },
+    "P.127c": {
+     "n": 10,
+     "correct": 10,
+     "accuracy": 1.0
+    },
+    "P.131b": {
+     "n": 10,
+     "correct": 10,
+     "accuracy": 1.0
+    },
+    "P.131c": {
+     "n": 10,
+     "correct": 10,
+     "accuracy": 1.0
+    },
+    "R.122": {
+     "n": 10,
+     "correct": 10,
+     "accuracy": 1.0
+    },
+    "R.301a": {
+     "n": 10,
+     "correct": 10,
+     "accuracy": 1.0
+    },
+    "R.301b": {
+     "n": 10,
+     "correct": 10,
+     "accuracy": 1.0
+    },
+    "R.301f": {
+     "n": 10,
+     "correct": 10,
+     "accuracy": 1.0
+    },
+    "R.301g": {
+     "n": 10,
+     "correct": 9,
+     "accuracy": 0.9
+    },
+    "R.301h": {
+     "n": 10,
+     "correct": 10,
+     "accuracy": 1.0
+    },
+    "R.306": {
+     "n": 10,
+     "correct": 10,
+     "accuracy": 1.0
+    },
+    "R.307": {
+     "n": 10,
+     "correct": 10,
+     "accuracy": 1.0
+    },
+    "R.403a": {
+     "n": 10,
+     "correct": 9,
+     "accuracy": 0.9
+    },
+    "R.403b": {
+     "n": 10,
+     "correct": 10,
+     "accuracy": 1.0
+    },
+    "R.420": {
+     "n": 10,
+     "correct": 10,
+     "accuracy": 1.0
+    },
+    "R.421": {
+     "n": 10,
+     "correct": 10,
+     "accuracy": 1.0
+    },
+    "W.240": {
+     "n": 10,
+     "correct": 10,
+     "accuracy": 1.0
+    },
+    "W.246a": {
+     "n": 10,
+     "correct": 10,
+     "accuracy": 1.0
+    },
+    "W.246b": {
+     "n": 10,
+     "correct": 6,
+     "accuracy": 0.6
+    },
+    "W.246c": {
+     "n": 10,
+     "correct": 10,
+     "accuracy": 1.0
+    }
+   },
+   "top_confusions": [
+    [
+     "W.246b -> W.246c",
+     4
+    ],
+    [
+     "DP.133 -> R.302a",
+     1
+    ],
+    [
+     "DP.134 -> R.307",
+     1
+    ],
+    [
+     "R.301g -> R.301f",
+     1
+    ],
+    [
+     "R.403a -> OTHER",
+     1
+    ]
+   ]
+  },
+  "other": {
+   "n": 200,
+   "exact": 0.975,
+   "exact_measurable": 0.975,
+   "family": 0.975,
+   "called_other": 0.975,
+   "unparsed": 0,
+   "per_code": {
+    "OTHER": {
+     "n": 200,
+     "correct": 195,
+     "accuracy": 0.975
+    }
+   },
+   "top_confusions": [
+    [
+     "OTHER -> I.434a",
+     1
+    ],
+    [
+     "OTHER -> W.240",
+     1
+    ],
+    [
+     "OTHER -> P.102",
+     1
+    ],
+    [
+     "OTHER -> I.409",
+     1
+    ],
+    [
+     "OTHER -> R.403a",
+     1
+    ]
+   ]
+  },
+  "real_new": {
+   "n": 36,
+   "exact": 0.8889,
+   "exact_measurable": 0.8889,
+   "family": 0.9444,
+   "called_other": 0.0278,
+   "unparsed": 0,
+   "per_code": {
+    "DP.134": {
+     "n": 1,
+     "correct": 1,
+     "accuracy": 1.0
+    },
+    "P.107": {
+     "n": 4,
+     "correct": 3,
+     "accuracy": 0.75
+    },
+    "P.107b": {
+     "n": 2,
+     "correct": 2,
+     "accuracy": 1.0
+    },
+    "P.110a": {
+     "n": 6,
+     "correct": 6,
+     "accuracy": 1.0
+    },
+    "P.126": {
+     "n": 1,
+     "correct": 1,
+     "accuracy": 1.0
+    },
+    "P.127c": {
+     "n": 2,
+     "correct": 0,
+     "accuracy": 0.0
+    },
+    "P.131b": {
+     "n": 1,
+     "correct": 1,
+     "accuracy": 1.0
+    },
+    "P.131c": {
+     "n": 5,
+     "correct": 5,
+     "accuracy": 1.0
+    },
+    "R.122": {
+     "n": 1,
+     "correct": 1,
+     "accuracy": 1.0
+    },
+    "R.301a": {
+     "n": 1,
+     "correct": 0,
+     "accuracy": 0.0
+    },
+    "R.306": {
+     "n": 6,
+     "correct": 6,
+     "accuracy": 1.0
+    },
+    "R.403a": {
+     "n": 3,
+     "correct": 3,
+     "accuracy": 1.0
+    },
+    "R.420": {
+     "n": 1,
+     "correct": 1,
+     "accuracy": 1.0
+    },
+    "W.240": {
+     "n": 1,
+     "correct": 1,
+     "accuracy": 1.0
+    },
+    "W.246a": {
+     "n": 1,
+     "correct": 1,
+     "accuracy": 1.0
+    }
+   },
+   "top_confusions": [
+    [
+     "P.127c -> P.127b",
+     2
+    ],
+    [
+     "R.301a -> I.407a",
+     1
+    ],
+    [
+     "P.107 -> OTHER",
+     1
+    ]
+   ]
+  }
+ },
+ "dev_sizes": {
+  "r55": 504,
+  "synth": 270,
+  "other": 200,
+  "real_new": 36
+ },
+ "vlsp_attached": true,
+ "setup": {
+  "model": "unsloth/Qwen3.5-4B",
+  "revision": "3764fa359b9082ea5a1e4a5e3ac3aaf6e9671636",
+  "img_side": 256,
+  "max_new_tokens": 12,
+  "decoding": "greedy",
+  "enable_thinking": false,
+  "question_chars": 3247,
+  "prompt_tokens": 1449,
+  "weight_dtype": "float16",
+  "unsloth_forced_float32": true
+ },
+ "train": {
+  "lora_r": 16,
+  "epochs": 1.5,
+  "checkpoints": 3,
+  "batch": 2,
+  "grad_acc": 4,
+  "lr": 0.0002
+ },
+ "note": "dev chose the checkpoint, so its r55/synth/other scores are slightly optimistic; real_new was never used to choose"
+}

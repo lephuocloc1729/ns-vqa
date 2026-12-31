@@ -1,0 +1,454 @@
+{
+ "summary_of": "scores.json",
+ "kept": "aggregate figures only: per-image, per-sign and per-question entries, ids and read text removed",
+ "checkpoint": "checkpoint-556",
+ "step": 556,
+ "train_loss": 0.0006641998770646751,
+ "metrics": {
+  "r55_exact": 0.9306,
+  "r55_other_rate": 0.0099,
+  "synth_exact": 0.9407,
+  "other_recall": 0.91,
+  "real_new_exact_reported_only": 0.9444
+ },
+ "sets": {
+  "r55": {
+   "n": 504,
+   "exact": 0.9306,
+   "exact_measurable": 0.9306,
+   "family": 0.9563,
+   "called_other": 0.0099,
+   "unparsed": 0,
+   "per_code": {
+    "I.407a": {
+     "n": 8,
+     "correct": 8,
+     "accuracy": 1.0
+    },
+    "I.409": {
+     "n": 6,
+     "correct": 6,
+     "accuracy": 1.0
+    },
+    "I.434a": {
+     "n": 14,
+     "correct": 10,
+     "accuracy": 0.7143
+    },
+    "P.102": {
+     "n": 27,
+     "correct": 27,
+     "accuracy": 1.0
+    },
+    "P.103a": {
+     "n": 3,
+     "correct": 3,
+     "accuracy": 1.0
+    },
+    "P.103c": {
+     "n": 8,
+     "correct": 8,
+     "accuracy": 1.0
+    },
+    "P.104": {
+     "n": 7,
+     "correct": 7,
+     "accuracy": 1.0
+    },
+    "P.106a": {
+     "n": 8,
+     "correct": 7,
+     "accuracy": 0.875
+    },
+    "P.106b": {
+     "n": 8,
+     "correct": 6,
+     "accuracy": 0.75
+    },
+    "P.117": {
+     "n": 9,
+     "correct": 9,
+     "accuracy": 1.0
+    },
+    "P.123a": {
+     "n": 2,
+     "correct": 2,
+     "accuracy": 1.0
+    },
+    "P.123b": {
+     "n": 8,
+     "correct": 8,
+     "accuracy": 1.0
+    },
+    "P.124a": {
+     "n": 8,
+     "correct": 8,
+     "accuracy": 1.0
+    },
+    "P.127": {
+     "n": 60,
+     "correct": 58,
+     "accuracy": 0.9667
+    },
+    "P.130": {
+     "n": 62,
+     "correct": 61,
+     "accuracy": 0.9839
+    },
+    "P.131a": {
+     "n": 62,
+     "correct": 62,
+     "accuracy": 1.0
+    },
+    "R.302a": {
+     "n": 19,
+     "correct": 19,
+     "accuracy": 1.0
+    },
+    "R.303": {
+     "n": 8,
+     "correct": 8,
+     "accuracy": 1.0
+    },
+    "W.201a": {
+     "n": 9,
+     "correct": 1,
+     "accuracy": 0.1111
+    },
+    "W.201b": {
+     "n": 9,
+     "correct": 9,
+     "accuracy": 1.0
+    },
+    "W.202a": {
+     "n": 6,
+     "correct": 0,
+     "accuracy": 0.0
+    },
+    "W.203c": {
+     "n": 2,
+     "correct": 2,
+     "accuracy": 1.0
+    },
+    "W.205a": {
+     "n": 8,
+     "correct": 8,
+     "accuracy": 1.0
+    },
+    "W.205d": {
+     "n": 8,
+     "correct": 6,
+     "accuracy": 0.75
+    },
+    "W.207a": {
+     "n": 8,
+     "correct": 7,
+     "accuracy": 0.875
+    },
+    "W.207b": {
+     "n": 30,
+     "correct": 30,
+     "accuracy": 1.0
+    },
+    "W.207c": {
+     "n": 8,
+     "correct": 8,
+     "accuracy": 1.0
+    },
+    "W.208": {
+     "n": 7,
+     "correct": 4,
+     "accuracy": 0.5714
+    },
+    "W.210": {
+     "n": 3,
+     "correct": 1,
+     "accuracy": 0.3333
+    },
+    "W.224": {
+     "n": 36,
+     "correct": 36,
+     "accuracy": 1.0
+    },
+    "W.225": {
+     "n": 13,
+     "correct": 11,
+     "accuracy": 0.8462
+    },
+    "W.227": {
+     "n": 1,
+     "correct": 1,
+     "accuracy": 1.0
+    },
+    "W.233": {
+     "n": 6,
+     "correct": 5,
+     "accuracy": 0.8333
+    },
+    "W.239b": {
+     "n": 8,
+     "correct": 8,
+     "accuracy": 1.0
+    },
+    "W.245a": {
+     "n": 15,
+     "correct": 15,
+     "accuracy": 1.0
+    }
+   }
+  },
+  "synth": {
+   "n": 270,
+   "exact": 0.9407,
+   "exact_measurable": 0.9407,
+   "family": 0.9778,
+   "called_other": 0.0037,
+   "unparsed": 0,
+   "per_code": {
+    "DP.133": {
+     "n": 10,
+     "correct": 9,
+     "accuracy": 0.9
+    },
+    "DP.134": {
+     "n": 10,
+     "correct": 6,
+     "accuracy": 0.6
+    },
+    "P.107": {
+     "n": 10,
+     "correct": 10,
+     "accuracy": 1.0
+    },
+    "P.107b": {
+     "n": 10,
+     "correct": 10,
+     "accuracy": 1.0
+    },
+    "P.110a": {
+     "n": 10,
+     "correct": 10,
+     "accuracy": 1.0
+    },
+    "P.126": {
+     "n": 10,
+     "correct": 10,
+     "accuracy": 1.0
+    },
+    "P.127a": {
+     "n": 10,
+     "correct": 10,
+     "accuracy": 1.0
+    },
+    "P.127b": {
+     "n": 10,
+     "correct": 10,
+     "accuracy": 1.0
+    },
+    "P.127c": {
+     "n": 10,
+     "correct": 10,
+     "accuracy": 1.0
+    },
+    "P.131b": {
+     "n": 10,
+     "correct": 10,
+     "accuracy": 1.0
+    },
+    "P.131c": {
+     "n": 10,
+     "correct": 10,
+     "accuracy": 1.0
+    },
+    "R.122": {
+     "n": 10,
+     "correct": 10,
+     "accuracy": 1.0
+    },
+    "R.301a": {
+     "n": 10,
+     "correct": 10,
+     "accuracy": 1.0
+    },
+    "R.301b": {
+     "n": 10,
+     "correct": 10,
+     "accuracy": 1.0
+    },
+    "R.301f": {
+     "n": 10,
+     "correct": 10,
+     "accuracy": 1.0
+    },
+    "R.301g": {
+     "n": 10,
+     "correct": 9,
+     "accuracy": 0.9
+    },
+    "R.301h": {
+     "n": 10,
+     "correct": 10,
+     "accuracy": 1.0
+    },
+    "R.306": {
+     "n": 10,
+     "correct": 10,
+     "accuracy": 1.0
+    },
+    "R.307": {
+     "n": 10,
+     "correct": 10,
+     "accuracy": 1.0
+    },
+    "R.403a": {
+     "n": 10,
+     "correct": 9,
+     "accuracy": 0.9
+    },
+    "R.403b": {
+     "n": 10,
+     "correct": 10,
+     "accuracy": 1.0
+    },
+    "R.420": {
+     "n": 10,
+     "correct": 10,
+     "accuracy": 1.0
+    },
+    "R.421": {
+     "n": 10,
+     "correct": 10,
+     "accuracy": 1.0
+    },
+    "W.240": {
+     "n": 10,
+     "correct": 10,
+     "accuracy": 1.0
+    },
+    "W.246a": {
+     "n": 10,
+     "correct": 10,
+     "accuracy": 1.0
+    },
+    "W.246b": {
+     "n": 10,
+     "correct": 1,
+     "accuracy": 0.1
+    },
+    "W.246c": {
+     "n": 10,
+     "correct": 10,
+     "accuracy": 1.0
+    }
+   }
+  },
+  "other": {
+   "n": 200,
+   "exact": 0.91,
+   "exact_measurable": 0.91,
+   "family": 0.91,
+   "called_other": 0.91,
+   "unparsed": 0,
+   "per_code": {
+    "OTHER": {
+     "n": 200,
+     "correct": 182,
+     "accuracy": 0.91
+    }
+   }
+  },
+  "real_new": {
+   "n": 36,
+   "exact": 0.9444,
+   "exact_measurable": 0.9444,
+   "family": 1.0,
+   "called_other": 0.0,
+   "unparsed": 0,
+   "per_code": {
+    "DP.134": {
+     "n": 1,
+     "correct": 1,
+     "accuracy": 1.0
+    },
+    "P.107": {
+     "n": 4,
+     "correct": 4,
+     "accuracy": 1.0
+    },
+    "P.107b": {
+     "n": 2,
+     "correct": 2,
+     "accuracy": 1.0
+    },
+    "P.110a": {
+     "n": 6,
+     "correct": 6,
+     "accuracy": 1.0
+    },
+    "P.126": {
+     "n": 1,
+     "correct": 1,
+     "accuracy": 1.0
+    },
+    "P.127c": {
+     "n": 2,
+     "correct": 0,
+     "accuracy": 0.0
+    },
+    "P.131b": {
+     "n": 1,
+     "correct": 1,
+     "accuracy": 1.0
+    },
+    "P.131c": {
+     "n": 5,
+     "correct": 5,
+     "accuracy": 1.0
+    },
+    "R.122": {
+     "n": 1,
+     "correct": 1,
+     "accuracy": 1.0
+    },
+    "R.301a": {
+     "n": 1,
+     "correct": 1,
+     "accuracy": 1.0
+    },
+    "R.306": {
+     "n": 6,
+     "correct": 6,
+     "accuracy": 1.0
+    },
+    "R.403a": {
+     "n": 3,
+     "correct": 3,
+     "accuracy": 1.0
+    },
+    "R.420": {
+     "n": 1,
+     "correct": 1,
+     "accuracy": 1.0
+    },
+    "W.240": {
+     "n": 1,
+     "correct": 1,
+     "accuracy": 1.0
+    },
+    "W.246a": {
+     "n": 1,
+     "correct": 1,
+     "accuracy": 1.0
+    }
+   }
+  }
+ },
+ "smoke_test": false,
+ "dev_ids_sha256": "8047614af80e062c6f0ffe52b8742b86bdbd64f41df427a52d07ee71df8d79df",
+ "dev_sizes": {
+  "r55": 504,
+  "synth": 270,
+  "other": 200,
+  "real_new": 36
+ }
+}
