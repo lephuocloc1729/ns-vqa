@@ -1,0 +1,67 @@
+# Direction B, step 1 (committee, 2026-12-20): a one-class sign detector. YOLO finds every sign
+# ("sign"), and the stage-1 Qwen3.5-4B LoRA (qwen35_4b_signcode_lora.yaml) names each crop's code.
+# TRAINED (Kaggle, 2026-12-23), SCORED LOCALLY ON THE CPU: the Kaggle run trained all 60 epochs but
+# failed in its scoring cell (CUDA OOM), and its output kept only 500 files of the data copy, so
+# results.csv, fitness_log.jsonl and last.pt were lost. best.pt was downloaded and scored on the
+# Roboflow dev split by finetune/eval_yolo_local.py (WSL, CPU): docs/finetune/yolo_stage1/train_run.json
+# (eval_local_cpu). The weights are never committed (models/* is gitignored).
+#
+# Licences (to name in the thesis):
+# - Ultralytics (the training code and the pretrained yolo26m.pt it starts from): AGPL-3.0. The
+#   trained weights are a derived work under the same licence; using them in a service means
+#   offering its source under AGPL-3.0 (or buying an Ultralytics Enterprise licence).
+# - Roboflow "Vietnam-Traffic-Sign-Detection" v1: CC0 1.0 (its README.dataset.txt says "License:
+#   Public Domain").
+# - No VTSDB100 or TT100K image and no checkpoint of yolo26m_vtsdb100 is used.
+name: yolo26m_roboflow_sign
+path: models/yolo/yolo26m_roboflow_sign_best.pt
+status: trained
+classes:
+- sign
+init:
+  weights: yolo26m.pt               # official Ultralytics release (assets v8.4.0), downloaded by the notebook
+  sha256: 401cea9ab23ad19246ff7744859816bc599f350e93c9dd30367b6f0a0745d0b7   # downloaded again 2026-12-23
+    # (the Kaggle run's own record was lost); best.pt's train_args name yolo26m.pt
+framework: ultralytics==8.4.253 (pinned in the notebook)
+data:
+  source: Roboflow Universe, manha123a/vietnam-traffic-sign-detection-2i2j8-t8ohs, v1 (2024-11-05), COCO
+  licence: CC0 1.0 (Public Domain)
+  builder: finetune/prepare_yolo.py -> data/external/kaggle_yolo_signs.zip, a private Kaggle dataset
+  classes: every Roboflow class pooled into "sign"; by-eye corrections of prepare_crops kept when only
+    the code was wrong or unreadable; an image with a doubtful box (place wrong, or left out "by eye"
+    with no reason written) left out whole, so that no real sign is left unboxed
+  split: the sign crops' split (data/external/roboflow59_crops/sources.json), by video, near-duplicate
+    groups and same-road videos kept whole; units with no crop go to train (tests/test_prepare_yolo.py)
+  vlsp_overlap: none (finetune/check_external.py, 2026-12-21; all 3680 Roboflow images against VLSP
+    train, train_dev, public and private; private by hash count only)
+  images: see data/external/roboflow59_yolo/stats.json; frames resized to 1280 px on the long side,
+    plus one close-up per image (200-800 px, the sign filling 25-85% of the long side), train and dev
+training:
+  notebook: finetune/kaggle_yolo_signs.ipynb (Kaggle, 1 T4)
+  settings: imgsz 640, batch 12, up to 60 epochs, patience 20, seed 20261222, AMP; scale 0.7,
+    multi_scale 0.2, mosaic 1.0 with close_mosaic 15, translate 0.1, fliplr 0.5
+  chosen_by: highest mAP50 on the Roboflow dev split (owner, 2026-12-22; Test 2 scores at IoU 0.5); the notebook sets
+    Ultralytics' fitness (default mAP50-95) to mAP50, so best.pt and early stopping follow it
+  epochs_run: 60                    # no early stop
+  best_epoch: 53                    # highest dev mAP50 in train_results (0.97585); train_metrics.fitness = mAP50
+  checkpoint_checks: best.pt alone (train_metrics, train_results); "fitness = mAP50 at every epoch" not
+    checkable (fitness_log.jsonl lost); dev mAP50 validated again on the CPU 0.9758 (difference 0.00005)
+  dev:                              # Roboflow dev, imgsz 640, validated on the CPU (eval_yolo_local.py)
+    all:      {images: 1279, signs: 1855, precision: 0.9877, recall: 0.9434, map50: 0.9758, map50_95: 0.8206}
+    frames:   {images: 644, signs: 1143, precision: 0.9822, recall: 0.9187, map50: 0.9616, map50_95: 0.7970}
+    close_ups: {images: 635, signs: 712, precision: 0.9916, recall: 0.9923, map50: 0.9994, map50_95: 0.8569}
+  dev_at_thresholds:                # one prediction at conf 0.05, greedy match at IoU >= 0.5; precision / recall
+    all:       {0.1: [0.9096, 0.9714], 0.25: [0.9391, 0.9639], 0.4: [0.9627, 0.9590], 0.5: [0.9714, 0.9536]}
+    frames:    {0.1: [0.8662, 0.9571], 0.25: [0.9086, 0.9484], 0.4: [0.9447, 0.9414], 0.5: [0.9579, 0.9353]}
+    close_ups: {0.1: [0.9861, 0.9944], 0.25: [0.9902, 0.9888], 0.4: [0.9915, 0.9874], 0.5: [0.9929, 0.9831]}
+  train_minutes: 147.7              # train_results.time in best.pt; 2.46 min per epoch (median)
+  peak_vram_gb: null                # not recorded (the run's train_run.json was never written)
+  record: docs/finetune/yolo_stage1/train_run.json
+files:
+  best.pt:
+    sha256: 5fc43d8555789aac8fc88953aa71293ae1eebc3cb68e4db113adf9457555675b
+    size_bytes: 43999897
+    ultralytics: 8.4.253
+    date: 2026-12-23T10:09:23Z      # from the checkpoint
+test2: not run                      # eval/score_detection.py on VLSP train_dev boxes, with yolo26m_vtsdb100
+backup: null                        # after training

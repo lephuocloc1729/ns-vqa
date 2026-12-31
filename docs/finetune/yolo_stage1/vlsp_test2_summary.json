@@ -1,0 +1,28 @@
+{
+ "summary_of": "vlsp_test2.json",
+ "kept": "aggregate figures only: per-image, per-sign and per-question entries, ids and read text removed",
+ "images_labelled": 60,
+ "of_train_dev": 60,
+ "annotators": [
+  "An"
+ ],
+ "iou": 0.5,
+ "imgsz": 640,
+ "labels": {
+  "file": "data/annotations/vlsp_boxes_v1/boxes.jsonl",
+  "sha256": "9a42f30db7dfcfb96f1d3e8f3db3587de9164f99d31338d799f7d7899fd80161"
+ },
+ "scored": "signs: main-sign boxes, unreadable included; ignored: local notices (ignore_in_scoring) and plate boxes",
+ "models": {
+  "roboflow": {
+   "weights": "models/yolo/yolo26m_roboflow_sign_best.pt",
+   "weights_sha256": "5fc43d8555789aac8fc88953aa71293ae1eebc3cb68e4db113adf9457555675b",
+   "predict_seconds": 17.8
+  }
+ },
+ "reference_not_rerun": {
+  "model": "yolo26m_vtsdb100",
+  "images_with_no_sign_found": "23/40",
+  "note": "earlier check on 40 labelled train_dev images (docs/status.md); weights not on this machine, not run again"
+ }
+}

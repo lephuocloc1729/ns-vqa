@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="vi"><head><meta charset="utf-8"><title>Roboflow: duyệt khung bổ sung</title>
+<style>
+body{font:14px system-ui,sans-serif;margin:0;background:#1b1b1b;color:#eee}
+header{display:flex;gap:10px;align-items:center;padding:8px 12px;background:#2a2a2a;flex-wrap:wrap;position:sticky;top:0;z-index:2}
+button,select{font:inherit;padding:6px 10px;border-radius:6px;border:1px solid #555;background:#333;color:#eee;cursor:pointer}
+#grid{display:flex;flex-wrap:wrap;gap:10px;padding:12px}
+.tile{border:4px solid #555;border-radius:6px;background:#000;cursor:pointer;position:relative}
+.tile.yes{border-color:#2fbf4a}.tile.no{border-color:#c0392b}.tile.no canvas{opacity:.5}
+.tile.pick{outline:3px dashed #ffd400;outline-offset:2px}
+.tile .cap{position:absolute;left:4px;top:2px;font-size:12px;background:#000b;padding:1px 4px;border-radius:3px}
+#modal{display:none;position:fixed;inset:0;background:#000e;z-index:5;align-items:center;justify-content:center;flex-direction:column}
+#modal canvas{max-width:96vw;max-height:86vh;cursor:crosshair}
+.muted{color:#aaa}.kind{font-weight:bold;color:#ffb347}
+</style></head><body>
+<header>
+<select id="fsplit"><option value="all">dev + train</option><option value="dev">chỉ dev</option><option value="train">chỉ train</option></select>
+<select id="fkind"><option value="all">bảng + biển</option><option value="board">chỉ bảng</option><option value="sign">chỉ biển</option></select>
+<button id="prev">◀ (←)</button><span id="pos"></span><button id="next">(→) ▶</button>
+<button id="todo">Nhóm chưa xong (N)</button>
+<span>Loại: <span class="kind" id="kind"></span> <button id="kbtn">đổi (K)</button></span>
+<button id="b1" style="background:#1f5d2a">1 · Đúng</button>
+<button id="b2" style="background:#6d1f1f">2 · Sai</button>
+<span id="prog" class="muted"></span>
+</header>
+<p class="muted" style="margin:6px 12px">Mỗi nhóm là một vật đi qua các khung liền nhau (một vết). Khung đỏ: ứng viên; vàng: khung đã có.
+"Đúng" = bảng chỉ dẫn/bảng làn hoặc biển thật, quay mặt về đường. Bấm một ô để quyết riêng ô đó (lần 1: sai, lần 2: đúng, lần 3: bỏ);
+1/2 áp cho các ô chưa có quyết định rồi lưu. Ô đã lưu quyết định (kể cả ô đã vẽ lại khung) giữ nguyên; muốn đổi thì bấm riêng ô đó.
+Bấm đúp một ô để vẽ lại khung trên cả khung hình (Enter/1: lưu đúng với khung mới, 2: sai, Esc: đóng).</p>
+<div id="grid"></div>
+<div id="modal"><canvas id="big"></canvas><div class="muted">Kéo để vẽ lại khung · 1/Enter: đúng · 2: sai · Esc: đóng</div></div>
+<script>
+let G = [], C = {}, E = {}, ST = {}, V = [], vi = 0, PICK = {}, KIND = {}, IMG = {};
+const $ = id => document.getElementById(id), TILE = 240;
+async function boot() {
+  const d = await (await fetch("/api/data")).json();
+  G = d.groups; C = d.candidates; E = d.existing;
+  ST = await (await fetch("/api/state")).json();
+  $("fsplit").value = localStorage.getItem("eb_split") || "all";
+  $("fkind").value = localStorage.getItem("eb_kind") || "all";
+  refilter(true);
+}
+const boxDiff = (a, b) => a.some((v, i) => Math.abs(v - b[i]) > 0.6);
+// a saved decision is never overwritten by deciding the group (a track may join tiles decided earlier in
+// other groups); change one by clicking that tile
+const keeps = id => !!ST[id];
+const own = id => ST[id] && (ST[id].by === "tile" || ST[id].by === "edit" || (!ST[id].by && boxDiff(ST[id].box, C[id].box)));
+const groupDone = g => g.ids.every(id => ST[id]);
+const open = () => V.length ? G[V[vi]] : null;
+function unsettled(g) { return g ? g.ids.filter(id => !ST[id] || PICK[id]).length : 0; }
+function leaveOk() {
+  const n = unsettled(open());
+  return !n || confirm(`Nhóm này còn ${n} ô chưa lưu quyết định. Vẫn rời nhóm?`);
+}
+function refilter(first) {
+  if (!first && !leaveOk()) { $("fsplit").value = localStorage.getItem("eb_split") || "all"; $("fkind").value = localStorage.getItem("eb_kind") || "all"; return; }
+  localStorage.setItem("eb_split", $("fsplit").value); localStorage.setItem("eb_kind", $("fkind").value);
+  const s = $("fsplit").value, k = $("fkind").value;
+  V = G.map((g, i) => i).filter(i => (s === "all" || G[i].split === s) && (k === "all" || G[i].kind === k));
+  const f = V.findIndex(i => !groupDone(G[i])); vi = f < 0 ? 0 : f; render();
+}
+function go(k, ask = true) {
+  if (k === vi) return;
+  if (ask && !leaveOk()) return;
+  for (const id of (open() || {ids: []}).ids) delete PICK[id];
+  vi = Math.max(0, Math.min(V.length - 1, k)); render();
+}
+function img(id) { if (!IMG[id]) { IMG[id] = new Image(); IMG[id].src = "/img/" + encodeURIComponent(id) + ".jpg"; } return IMG[id]; }
+const kindOf = g => KIND[V[vi]] || g.kind;
+function render() {
+  const g = open(), grid = $("grid"); grid.innerHTML = "";
+  const done = V.filter(i => groupDone(G[i])).length;
+  $("prog").textContent = `xong ${done}/${V.length} nhóm · ${V.reduce((a, i) => a + G[i].ids.filter(id => !ST[id]).length, 0)} ô chưa duyệt`;
+  if (!g) { $("pos").textContent = "không có nhóm"; return; }
+  $("pos").textContent = `nhóm ${vi + 1}/${V.length} · ${g.split} · ${g.ids.length} ô`;
+  $("kind").textContent = kindOf(g) === "board" ? "bảng" : "biển";
+  for (const id of g.ids) {
+    const c = C[id], div = document.createElement("div"), cv = document.createElement("canvas");
+    div.className = "tile"; cv.width = TILE; cv.height = Math.round(TILE * 0.75); div.appendChild(cv);
+    const cap = document.createElement("div"); cap.className = "cap"; div.appendChild(cap);
+    const paint = () => {
+      const v = PICK[id] || (ST[id] && ST[id].verdict);
+      div.classList.remove("yes", "no", "pick"); if (v) div.classList.add(v); if (PICK[id]) div.classList.add("pick");
+      const s = ST[id];
+      cap.textContent = c.image.replace(/_png_rf_.*|_jpg_rf_.*/, "") + ` · ${c.score}` +
+        (PICK[id] ? ` · riêng: ${PICK[id] === "yes" ? "đúng" : "sai"} (chưa lưu)` : s ? ` · đã lưu: ${s.verdict === "yes" ? "đúng" : "sai"}${own(id) ? " (riêng)" : ""}` : "");
+    };
+    paint();
+    div.onclick = () => { PICK[id] = PICK[id] === undefined ? "no" : PICK[id] === "no" ? "yes" : undefined; if (PICK[id] === undefined) delete PICK[id]; paint(); };
+    div.ondblclick = e => { e.preventDefault(); delete PICK[id]; openEditor(id); };
+    grid.appendChild(div);
+    const im = img(c.image), draw = () => drawTile(cv, c, im);
+    im.complete ? draw() : im.addEventListener("load", draw, {once: true});
+  }
+}
+function drawTile(cv, c, im) {
+  const box = (ST[c.id] && ST[c.id].box) || c.box, ctx = cv.getContext("2d");
+  const bw = box[2] - box[0], bh = box[3] - box[1];
+  let w = Math.max(bw * 3, 220), h = w * cv.height / cv.width;
+  if (bh * 2 > h) { h = bh * 2.5; w = h * cv.width / cv.height; }
+  const x = (box[0] + box[2]) / 2 - w / 2, y = (box[1] + box[3]) / 2 - h / 2, s = cv.width / w;
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.drawImage(im, x, y, w, h, 0, 0, cv.width, cv.height);
+  ctx.lineWidth = 2; ctx.strokeStyle = "#ffd400";
+  for (const b of E[c.image] || []) ctx.strokeRect((b[0] - x) * s, (b[1] - y) * s, (b[2] - b[0]) * s, (b[3] - b[1]) * s);
+  ctx.strokeStyle = "#ff2d2d"; ctx.strokeRect((box[0] - x) * s, (box[1] - y) * s, bw * s, bh * s);
+}
+async function save(list) {
+  if (!list.length) return true;
+  const r = await fetch("/api/save", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(list)});
+  if (!r.ok) { alert("Không lưu được: " + (await r.text())); return false; }
+  for (const x of list) ST[x.candidate] = x;
+  return true;
+}
+async function decide(verdict) {
+  const g = open(); if (!g) return;
+  const kind = kindOf(g), list = [];
+  for (const id of g.ids) {
+    const box = (ST[id] && ST[id].box) || C[id].box;
+    if (PICK[id]) list.push({candidate: id, verdict: PICK[id], kind, box, by: "tile"});
+    else if (keeps(id)) continue;
+    else list.push({candidate: id, verdict, kind, box, by: "group"});
+  }
+  if (!(await save(list))) return;
+  for (const id of g.ids) delete PICK[id];
+  const next = V.findIndex((i, j) => j > vi && !groupDone(G[i]));
+  go(next < 0 ? Math.min(vi + 1, V.length - 1) : next, false);
+  render();
+}
+// ---- the editor: draw a new box on the whole frame; saved at once, as this tile's own decision
+let ED = null;
+function openEditor(id) {
+  const c = C[id], cv = $("big"), im = img(c.image);
+  ED = {id, box: ((ST[id] && ST[id].box) || c.box).slice(), drag: null};
+  $("modal").style.display = "flex";
+  const draw = () => {
+    cv.width = c.size[0]; cv.height = c.size[1];
+    const ctx = cv.getContext("2d"); ctx.drawImage(im, 0, 0);
+    ctx.lineWidth = Math.max(2, c.size[0] / 500);
+    ctx.strokeStyle = "#ffd400"; for (const b of E[c.image] || []) ctx.strokeRect(b[0], b[1], b[2] - b[0], b[3] - b[1]);
+    const b = ED.box; ctx.strokeStyle = "#ff2d2d"; ctx.strokeRect(b[0], b[1], b[2] - b[0], b[3] - b[1]);
+  };
+  ED.draw = draw; im.complete ? draw() : im.addEventListener("load", draw, {once: true});
+}
+function toImg(e) { const cv = $("big"), r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; }
+$("big").onmousedown = e => { ED.drag = toImg(e); };
+$("big").onmousemove = e => { if (ED && ED.drag) { const p = toImg(e); ED.box = [Math.min(ED.drag[0], p[0]), Math.min(ED.drag[1], p[1]), Math.max(ED.drag[0], p[0]), Math.max(ED.drag[1], p[1])]; ED.draw(); } };
+$("big").onmouseup = () => { if (ED) ED.drag = null; };
+async function closeEditor(verdict) {
+  if (verdict) {
+    const edited = boxDiff(ED.box, C[ED.id].box);
+    if (!(await save([{candidate: ED.id, verdict, kind: kindOf(open()), box: ED.box, by: edited ? "edit" : "tile"}]))) return;
+  }
+  $("modal").style.display = "none"; ED = null; render();
+}
+$("b1").onclick = () => decide("yes"); $("b2").onclick = () => decide("no");
+$("prev").onclick = () => go(vi - 1); $("next").onclick = () => go(vi + 1);
+$("todo").onclick = () => { const k = V.findIndex((i, j) => j > vi && !groupDone(G[i])); go(k < 0 ? V.findIndex(i => !groupDone(G[i])) : k); };
+$("kbtn").onclick = () => { KIND[V[vi]] = kindOf(open()) === "board" ? "sign" : "board"; render(); };
+$("fsplit").onchange = () => refilter(false); $("fkind").onchange = () => refilter(false);
+window.addEventListener("beforeunload", e => { if (Object.keys(PICK).length) e.preventDefault(); });
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "SELECT") return;
+  if (ED) {
+    if (e.key === "Escape") closeEditor(null);
+    else if (e.key === "1" || e.key === "Enter") closeEditor("yes");
+    else if (e.key === "2") closeEditor("no");
+    return;
+  }
+  if (e.key === "1") decide("yes"); else if (e.key === "2") decide("no");
+  else if (e.key === "ArrowLeft") go(vi - 1); else if (e.key === "ArrowRight") go(vi + 1);
+  else if (e.key === "n" || e.key === "N") $("todo").click();
+  else if (e.key === "k" || e.key === "K") $("kbtn").click();
+});
+boot();
+</script></body></html>

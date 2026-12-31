@@ -1,0 +1,82 @@
+# Direction B, step 1, round 2 (owner, 2026-12-29): the one-class sign detector ("sign") trained again
+# on the reviewed Roboflow set (more boards and far signs boxed), plus synthetic law_db pastes and the
+# 70 vlsp_train_clean images. Round 1 (yolo26m_roboflow_sign.yaml) is kept unchanged.
+# TRAINED (Kaggle, 1 T4, finished 2026-12-30), with finetune/kaggle_yolo_signs_v2.ipynb: results.csv,
+# fitness_log.jsonl and the run record were saved during training this time
+# (docs/finetune/yolo_stage2/). The weights are never committed (models/* is gitignored).
+#
+# Licences (to name in the thesis):
+# - Ultralytics (the training code and the pretrained yolo26m.pt it starts from): AGPL-3.0. The
+#   trained weights are a derived work under the same licence; using them in a service means
+#   offering its source under AGPL-3.0 (or buying an Ultralytics Enterprise licence).
+# - Roboflow "Vietnam-Traffic-Sign-Detection" v1: CC0 1.0 (Public Domain).
+# - law_db figures (QCVN 41:2024/BGTVT, from the VLSP 2025 dataset) and the 70 VLSP train images: used
+#   as training data only (owner, 2026-12-29 and 2026-12-30; CLAUDE.md, dataset rules); uploaded only
+#   to private Kaggle datasets, deleted after training (dates in docs/status.md).
+# - No VTSDB100 or TT100K image and no checkpoint of yolo26m_vtsdb100 is used.
+name: yolo26m_roboflow_sign_v2
+path: models/yolo/yolo26m_roboflow_sign_v2_best.pt
+status: trained
+classes:
+- sign
+init:
+  weights: yolo26m.pt               # official Ultralytics release (assets v8.4.0), not round 1's weights
+  sha256: 401cea9ab23ad19246ff7744859816bc599f350e93c9dd30367b6f0a0745d0b7   # recorded by the run
+framework: ultralytics==8.4.253 (pinned in the notebook); torch 2.11.0+cu130, CUDA 13.0, Python 3.13.16
+data:
+  builders: finetune/rebuild_yolo_extra.py --build (the reviewed Roboflow set), finetune/yolo_v2_data.py
+    synth --build and pack -> data/external/kaggle_yolo_signs_v2.zip (no VLSP file); yolo_v2_data.py vlsp
+    --build -> data/external/kaggle_yolo_v2_vlsp.zip (checked by check-vlsp, 2026-12-30)
+  stats_sha256: 9006165fe798cbb95eebd258bd5e5f84f07957506cbab62eeb272ff6b82ee589        # main zip's stats.json, as the run read it
+  vlsp_stats_sha256: d2a0827f4da4cb9796a077588bab9a664a8f6bb91929d2e8bf22258965466a4b   # VLSP zip's stats.json, as the run read it
+  sources: {roboflow_v2: true, synth: true, vlsp: true}
+  train:                            # images / "sign" boxes
+    roboflow_frames: [1827, 5998]
+    roboflow_close_ups: [1714, 2620]
+    synthetic: [624, 2021]          # law_db pastes on Roboflow TRAIN frames (guide 470, new codes 308, lane 149 pasted); seed 20261229
+    vlsp: [70, 192]                 # vlsp_train_clean, whole; local notices and plates not boxes
+    total: [4235, 10831]
+  train_frames_dropped: 383         # of 2210: an undecided board candidate left (with their close-ups)
+  dev:                              # the fixed v2 dev (files sha256 31fa3e3e…, Roboflow only)
+    frames: [644, 1779]
+    close_ups: [640, 924]
+  split: the round-1 split (by video, near-duplicate groups and same-road videos kept whole)
+  vlsp_overlap: none in Roboflow (finetune/check_external.py, 2026-12-21); the 70 VLSP images are all in
+    the clean finetune train (data/splits/vlsp_finetune.json), none in train_dev, validation, public or private
+training:
+  notebook: finetune/kaggle_yolo_signs_v2.ipynb (made by finetune/make_nb_v2.py; Kaggle, 1 T4)
+  settings: round 1's, unchanged: imgsz 640, batch 12, up to 60 epochs, patience 20, seed 20261222, AMP;
+    scale 0.7, multi_scale 0.2, mosaic 1.0 with close_mosaic 15, translate 0.1, fliplr 0.5
+  chosen_by: highest mAP50 on the v2 dev (owner, 2026-12-22); Ultralytics' fitness set to mAP50, so
+    best.pt and early stopping follow it
+  epochs_run: 56                    # early stop: no better dev mAP50 for 20 epochs after epoch 36
+  best_epoch: 36                    # dev mAP50 0.92783 (results.csv, fitness_log.jsonl, best.pt train_metrics agree)
+  checkpoint_checks: fitness = mAP50 at every epoch (fitness_log.jsonl); results.csv and fitness_log agree
+    on every epoch; best.pt's train_metrics.fitness 0.92783 = the best epoch's mAP50
+  dev:                              # v2 dev, imgsz 640, best.pt validated in the notebook
+    all:       {images: 1284, signs: 2703, precision: 0.924, recall: 0.8722, map50: 0.9279, map50_95: 0.7798}
+    frames:    {images: 644, signs: 1779, precision: 0.9203, recall: 0.8434, map50: 0.9116, map50_95: 0.7694}
+    close_ups: {images: 640, signs: 924, precision: 0.9538, recall: 0.9145, map50: 0.9506, map50_95: 0.7992}
+  dev_at_thresholds:                # one prediction at conf 0.05, greedy match at IoU >= 0.5; precision / recall
+    all:       {0.1: [0.817, 0.9216], 0.25: [0.8738, 0.9016], 0.4: [0.9038, 0.8861], 0.5: [0.9179, 0.8764]}
+    frames:    {0.1: [0.7851, 0.914], 0.25: [0.8512, 0.8909], 0.4: [0.8851, 0.8702], 0.5: [0.9021, 0.86]}
+    close_ups: {0.1: [0.8845, 0.9361], 0.25: [0.9191, 0.9221], 0.4: [0.9401, 0.9167], 0.5: [0.948, 0.908]}
+  round1_on_v2_dev:                 # round 1's best.pt on the same v2 dev labels (docs/finetune/yolo_stage1/dev_v2_labels.json)
+    all: {precision: 0.971, recall: 0.694, map50: 0.716}
+    at_0.25: [0.981, 0.690]
+  train_minutes: 143.8              # the run's record; 2.55 min per epoch (median); plan estimate was 146.5 for 60 epochs
+  peak_vram_gb: 11.34
+  record: docs/finetune/yolo_stage2/train_run.json (also results.csv, fitness_log.jsonl, args.yaml, sources.json, stats.json)
+files:
+  best.pt:
+    sha256: c210078a87beae5b09fce0c688ed8a764008b44309ca66e22e28b58ccac6f376
+    size_bytes: 43999385
+    ultralytics: 8.4.253
+    date: 2026-12-30T18:03:40Z      # from the checkpoint
+test2:                              # eval/score_detection.py, VLSP train_dev, CPU in WSL (2026-12-31); never used to tune
+  record: docs/finetune/yolo_stage2/vlsp_test2_r2.json   # round 1 re-run in the same pass, equal to yolo_stage1/vlsp_test2.json
+  images: 60
+  signs: 109
+  iou: 0.5
+  at_0.25: {recall: 0.9083, found: 99, extra: 39, images_none_found: 1}   # round 1: 0.5413, 59, 21, 19
+backup: null

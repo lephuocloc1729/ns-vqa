@@ -1,0 +1,164 @@
+{
+  "what": "a trained detector scored again on another dev set's labels (finetune/eval_yolo_local.py --rescore)",
+  "weights": {
+    "path": "yolo26m_roboflow_sign_best.pt",
+    "sha256": "5fc43d8555789aac8fc88953aa71293ae1eebc3cb68e4db113adf9457555675b",
+    "date": "2026-12-23T10:09:23.306287+00:00",
+    "dev_map50_in_checkpoint": 0.97585,
+    "note": "the checkpoint's own figure is on the dev labels it was trained with"
+  },
+  "data": {
+    "zip": "yolo_v2_dev.zip",
+    "zip_sha256": "751bb7e0006a5d26ef5239743bb68f268c3fa2709bb2ee15c5487610b38490b3",
+    "stats_sha256": "c159fed09bd140cc01db1c00fe5914ac92222e2860abba373e67fe87ce5260e1",
+    "dev_files_sha256": "31fa3e3e5cb25671289dd8e2c5026b41256887a50d54a20e203cac1fd9bf70cb",
+    "splits": {
+      "dev_frame": {
+        "images": 644,
+        "boxes": 1779
+      },
+      "dev_zoom": {
+        "images": 640,
+        "boxes": 924
+      }
+    }
+  },
+  "scored_on": {
+    "device": "cpu",
+    "date": "2026-12-29",
+    "ultralytics": "8.4.253",
+    "torch": "2.16.0+cpu",
+    "seconds": {
+      "val_dev_seconds": 454.2,
+      "val_dev_frame_seconds": 139.1,
+      "val_dev_zoom_seconds": 212.5,
+      "predict_seconds": 311.1
+    }
+  },
+  "dev": {
+    "dev": {
+      "precision": 0.9712,
+      "recall": 0.6937,
+      "map50": 0.7163,
+      "map50_95": 0.5979
+    },
+    "dev_frame": {
+      "precision": 0.9647,
+      "recall": 0.6604,
+      "map50": 0.6778,
+      "map50_95": 0.5632
+    },
+    "dev_zoom": {
+      "precision": 0.9778,
+      "recall": 0.764,
+      "map50": 0.7883,
+      "map50_95": 0.6641
+    }
+  },
+  "dev_at_thresholds": {
+    "iou": 0.5,
+    "predicted_at_conf": 0.05,
+    "dev": [
+      {
+        "conf": 0.1,
+        "precision": 0.9527,
+        "recall": 0.7,
+        "found": 1892,
+        "signs": 2703,
+        "detections": 1986
+      },
+      {
+        "conf": 0.25,
+        "precision": 0.9811,
+        "recall": 0.69,
+        "found": 1865,
+        "signs": 2703,
+        "detections": 1901
+      },
+      {
+        "conf": 0.4,
+        "precision": 0.988,
+        "recall": 0.673,
+        "found": 1819,
+        "signs": 2703,
+        "detections": 1841
+      },
+      {
+        "conf": 0.5,
+        "precision": 0.9928,
+        "recall": 0.6652,
+        "found": 1798,
+        "signs": 2703,
+        "detections": 1811
+      }
+    ],
+    "dev_frame": [
+      {
+        "conf": 0.1,
+        "precision": 0.9422,
+        "recall": 0.6689,
+        "found": 1190,
+        "signs": 1779,
+        "detections": 1263
+      },
+      {
+        "conf": 0.25,
+        "precision": 0.9799,
+        "recall": 0.6571,
+        "found": 1169,
+        "signs": 1779,
+        "detections": 1193
+      },
+      {
+        "conf": 0.4,
+        "precision": 0.9903,
+        "recall": 0.6341,
+        "found": 1128,
+        "signs": 1779,
+        "detections": 1139
+      },
+      {
+        "conf": 0.5,
+        "precision": 0.9964,
+        "recall": 0.6251,
+        "found": 1112,
+        "signs": 1779,
+        "detections": 1116
+      }
+    ],
+    "dev_zoom": [
+      {
+        "conf": 0.1,
+        "precision": 0.971,
+        "recall": 0.7597,
+        "found": 702,
+        "signs": 924,
+        "detections": 723
+      },
+      {
+        "conf": 0.25,
+        "precision": 0.9831,
+        "recall": 0.7532,
+        "found": 696,
+        "signs": 924,
+        "detections": 708
+      },
+      {
+        "conf": 0.4,
+        "precision": 0.9843,
+        "recall": 0.7478,
+        "found": 691,
+        "signs": 924,
+        "detections": 702
+      },
+      {
+        "conf": 0.5,
+        "precision": 0.9871,
+        "recall": 0.7424,
+        "found": 686,
+        "signs": 924,
+        "detections": 695
+      }
+    ]
+  }
+}

@@ -1,0 +1,175 @@
+{
+ "summary_of": "stats.json",
+ "kept": "aggregate figures only: per-image, per-sign and per-question entries, ids and read text removed",
+ "source": "Roboflow 'Vietnam-Traffic-Sign-Detection' v1 (License: Public Domain), universe.roboflow.com/manha123a/vietnam-traffic-sign-detection-2i2j8-t8ohs",
+ "split_from": "data/external/roboflow59_crops/sources.json (finetune/prepare_crops.py)",
+ "crops_status": "ALLOWED to train: overlap check with VLSP train, train_dev, public and private run on 2026-12-21 (0 Roboflow images matched); required tests passed (2026-12-21T15:56)",
+ "vlsp_overlap": {
+  "checked": "2026-12-21",
+  "roboflow_images_compared": 3680,
+  "matches": {
+   "train": 0,
+   "train_dev": 0,
+   "public": 0,
+   "private": 0
+  }
+ },
+ "rebuilt_from": "finetune/prepare_yolo.py plan + finetune/rebuild_yolo_extra.py",
+ "extra_boxes": {
+  "candidates_file": "reports\\roboflow_extra_boxes\\candidates.json",
+  "decisions": 4704,
+  "accepted": 3004,
+  "train_frames_before": 2210,
+  "train_frames_dropped": 383,
+  "train_frames_dropped_share": 0.1733,
+  "dev_frames": 644,
+  "dev_undecided": {
+   "boards": 0,
+   "signs": 0,
+   "frames": 0
+  },
+  "train_sign_candidates_undecided_ignored": 59,
+  "frames_dropped": {
+   "train": 383
+  },
+  "boxes_added": {
+   "train_board": 1861,
+   "dev_board": 544,
+   "train_sign": 329,
+   "dev_sign": 92
+  },
+  "results_file": "data/annotations/roboflow_extra_boxes_v1.jsonl",
+  "results_sha256": "f782563337b20c1962c445e9e23d8e300a86b868a95c7e595303905b2dca1cf7"
+ },
+ "max_side": 1280,
+ "zooms_per_image": 1,
+ "seed": 20261222,
+ "per_image_seed": true,
+ "written_splits": [
+  "train",
+  "dev"
+ ],
+ "dev_files_sha256": "31fa3e3e5cb25671289dd8e2c5026b41256887a50d54a20e203cac1fd9bf70cb",
+ "splits": {
+  "train_frame": {
+   "images_without_box": 0,
+   "videos_or_scenes": 161,
+   "image_long_side_px": {
+    "min": 1280,
+    "median": 1280,
+    "max": 1280
+   },
+   "box_long_side_px": {
+    "p5": 12.6,
+    "p25": 38.7,
+    "median": 81.9,
+    "p75": 153.7,
+    "p95": 308.5
+   },
+   "box_long_side_px_bins": {
+    "0-16": 522,
+    "16-32": 746,
+    "32-64": 1186,
+    "64-128": 1590,
+    "128-256": 1451,
+    "256+": 503
+   },
+   "box_share_of_image_long_side_bins": {
+    "0-0.05": 2454,
+    "0.05-0.15": 2593,
+    "0.15-0.4": 901,
+    "0.4+": 50
+   }
+  },
+  "train_zoom": {
+   "images_without_box": 0,
+   "videos_or_scenes": 161,
+   "image_long_side_px": {
+    "min": 200,
+    "median": 247,
+    "max": 788
+   },
+   "box_long_side_px": {
+    "p5": 51.8,
+    "p25": 88.7,
+    "median": 128.5,
+    "p75": 172.0,
+    "p95": 306.3
+   },
+   "box_long_side_px_bins": {
+    "0-16": 4,
+    "16-32": 42,
+    "32-64": 235,
+    "64-128": 1022,
+    "128-256": 1081,
+    "256+": 236
+   },
+   "box_share_of_image_long_side_bins": {
+    "0-0.05": 5,
+    "0.05-0.15": 114,
+    "0.15-0.4": 1012,
+    "0.4+": 1489
+   }
+  },
+  "dev_frame": {
+   "images_without_box": 0,
+   "videos_or_scenes": 51,
+   "image_long_side_px": {
+    "min": 1280,
+    "median": 1280,
+    "max": 1280
+   },
+   "box_long_side_px": {
+    "p5": 23.0,
+    "p25": 53.4,
+    "median": 90.6,
+    "p75": 171.3,
+    "p95": 358.3
+   },
+   "box_long_side_px_bins": {
+    "0-16": 26,
+    "16-32": 142,
+    "32-64": 413,
+    "64-128": 568,
+    "128-256": 422,
+    "256+": 208
+   },
+   "box_share_of_image_long_side_bins": {
+    "0-0.05": 581,
+    "0.05-0.15": 827,
+    "0.15-0.4": 354,
+    "0.4+": 17
+   }
+  },
+  "dev_zoom": {
+   "images_without_box": 0,
+   "videos_or_scenes": 51,
+   "image_long_side_px": {
+    "min": 200,
+    "median": 253,
+    "max": 793
+   },
+   "box_long_side_px": {
+    "p5": 52.2,
+    "p25": 90.9,
+    "median": 132.3,
+    "p75": 181.2,
+    "p95": 321.9
+   },
+   "box_long_side_px_bins": {
+    "0-16": 0,
+    "16-32": 16,
+    "32-64": 77,
+    "64-128": 348,
+    "128-256": 384,
+    "256+": 99
+   },
+   "box_share_of_image_long_side_bins": {
+    "0-0.05": 1,
+    "0.05-0.15": 51,
+    "0.15-0.4": 332,
+    "0.4+": 540
+   }
+  }
+ }
+}
