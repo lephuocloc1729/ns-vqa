@@ -274,8 +274,9 @@ def test_p127a_carries_its_time_panel_as_a_time_plate():
 
 def test_every_template_cuts_as_declared():
     try:
-        R.SY.figure_dir()
-    except Exception:
+        if not R.SY.figure_dir().is_dir():
+            pytest.skip("law_db not on this machine")
+    except Exception:                  # no annotate_boxes server module or no dataset path
         pytest.skip("law_db not on this machine")
     for _, fig, i, of in R.PLAIN:
         R.cut(fig, i, of)

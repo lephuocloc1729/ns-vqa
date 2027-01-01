@@ -46,7 +46,8 @@ jobs:
           # janus_swi built here against the SWI-Prolog just installed, never a cached wheel built
           # against another version (a cached one broke CI when the PPA was down, 2026-11-23)
           pip install --no-cache-dir --force-reinstall --no-deps 'janus-swi>=1.5'
-          pip install -e '.[dev,api]' ruff
+          # eval: Pillow and numpy, imported by the fine-tuning data and Test 1-3 tests (finetune/, eval/)
+          pip install -e '.[dev,api,eval]' ruff
 
       - name: Lint (ruff)
         run: ruff check vqa app eval tests tools

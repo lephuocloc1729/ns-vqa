@@ -13,7 +13,7 @@ needs_data = pytest.mark.skipif(not ms.TRAIN_QUESTIONS.exists(), reason="no loca
 
 
 def q(i: int, image: str) -> dict:
-    return {"id": f"train_{i}", "image_id": image, "question_type": "Natural QA"}
+    return {"id": f"q{i}", "image_id": image, "question_type": "Natural QA"}   # not a train id: the repo names none of the validation set
 
 
 def test_whole_groups_and_their_questions_are_left_out():
@@ -22,10 +22,10 @@ def test_whole_groups_and_their_questions_are_left_out():
                           {"split": "private", "image_id": "p1"}]},
               {"images": [{"split": "train", "image_id": "d"}, {"split": "train", "image_id": "a"}]},
               {"images": [{"split": "train", "image_id": "e"}, {"split": "train", "image_id": "f"}]}]
-    out = ms.build(questions, groups, {"images": ["a"], "questions": ["train_1", "train_2"]},
+    out = ms.build(questions, groups, {"images": ["a"], "questions": ["q1", "q2"]},
                    {"images": [], "questions": []})
     assert out["train"]["images"] == ["e", "f"]
-    assert out["train"]["questions"] == ["train_6", "train_7"]
+    assert out["train"]["questions"] == ["q6", "q7"]
     assert out["left_out"]["images"] == {"dev": 1, "same duplicate group as dev": 1,
                                          "same duplicate group as private": 2}
     assert "p1" not in json.dumps(out)
