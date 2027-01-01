@@ -36,8 +36,11 @@ Chủ dự án cho phép upload ảnh cắt vlsp_train_clean và ảnh tổng h�
 ## 5. Chạy lại Test 3, chỉ thay bước đọc
 
 1. Trên máy: `python eval/vlsp_test3.py notebook-readft --adapter-sha256 <best_adapter_sha256 trong after.json>`
-   → `finetune/kaggle_vlsp_test3_readft.ipynb` (79 trên 148 khung được đọc lại; mã lấy từ câu trả lời đã lưu của Test 3).
-2. Kaggle: gắn dataset Test 3 cũ (`kaggle_vlsp_test3.zip`, đúng bản đã chạy) và adapter vừa chọn (dataset Private), GPU T4, Run All.
+   → `finetune/kaggle_vlsp_test3_readft.ipynb` (79 trên 148 khung được đọc lại; mã lấy từ câu trả lời đã lưu của Test 3)
+   và `eval/runs/vlsp_test3/readft_jobs.json` (danh sách khung; chỉ ở máy, không commit). Notebook không nhúng danh sách này:
+   nó đọc file từ input và kiểm tra số khung và sha256.
+2. Kaggle: gắn dataset Test 3 cũ (`kaggle_vlsp_test3.zip`, đúng bản đã chạy) kèm `readft_jobs.json` (cùng dataset Private)
+   và adapter vừa chọn (dataset Private), GPU T4, Run All.
 3. Tải `results_test3_readft/reads_ft.jsonl` về `eval/runs/vlsp_test3/kaggle/`, rồi:
    `python eval/vlsp_test3.py report --predictions eval/runs/vlsp_test3/kaggle/predictions.jsonl --reads eval/runs/vlsp_test3/kaggle/reads.jsonl --reads-ft eval/runs/vlsp_test3/kaggle/reads_ft.jsonl`
    → `docs/finetune/test3_yolo_qwen/vlsp_test3_readft.json` và `eval/runs/vlsp_test3/scenes_readft/`. Không chỉnh gì theo kết quả.

@@ -83,6 +83,11 @@ MIN_SIDE_B2 = 18            # px, profile b2: boxes with a shorter short side ar
 PROFILES = {"b1": {"min_side": None, "board_family": False},
             "b2": {"min_side": MIN_SIDE_B2, "board_family": True}}
 DEFAULT_PROFILE = "b1"
+# Where a scene's auxiliary plates come from (owner, 2027-01-01: "adapter" for the package given to the other group).
+# all: every reply's plates (b1 and b2 as they were); adapter: only the reading adapter's (read_ft) plates; the boxes
+# the base model reads (OTHER, guide boards, lane boards, and every box when no read_ft reply is given) keep their text,
+# directions and lanes but no plate; none: no plate at all. Plates are removed from the reply before the sign is built.
+PLATES_SOURCES = ("all", "adapter", "none")
 
 
 def keep_box(box: list[float], profile: str = DEFAULT_PROFILE) -> bool:
@@ -329,12 +334,14 @@ def sign_entry(code_label: Any, read: dict | None, box: list[float], rank: int, 
 
 
 def assemble(scene_id: str, items: list[dict], image_size: tuple[int, int],
-             catalog: Catalog | None = None, profile: str = DEFAULT_PROFILE) -> Assembled:
+             catalog: Catalog | None = None, profile: str = DEFAULT_PROFILE, plates_source: str = "all") -> Assembled:
     """items: [{"id", "box": [x0, y0, x1, y1], "code": the code model's label, "read": the reading
     reply's text, optionally "read_ft": the reading adapter's reply}] for one image. Returns the scene
     (schema 1.3 when a guide board was read)."""
     catalog = catalog or load_catalog()
     prof = PROFILES[profile]
+    if plates_source not in PLATES_SOURCES:
+        raise ValueError(f"plates_source {plates_source!r} is not one of {PLATES_SOURCES}")
     items = [it for it in items if keep_box(list(map(float, it["box"])), profile)]
     boxes = [list(map(float, it["box"])) for it in items]
     rk = ranks(boxes)
@@ -347,6 +354,8 @@ def assemble(scene_id: str, items: list[dict], image_size: tuple[int, int],
             unread.append(it["id"])
         if ft and read is not None:
             read = {k: read[k] for k in READ_FT_FIELDS if k in read}
+        if read is not None and (plates_source == "none" or (plates_source == "adapter" and not ft)):
+            read = {k: v for k, v in read.items() if k != "plates"}
         taken: dict = {}
         s, board = sign_entry(it.get("code"), read, b, r, side(b, image_size[0]), catalog, taken,
                               board_family=prof["board_family"])

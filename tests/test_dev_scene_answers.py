@@ -250,3 +250,29 @@ def test_full_run_reuses_grades_and_sheets_only_new_answers(tmp_path):
                 json.loads((second / "hand_grading_new_key.json").read_text(encoding="utf-8"))["rows"])
     out = S.score(second)
     assert out["hand×gold"]["points"] == 1.0 and out["other×gold"]["points"] == 0.0
+
+
+def test_grades_of_a_reuse_run_and_of_several_runs(tmp_path):
+    qs = {"q1": {"id": "q1", "image_id": "img_a", "question": "Biển gì?", "answer": "Cấm rẽ trái"},
+          "q2": {"id": "q2", "image_id": "img_a", "question": "Biển gì nữa?", "answer": "Cấm rẽ trái"}}
+    first = tmp_path / "first"                                       # a plain graded run
+    rows, key = S.hand_rows([rec("q1", "a", "p", "Biển A")], qs, seed=1)
+    rows[0]["grade"] = "1"
+    write_sheet(first, "hand_grading", rows, key)
+    second = tmp_path / "second"                                     # a --reuse-grades run: reused + new sheet
+    second.mkdir()
+    (second / "reused_grades.json").write_text(json.dumps(
+        {"grades": [{"id": "q1", "text": "Biển A", "grade": 1.0, "from": "first"}]}), encoding="utf-8")
+    rows, key = S.hand_rows([rec("q2", "b", "p", "Biển B")], qs, seed=2)
+    rows[0]["grade"] = "0.5"
+    write_sheet(second, "hand_grading_new", rows, key)
+    assert S.run_grades(second) == {("q1", "Biển A"): 1.0, ("q2", "Biển B"): 0.5}
+    grades, source = S.merged_grades([first, second])
+    assert grades == {("q1", "Biển A"): 1.0, ("q2", "Biển B"): 0.5}
+    assert source == {("q1", "Biển A"): "first", ("q2", "Biển B"): "second"}
+    third = tmp_path / "third"                                       # the same answer graded otherwise: stop
+    rows, key = S.hand_rows([rec("q1", "a", "p", "Biển A")], qs, seed=3)
+    rows[0]["grade"] = "0"
+    write_sheet(third, "hand_grading", rows, key)
+    with pytest.raises(SystemExit, match="graded"):
+        S.merged_grades([first, third])

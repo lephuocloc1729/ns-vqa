@@ -324,17 +324,37 @@ def reused_grades(records: list[dict], old: dict[tuple[str, str], float], source
     return [{"id": i, "text": t, "grade": old[(i, t)], "from": source} for i, t in need if (i, t) in old]
 
 
+def run_grades(run_dir: Path) -> dict[tuple[str, str], float]:
+    """Every grade a graded run holds: its filled hand_grading.csv, or, for a --reuse-grades run, the grades it
+    reused plus its filled hand_grading_new.csv."""
+    run_dir = Path(run_dir)
+    if not (run_dir / "reused_grades.json").exists():
+        return graded(run_dir)
+    reused = json.loads((run_dir / "reused_grades.json").read_text(encoding="utf-8"))["grades"]
+    hand = {(g["id"], g["text"]): float(g["grade"]) for g in reused}
+    if json.loads((run_dir / "hand_grading_new_key.json").read_text(encoding="utf-8"))["rows"]:
+        hand.update(graded(run_dir, "hand_grading_new"))
+    return hand
+
+
+def merged_grades(runs: list[Path]) -> tuple[dict[tuple[str, str], float], dict[tuple[str, str], str]]:
+    """The grades of several graded runs; the same answer graded differently in two of them stops the run."""
+    grades, source = {}, {}
+    for run_dir in runs:
+        for k, g in run_grades(run_dir).items():
+            if k in grades and grades[k] != g:
+                raise SystemExit(f"question {k[0]}: the same answer is graded {grades[k]} in {source[k]} "
+                                 f"and {g} in {Path(run_dir).name}")
+            if k not in grades:
+                grades[k], source[k] = g, Path(run_dir).name
+    return grades, source
+
+
 def score(run_dir: Path) -> dict[str, Any]:
     """Accuracy on decided per source pair: (auto right + hand grades) / decided, from the owner's filled sheet
     (a --reuse-grades run: the reused grades plus hand_grading_new.csv)."""
     run_dir = Path(run_dir)
-    if (run_dir / "reused_grades.json").exists():
-        reused = json.loads((run_dir / "reused_grades.json").read_text(encoding="utf-8"))["grades"]
-        hand = {(g["id"], g["text"]): float(g["grade"]) for g in reused}
-        if json.loads((run_dir / "hand_grading_new_key.json").read_text(encoding="utf-8"))["rows"]:
-            hand.update(graded(run_dir, "hand_grading_new"))
-    else:
-        hand = graded(run_dir)
+    hand = run_grades(run_dir)
     records = [json.loads(l) for l in (run_dir / "answers.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
     out = {}
     for pair in sorted({(r["scenes"], r["programs"]) for r in records}):
@@ -408,7 +428,7 @@ def sha256_path(path: Path) -> str:
 
 def run(scene_paths: dict[str, Path], program_paths: dict[str, Path], profile: str = DEFAULT_PROFILE,
         label: str = "run", out_dir: Path = OUT, questions: list[dict] | None = None, engine=None,
-        reuse: Path | None = None) -> Path:
+        reuse: Path | list[Path] | None = None) -> Path:
     from app.api.profiles import PROFILES
     from vqa.pipeline import PipelineConfig
     cfg = PipelineConfig(**PROFILES[profile], answer_fallback=False)
@@ -441,11 +461,12 @@ def run(scene_paths: dict[str, Path], program_paths: dict[str, Path], profile: s
     seed = int(hashlib.sha256(made.encode()).hexdigest()[:8], 16)
     sheet, todo = "hand_grading", records
     if reuse is not None:
-        old = graded(reuse)
-        kept = reused_grades(records, old, Path(reuse).name)
+        reuse = [Path(reuse)] if isinstance(reuse, (str, Path)) else [Path(x) for x in reuse]
+        old, source = merged_grades(reuse)
+        kept = [{**g, "from": source[(g["id"], g["text"])]} for g in reused_grades(records, old, "")]
         done = {(g["id"], g["text"]) for g in kept}
         (run_dir / "reused_grades.json").write_text(json.dumps(
-            {"from": str(reuse), "rule": "same question id and exactly the same answer text", "grades": kept},
+            {"from": ", ".join(map(str, reuse)), "rule": "same question id and exactly the same answer text", "grades": kept},
             ensure_ascii=False, indent=1), encoding="utf-8")
         sheet, todo = "hand_grading_new", [r for r in records if (r["id"], r["text"]) not in done]
         print(f"reused grades: {len(kept)}")
@@ -459,7 +480,7 @@ def run(scene_paths: dict[str, Path], program_paths: dict[str, Path], profile: s
     print(f"{sheet}.csv: {len(rows)} rows to grade")
     n_reused = len(kept) if reuse is not None else None
     if reuse is not None:
-        meta["reuse_grades"] = str(reuse)
+        meta["reuse_grades"] = ", ".join(map(str, reuse))
     (run_dir / "report.md").write_text(report_md(summary, meta, n_reused), encoding="utf-8")
     print(report_md(summary, meta, n_reused))
     print(f"-> {run_dir}")
@@ -474,7 +495,8 @@ def main() -> None:
     r.add_argument("--programs", action="append", required=True, help="name=path (repeat)")
     r.add_argument("--profile", default=DEFAULT_PROFILE)
     r.add_argument("--label", default="run")
-    r.add_argument("--reuse-grades", help="a graded run folder: its grades are reused for identical answers")
+    r.add_argument("--reuse-grades", action="append",
+                   help="a graded run folder (repeat for several): its grades are reused for identical answers")
     c = sub.add_parser("check-programs", help="ids against train_dev, wire.py and validator; nothing fixed")
     c.add_argument("path")
     t = sub.add_parser("strip-plates", help="copy a scene folder without any sign plates")
@@ -486,7 +508,7 @@ def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
     if args.cmd == "run":
         run(_named(args.scenes, "scenes"), _named(args.programs, "programs"), args.profile, args.label,
-            reuse=Path(args.reuse_grades) if args.reuse_grades else None)
+            reuse=[Path(x) for x in args.reuse_grades] if args.reuse_grades else None)
     elif args.cmd == "check-programs":
         from vqa.reasoning.engine import Engine
         print(json.dumps(check_programs(Path(args.path), load_questions(), Engine()), ensure_ascii=False, indent=1))

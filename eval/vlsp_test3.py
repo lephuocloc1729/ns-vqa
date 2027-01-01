@@ -489,11 +489,21 @@ def cmd_notebook(args) -> Path:
     return NOTEBOOK
 
 
+JOBS_NAME = "readft_jobs.json"
+JOBS_FILE = RUN / JOBS_NAME
+
+
+def jobs_sha256(jobs: list[dict]) -> str:
+    return hashlib.sha256(json.dumps(jobs, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+
+
 def notebook_readft(adapter_sha: str, r2_notebook: dict, jobs: list[dict], n_boxes: int, zip_sha: str) -> dict:
     """The Test 3 rerun: the same zip (kaggle_vlsp_test3.zip), only the reading step changes. The round-2
     codes are the stored answers (embedded, model outputs only); the boxes the pipeline routes to the reading
     adapter are read again by Qwen3.5-4B + the read_ft_v1 LoRA with that code's prompt. OTHER and board
-    boxes keep the stored base readings. Install, model loading and the adapter attach are Test 1 round 2's."""
+    boxes keep the stored base readings. Install, model loading and the adapter attach are Test 1 round 2's.
+    The jobs (box ids, stored codes, prompts) are not embedded: the notebook reads them from the input file
+    JOBS_NAME (written by cmd_notebook_readft, local only) and checks their count and sha256."""
     sys.path.insert(0, str(ROOT / "finetune"))
     import read_ft_data as RF
     src = ["".join(c["source"]) for c in r2_notebook["cells"]]
@@ -505,14 +515,16 @@ def notebook_readft(adapter_sha: str, r2_notebook: dict, jobs: list[dict], n_box
 # Test 3, chạy lại CHỈ bước đọc: adapter đọc số và biển phụ (read_ft_v1)
 
 Dùng **đúng** `kaggle_vlsp_test3.zip` của Test 3 (sha256 `{zip_sha[:16]}…`): cùng khung YOLO v2, cùng ảnh cắt đọc `reads/`.
-Mã biển là câu trả lời đã lưu của adapter mã lần 2 ({T1R2.CHECKPOINT}), nhúng trong ô cấu hình (không chạy lại).
+Mã biển là câu trả lời đã lưu của adapter mã lần 2 ({T1R2.CHECKPOINT}), trong file đầu vào `{JOBS_NAME}` (không chạy lại;
+không nhúng trong notebook, notebook kiểm tra số khung và sha256 của file).
 Chỉ {len(jobs)} trên {n_boxes} khung được đọc lại: khung có mã trong danh mục, không phải bảng chỉ dẫn (I., IE.) hay mã làn
 (`vqa/perception/direction_b.uses_read_ft`). OTHER và các bảng giữ câu đọc của model gốc đã lưu.
 
 Model: Qwen3.5-4B gốc + LoRA `read_ft_v1` (notebook tự tìm file adapter có đúng sha256). Prompt: `prompts/direction_b/read_ft_v1`
 với mã và tên biển của khung. Greedy, tắt thinking, tối đa {t['max_new_tokens']} token, ảnh cạnh dài {t['img_side']} như lúc train.
 
-**Input:** dataset Test 3 (`kaggle_vlsp_test3.zip`, Private, xoá sau khi chạy) và adapter read_ft_v1 được chọn.
+**Input:** dataset Test 3 (`kaggle_vlsp_test3.zip`, Private, xoá sau khi chạy), file `{JOBS_NAME}` (tạo cùng notebook, tải lên
+cùng dataset Private, xoá sau khi chạy) và adapter read_ft_v1 được chọn.
 **Output:** `results_test3_readft/reads_ft.jsonl` và `run.json`. Chấm trên máy:
 `python eval/vlsp_test3.py report --predictions … --reads … --reads-ft reads_ft.jsonl` (kết quả không dùng để chỉnh gì).
 """
@@ -534,11 +546,12 @@ ADAPTER_TENSORS = {T1R2.ADAPTER_TENSORS}   # cùng cấu hình LoRA với lần 
 N_BOXES = {n_boxes}
 assert len(ADAPTER_SHA256) == 64, "chưa điền ADAPTER_SHA256 (sau khi train read_ft và chọn checkpoint)"
 
-# khung đọc lại: id, mã đã lưu (adapter mã lần 2), câu hỏi của mã đó
-JOBS = {json.dumps(jobs, ensure_ascii=False)}
-JOBS_SHA256 = "{hashlib.sha256(json.dumps(jobs, ensure_ascii=False, sort_keys=True).encode()).hexdigest()}"
-assert hashlib.sha256(json.dumps(JOBS, ensure_ascii=False, sort_keys=True).encode()).hexdigest() == JOBS_SHA256
+# khung đọc lại (id, mã đã lưu của adapter mã lần 2, câu hỏi của mã đó): đọc từ file đầu vào {JOBS_NAME},
+# không nhúng trong notebook; ô Input kiểm tra số khung và sha256 của danh sách
+N_JOBS = {len(jobs)}
+JOBS_SHA256 = "{jobs_sha256(jobs)}"
 
+JOBS_NAME = "{JOBS_NAME}"
 WORK = Path("/kaggle/working")
 RESULTS = WORK / "results_test3_readft"
 RESULTS.mkdir(parents=True, exist_ok=True)
@@ -568,6 +581,11 @@ candidates = sorted(INP.rglob("adapter_model.safetensors"))
 matching = [p for p in candidates if sha256_file(p) == ADAPTER_SHA256]
 assert matching, f"không file adapter nào trong {len(candidates)} file có sha256 {ADAPTER_SHA256[:12]}…"
 ADAPTER = matching[0].parent
+
+JOBS = json.loads(one(INP.rglob(JOBS_NAME), JOBS_NAME).read_text(encoding="utf-8"))
+assert len(JOBS) == N_JOBS, f"{JOBS_NAME}: {len(JOBS)} khung, cần {N_JOBS}"
+assert hashlib.sha256(json.dumps(JOBS, ensure_ascii=False, sort_keys=True).encode()).hexdigest() == JOBS_SHA256, \
+    f"{JOBS_NAME} khác danh sách khung của notebook (sha256)"
 
 index = json.loads((DATA / "index.json").read_text(encoding="utf-8"))
 by_id = {b["id"]: b for b in index["boxes"]}
@@ -690,6 +708,8 @@ def cmd_notebook_readft(args) -> Path:
     nb = notebook_readft(args.adapter_sha256, json.loads(NOTEBOOK_R2.read_text(encoding="utf-8")), jobs,
                          index["count"], sha256_file(ZIP) if ZIP.exists() else "")
     NOTEBOOK_FT.write_text(json.dumps(nb, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    JOBS_FILE.write_text(json.dumps(jobs, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    print(f"{JOBS_FILE.relative_to(ROOT)}: {len(jobs)} jobs; upload it with the Test 3 dataset (local only, never committed)")
     print(f"{NOTEBOOK_FT.relative_to(ROOT)}: {len(nb['cells'])} cells; {len(jobs)} of {index['count']} boxes read again; "
           f"adapter sha256 {'set' if len(args.adapter_sha256) == 64 else 'NOT SET (fill in after training)'}")
     return NOTEBOOK_FT
@@ -864,7 +884,7 @@ def visual_of(code: str, catalog) -> dict | None:
 def evaluate_content(per_sign: list[dict], extras: list[dict], labels: dict[str, list[dict]],
                      reads: dict[str, str], rows: list[dict], preds: dict[str, dict], catalog,
                      sizes: dict[str, tuple[int, int]], reads_ft: dict[str, str] | None = None,
-                     profile: str = "b1") -> dict:
+                     profile: str = "b1", plates_source: str = "all") -> dict:
     """labels: image -> its labelled sign boxes, in the order of score_detection.ground_truth's signs.
     reads_ft: the reading adapter's replies (Test 3 rerun); a box whose predicted code the pipeline routes to
     the adapter (direction_b.uses_read_ft) takes its value, unit and plates from it, as the pipeline does;
@@ -876,6 +896,9 @@ def evaluate_content(per_sign: list[dict], extras: list[dict], labels: dict[str,
     for i in routed:
         got = DB.parse_read(reads_ft[i])
         parsed_vp[i] = {k: got[k] for k in DB.READ_FT_FIELDS if k in got} if got is not None else None
+    for i, p in parsed_vp.items():                # the plates the scene keeps (direction_b.PLATES_SOURCES)
+        if p is not None and (plates_source == "none" or (plates_source == "adapter" and i not in routed)):
+            parsed_vp[i] = {k: v for k, v in p.items() if k != "plates"}
     # the pipeline's scenes: one per image, every YOLO box in row order
     scenes, sign_of = {}, {}
     by_image: dict[str, list[dict]] = {}
@@ -884,7 +907,7 @@ def evaluate_content(per_sign: list[dict], extras: list[dict], labels: dict[str,
     for image_id, rs in by_image.items():
         items = [{"id": r["id"], "box": r["box"], "code": preds[r["id"]]["pred"], "read": reads.get(r["id"]),
                   **({"read_ft": reads_ft[r["id"]]} if r["id"] in routed else {})} for r in rs]
-        a = DB.assemble(image_id, items, sizes[image_id], catalog, profile=profile)
+        a = DB.assemble(image_id, items, sizes[image_id], catalog, profile=profile, plates_source=plates_source)
         scenes[image_id] = a
         if a.scene is not None:
             for k, r in enumerate(rs, 1):
@@ -1131,10 +1154,11 @@ def cmd_report(args) -> dict:
     if getattr(args, "reads_ft", None):
         reads_ft = {i: t for i, t in load_reads_ft(Path(args.reads_ft), preds, catalog).items() if i in kept}
     preds_kept = {i: p for i, p in preds.items() if i in kept}
+    plates_source = getattr(args, "plates_source", None) or "all"
     cres = evaluate_content(res["per_sign"], res["extras"], raw_labels, reads, rows, preds_kept, catalog, sizes,
-                            reads_ft, profile=profile)
+                            reads_ft, profile=profile, plates_source=plates_source)
     scenes = cres.pop("_scenes")
-    scenes_dir, summary_path = output_paths(profile, reads_ft is not None)
+    scenes_dir, summary_path = output_paths(profile, reads_ft is not None, plates_source)
     scenes_dir.mkdir(parents=True, exist_ok=True)
     for image_id in det["images"]:
         a = scenes.get(image_id)
@@ -1154,6 +1178,9 @@ def cmd_report(args) -> dict:
         summary["test"] = ("Test 3 rerun, reading step only (owner, 2026-12-31): the same zip, YOLO boxes and round-2 codes; "
                            "coded non-board boxes read by the read_ft_v1 adapter, OTHER and boards by the base model")
         summary["reads_ft_sha256"] = sha256_file(Path(args.reads_ft))
+    if plates_source != "all":
+        summary["test"] += f"; plates from {plates_source} only" if plates_source == "adapter" else "; no plates"
+        summary["plates_source"] = plates_source
     if profile != "b1":
         summary["test"] += f"; perception profile {profile}"
         summary["profile"] = {"name": profile, **DB.PROFILES[profile], "boxes_dropped": len(all_ids) - len(kept),
@@ -1171,15 +1198,13 @@ def cmd_report(args) -> dict:
     return summary
 
 
-def output_paths(profile: str, read_ft: bool) -> tuple[Path, Path]:
-    """Where a report writes: each profile and reading step has its own scenes folder and summary,
-    so a b2 run never overwrites the b1 (Test 3) outputs."""
-    if profile == "b1":
+def output_paths(profile: str, read_ft: bool, plates_source: str = "all") -> tuple[Path, Path]:
+    """Where a report writes: each profile, reading step and plates source has its own scenes folder and
+    summary, so a b2 run never overwrites the b1 (Test 3) outputs."""
+    if profile == "b1" and plates_source == "all":
         return (SCENES_FT, SUMMARY_FT) if read_ft else (SCENES, SUMMARY)
-    scenes, summary = RUN / f"scenes_{profile}", SUMMARY.with_name(f"vlsp_test3_{profile}.json")
-    if read_ft:
-        scenes, summary = RUN / f"scenes_{profile}_readft", SUMMARY.with_name(f"vlsp_test3_{profile}_readft.json")
-    return scenes, summary
+    name = profile + ("_readft" if read_ft else "") + ("" if plates_source == "all" else f"_plates_{plates_source}")
+    return RUN / f"scenes_{name}", SUMMARY.with_name(f"vlsp_test3_{name}.json")
 
 
 def read_ft_jobs(preds: dict[str, dict], catalog) -> list[dict]:
@@ -1221,6 +1246,8 @@ def main(argv: list[str] | None = None) -> None:
     r.add_argument("--profile", choices=("b1", "b2"), default="b1",
                    help="perception profile (direction_b.PROFILES); b2 writes scenes_b2 and vlsp_test3_b2.json")
     r.add_argument("--reads-ft", help="reads_ft.jsonl of the rerun (reading adapter); writes the _readft outputs")
+    r.add_argument("--plates-source", choices=("all", "adapter", "none"), default="all",
+                   help="direction_b.PLATES_SOURCES: adapter keeps only the reading adapter's plates (_plates_adapter outputs)")
     n = sub.add_parser("notebook-readft")
     n.add_argument("--adapter-sha256", default=READ_FT_ADAPTER_SHA256,
                    help="sha256 of the chosen read_ft adapter (after.json); empty: the notebook refuses to run")

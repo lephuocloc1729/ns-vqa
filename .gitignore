@@ -90,4 +90,4 @@ docs/finetune/yolo_stage2/vlsp_test2_r2.json
 docs/finetune/yolo_stage2/stats.json
 docs/finetune/yolo_stage2/fitness_log.jsonl
 docs/finetune/yolo_stage2/results.csv
-finetune/kaggle_vlsp_test3_readft.ipynb
+docs/finetune/stage2_read_ft/checkpoints/*/scores.json

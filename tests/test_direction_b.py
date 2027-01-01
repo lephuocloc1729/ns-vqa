@@ -247,3 +247,36 @@ def test_b2_records_the_guide_family_of_an_other_board_and_b1_does_not():
 def test_b2_bad_json_still_left_out():
     a = D.assemble("x", [item("d1", [10, 10, 60, 60], "P.127", '{"value": ')], (300, 200), CAT, profile="b2")
     assert a.scene.signs[0].value is None and a.unread == ["d1"]
+
+
+def test_plates_source_adapter_keeps_only_the_adapters_plates():
+    """Owner, 2027-01-01: plates_source = adapter. OTHER, guide boards and lane boards keep what the base model read
+    (text, directions, lanes) but none of its plates; coded signs keep the reading adapter's plates."""
+    plate = [{"kind": "text", "text": "CHỢ"}]
+    board = {"entries": [{"text": "THÀNH PHỐ A", "direction": "left"}]}
+    lanes = [{"lane": 1, "vehicles": ["car"], "max_speed": 80}, {"lane": 2, "vehicles": ["truck"], "max_speed": 60}]
+    ft = {"value": 60, "unit": "km/h", "plates": [{"kind": "time", "text": "6h-22h",
+                                                  "time_windows": [{"start": "06:00", "end": "22:00"}]}]}
+    items = [
+        {**item("d1", [10, 10, 50, 50], "P.127", {"kind": "sign", "value": 50, "plates": plate}), "read_ft": json.dumps(ft)},
+        item("d2", [60, 10, 100, 50], "OTHER", {"kind": "sign", "shape": "circle", "border": "red", "background": "white",
+                                                "plates": plate}),
+        item("d3", [110, 10, 250, 100], "OTHER", {"kind": "guide_board", "shape": "rectangle", "border": "white",
+                                                  "background": "blue", "board": board, "plates": plate}),
+        item("d4", [10, 110, 90, 160], "OTHER", {"kind": "lane_board", **BLUE, "lanes": lanes, "plates": plate}),
+        item("d5", [110, 110, 150, 150], "P.106b", {"kind": "sign", "value": 10, "plates": plate}),   # no read_ft reply
+    ]
+    a = D.assemble("x", items, (300, 200), CAT, profile="b2", plates_source="adapter")
+    s = {x.id: x for x in a.scene.signs}
+    assert s["s1"].value == 60 and [p.kind.value for p in s["s1"].plates] == ["time"]          # the adapter's plate
+    assert s["s2"].code == "UNKNOWN" and s["s2"].plates == [] and s["s2"].border.value == "red"  # look kept, plate gone
+    assert s["s3"].plates == [] and [e.text for e in a.scene.guide_boards[0].entries] == ["THÀNH PHỐ A"]
+    assert s["s4"].code == "R.415a" and s["s4"].plates == [] and [r.lane for r in s["s4"].lanes] == [1, 2]
+    assert s["s5"].value == 10 and s["s5"].plates == []                  # read by the base model only: no plate
+    everything = D.assemble("x", items, (300, 200), CAT, profile="b2")               # default "all": as before
+    assert [x.id for x in everything.scene.signs if x.plates] == ["s1", "s2", "s4", "s5"]   # a guide board never has plates
+    nothing = D.assemble("x", items, (300, 200), CAT, profile="b2", plates_source="none")
+    assert not any(x.plates for x in nothing.scene.signs) and nothing.scene.signs[0].value == 60
+    import pytest
+    with pytest.raises(ValueError):
+        D.assemble("x", items, (300, 200), CAT, plates_source="readft")

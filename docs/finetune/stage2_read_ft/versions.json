@@ -1,0 +1,17 @@
+{
+ "torch": "2.11.0+cu130",
+ "torchvision": "0.26.0+cu130",
+ "xformers": "0.0.36",
+ "triton": "3.6.0",
+ "unsloth": "2026.12.13",
+ "unsloth_zoo": "2026.12.10",
+ "transformers": "5.2.0",
+ "trl": "0.22.2",
+ "tokenizers": "0.22.2",
+ "peft": "0.18.1",
+ "accelerate": "1.13.0",
+ "datasets": "4.8.5",
+ "bitsandbytes": "0.49.2",
+ "torchao": "0.16.0",
+ "huggingface_hub": "1.33.0"
+}

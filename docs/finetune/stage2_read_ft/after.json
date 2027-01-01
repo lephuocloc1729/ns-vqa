@@ -1,0 +1,106 @@
+{
+ "smoke_test": false,
+ "verdict": "chọn checkpoint-368",
+ "best_checkpoint": "checkpoint-368",
+ "least_inventing_if_none": null,
+ "best_adapter_sha256": "8ce5f4d574a23e19e9f3a64f70a5215abf544a5d0735fe4e65e0d5ad6c5224af",
+ "formula": "mean(value_real, plates_real, value_synth, plates_synth) - (invented_real + invented_synth) / 2",
+ "invent_cap": 0.05,
+ "json_floor": 0.98,
+ "table": [
+  {
+   "name": "checkpoint-184",
+   "step": 184,
+   "score": 0.7827,
+   "eligible": true,
+   "real": {
+    "n": 72,
+    "json": 1.0,
+    "value": 1.0,
+    "plates": 0.375,
+    "invented": 0.0,
+    "value_n": 19,
+    "plates_n": 8,
+    "no_plate_n": 64
+   },
+   "synth": {
+    "n": 200,
+    "json": 1.0,
+    "value": 0.9908,
+    "plates": 0.7808,
+    "invented": 0.0079,
+    "value_n": 109,
+    "plates_n": 73,
+    "no_plate_n": 127
+   }
+  },
+  {
+   "name": "checkpoint-368",
+   "step": 368,
+   "score": 0.8198,
+   "eligible": true,
+   "real": {
+    "n": 72,
+    "json": 1.0,
+    "value": 1.0,
+    "plates": 0.375,
+    "invented": 0.0,
+    "value_n": 19,
+    "plates_n": 8,
+    "no_plate_n": 64
+   },
+   "synth": {
+    "n": 200,
+    "json": 1.0,
+    "value": 1.0,
+    "plates": 0.9041,
+    "invented": 0.0,
+    "value_n": 109,
+    "plates_n": 73,
+    "no_plate_n": 127
+   }
+  },
+  {
+   "name": "checkpoint-552",
+   "step": 552,
+   "score": 0.8192,
+   "eligible": true,
+   "real": {
+    "n": 72,
+    "json": 1.0,
+    "value": 1.0,
+    "plates": 0.375,
+    "invented": 0.0,
+    "value_n": 19,
+    "plates_n": 8,
+    "no_plate_n": 64
+   },
+   "synth": {
+    "n": 200,
+    "json": 1.0,
+    "value": 1.0,
+    "plates": 0.9178,
+    "invented": 0.0079,
+    "value_n": 109,
+    "plates_n": 73,
+    "no_plate_n": 127
+   }
+  }
+ ],
+ "dev_sizes": {
+  "synth": 200,
+  "real": 72
+ },
+ "vlsp_attached": true,
+ "train": {
+  "lora_r": 16,
+  "epochs": 2,
+  "checkpoints": 3,
+  "batch": 2,
+  "grad_acc": 4,
+  "lr": 0.0002,
+  "samples": 2200,
+  "real_train_repeat": 4
+ },
+ "note": "dev chose the checkpoint; its dev scores are slightly optimistic. train_dev is used only by the Test 3 rerun"
+}

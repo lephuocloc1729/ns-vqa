@@ -167,6 +167,9 @@ def test_profile_b2_writes_its_own_outputs():
     b2ft = T3.output_paths("b2", True)
     assert len({T3.SCENES, T3.SCENES_FT, T3.SCENES_B2, b2ft[0]}) == 4
     assert len({T3.SUMMARY, T3.SUMMARY_FT, T3.SUMMARY_B2, b2ft[1]}) == 4
+    ad = T3.output_paths("b2", True, "adapter")                          # plates_source adapter: its own outputs
+    assert ad[0].name == "scenes_b2_readft_plates_adapter" and ad[1].name == "vlsp_test3_b2_readft_plates_adapter.json"
+    assert T3.output_paths("b2", True, "all") == b2ft
 
 
 def test_profile_b2_scene_numbers_follow_the_kept_boxes():

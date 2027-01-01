@@ -1,0 +1,99 @@
+# Stage 2, the short reading fine-tune (owner, 2026-12-31; docs/status.md, "Short reading fine-tune"):
+# a LoRA adapter that makes Qwen3.5-4B read only the number on one recognised sign and its auxiliary
+# plates, as short JSON {"value", "unit", "plates"}. The pipeline uses it for coded signs that are not
+# boards (vqa/perception/direction_b.uses_read_ft); OTHER, guide boards and lane boards stay with the
+# base model. The adapter files are never committed (models/* is gitignored): models/README.md says how
+# to check a copy. Written by hand from the Kaggle output (results_readft/, downloaded 2027-01-01).
+#
+# FIGURES ARE ON THE DEV SETS FIXED BEFORE TRAINING: 200 synthetic crops (law_db figures pasted on
+# Roboflow DEV frames, own seed) and 72 real VLSP train crops (vlsp_train_clean, images not in train).
+# train_dev was not used; it is read only by the Test 3 rerun. The dev sets chose the checkpoint, so
+# their scores are slightly optimistic.
+#
+# Licences (to name in the thesis):
+# - Qwen3.5-4B (unsloth/Qwen3.5-4B, a copy of Qwen/Qwen3.5-4B): Apache-2.0.
+# - Roboflow "Vietnam-Traffic-Sign-Detection" v1: CC0 1.0 (Public Domain), as background frames.
+# - law_db figures (QCVN 41:2024/BGTVT, a Vietnamese technical regulation) as synthetic training data.
+name: qwen35_4b_read_ft_lora
+path: models/qwen35_4b_read_ft_lora/
+kind: PEFT LoRA adapter (peft 0.18.1), task CAUSAL_LM
+version: read_ft_v1
+base_model:
+  id: unsloth/Qwen3.5-4B
+  original: Qwen/Qwen3.5-4B
+  revision: 3764fa359b9082ea5a1e4a5e3ac3aaf6e9671636
+  architecture: Qwen3_5ForConditionalGeneration
+  note: adapter_config.json names the base as '/root/.cache/huggingface/hub/models--unsloth--Qwen3.5-4B/snapshots/3764fa359b9082ea5a1e4a5e3ac3aaf6e9671636';
+    load the base from the id and revision above, then the adapter.
+data:
+  package: data/external/kaggle_read_ft.zip (no VLSP file) and kaggle_read_ft_vlsp.zip (vlsp_train_clean
+    reading crops), private Kaggle datasets, deleted after training (owner, 2026-12-31)
+  sha256:
+    kaggle_read_ft.zip: cbf5435a86042374c8b8a5b666fb37e931a2a20c08f5cc06156c8eda2a28871f
+    kaggle_read_ft_vlsp.zip: 8c4e770310a2c05caec6ca1677ccd732b86480d6e3624342e6a71f30912ab3ec
+  train_samples: 2200                 # 2000 synthetic + 50 real crops x 4 (real_train_repeat)
+  dev:
+    synth: 200
+    synth_ids_sha256: 6b946b50a3c23903843bbb890dacf7c80a30ae76f88b9b4f3a96ac69121cf6a6
+    real: 72                          # not repeated
+    real_ids_sha256: 16371c266564e7d1f6c4d515d043eb3f32eabe212005bb83335c9c37ccce538e
+task:
+  input: "the reading crop (vlsp_test3.read_area, the box plus 15% each side, 10% above, 120% below),
+    long side 768, resized once by load_image; plus the sign's code and catalog name in the prompt"
+  prompt: prompts/direction_b/read_ft_v1/spec.md (no digit in it)
+  prompt_template_sha256: e4b2279e624a48cdcf8d9840c06363e5f40bc038ccf619eba895a1d7cc6904c0
+  output: "short JSON {value, unit, plates}, read by read_ft_scorer.parse_read; greedy,
+    max_new_tokens 320 (the longest training answer is 270 tokens; the longest dev reply 129), enable_thinking False"
+  notebooks: finetune/kaggle_read_ft.ipynb (training), finetune/kaggle_vlsp_test3_readft.ipynb (Test 3 rerun, local only)
+training:
+  method: 16-bit LoRA (no 4-bit), vision and language layers, attention and MLP modules
+  lora: {r: 16, alpha: 16, dropout: 0, bias: none, rslora: false}
+  adapter_tensors: 688 (496 language, 192 vision), F32
+  epochs: 2
+  steps: 552
+  checkpoints: 3                      # every 184 steps
+  batch: 2
+  grad_accumulation: 4
+  learning_rate: 0.0002
+  seed: 3407
+  precision: float32 training (Unsloth's switch for Qwen3.5), base loaded in float16
+  hardware: Kaggle, 1x Tesla T4; peak VRAM 10.72 GB; 21.89 s per step (median); prompt 827 tokens,
+    longest conversation 1123 tokens
+  loss_finite: true
+library_versions:
+  torch: 2.11.0+cu130
+  torchvision: 0.26.0+cu130
+  xformers: 0.0.36
+  triton: 3.6.0
+  unsloth: 2026.12.13
+  unsloth_zoo: 2026.12.10
+  transformers: 5.2.0
+  trl: 0.22.2
+  tokenizers: 0.22.2
+  peft: 0.18.1
+  accelerate: 1.13.0
+  datasets: 4.8.5
+  bitsandbytes: 0.49.2
+  torchao: 0.16.0
+  huggingface_hub: 1.33.0
+checkpoint:
+  chosen: checkpoint-368
+  chosen_by: the rule fixed before training (read_ft_scorer.choose, meta.json selection)
+    S = mean(value_real, plates_real, value_synth, plates_synth) - (invented_real + invented_synth) / 2,
+    among checkpoints with invented_real <= 0.05 and JSON >= 0.98 on both sets; ties go to fewer steps.
+    Recomputed locally from every stored reply (2027-01-01), with the same summaries, scores and choice.
+  verdict: chọn checkpoint-368
+  per_checkpoint:
+    checkpoint-184: {score: 0.7827, value_real: 1.0, plates_real: 0.375, value_synth: 0.9908, plates_synth: 0.7808, invented_real: 0.0, invented_synth: 0.0079, eligible: true}
+    checkpoint-368: {score: 0.8198, value_real: 1.0, plates_real: 0.375, value_synth: 1.0, plates_synth: 0.9041, invented_real: 0.0, invented_synth: 0.0, eligible: true}
+    checkpoint-552: {score: 0.8192, value_real: 1.0, plates_real: 0.375, value_synth: 1.0, plates_synth: 0.9178, invented_real: 0.0, invented_synth: 0.0079, eligible: true}
+  note: dev chose the checkpoint, so its dev scores are slightly optimistic
+dev_scores:                           # the chosen checkpoint
+  real: {n: 72, json: 1.0, value: 19/19, plates: 3/8, invented: 0/64}
+  synth: {n: 200, json: 1.0, value: 109/109, plates: 66/73, invented: 0/127}
+  before_fine_tune: not measured on these dev sets (the base model was not run on them)
+files:                                # sha256 and size of every file in models/qwen35_4b_read_ft_lora/
+  adapter_config.json: {sha256: e25225a8bfb56ac3337f95a5ffef3b6fe3d516e4c490450c765b7f6cb8d8c1fc, size_bytes: 1718}
+  adapter_model.safetensors: {sha256: 8ce5f4d574a23e19e9f3a64f70a5215abf544a5d0735fe4e65e0d5ad6c5224af, size_bytes: 155126928}
+  sha256.txt: {sha256: 4f48a462816be59930369cd630de7ad78f91b334aa51c7f992ec582b2d09f208, size_bytes: 92}
+backup: the Kaggle output results.zip (owner's Downloads, 2027-01-01; results_readft/adapters/checkpoint-368/)

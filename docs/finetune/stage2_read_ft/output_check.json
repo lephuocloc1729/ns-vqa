@@ -1,0 +1,13 @@
+{
+ "files": 59,
+ "under_500": true,
+ "image_files": [],
+ "same_bytes_as_vlsp_image": [],
+ "by_folder": {
+  "outputs_readft": 40,
+  "results_readft": 15,
+  "best_adapter_readft": 3,
+  "__notebook__.ipynb": 1
+ },
+ "gb": 1.94
+}

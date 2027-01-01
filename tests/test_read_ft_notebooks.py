@@ -36,6 +36,28 @@ def test_training_notebook():
     assert "same_as_vlsp" in src
 
 
+def test_base_model_notebook_reuses_the_scoring_cells():
+    """The untouched-model dev run (report only) sees and scores exactly what checkpoint-368's scoring did."""
+    import make_nb_read_ft as M
+    import make_nb_read_ft_base as B
+    if not M.R2.is_file():
+        pytest.skip("round 2 notebook missing")
+    train = B.training_cells()
+    nb = B.build(train)
+    cells = ["".join(c["source"]) for c in nb["cells"]]
+    src = code_of(nb)
+    for i in (2, 3, 5, 9, 10, 12):                          # install, data, helpers, model load, probe, predict
+        assert train[i] in cells, i
+    assert "SMOKE_TEST = False" in src and "SMOKE_TEST = True" not in src   # the full 200 + 72 dev images
+    assert "MAX_NEW_TOKENS = 320" in src and "IMG_SIDE = 768" in src
+    assert "records(rows, raws)" in src and "SC.summarize_scores" in src
+    assert "SC.choose" not in src and "best_adapter" not in src               # chooses nothing
+    for word in ("get_peft_model", "set_peft_model_state_dict", "trainer.train(", "load_file("):
+        assert word not in src, word                                          # no adapter, no training
+    assert 'RESULTS = WORK / "results_readft_base"' in src and "same_as_vlsp" in src
+    assert B.NOTEBOOK.read_text(encoding="utf-8") == json.dumps(nb, ensure_ascii=False, indent=1) + "\n"
+
+
 def test_rerun_jobs_and_notebook():
     from eval import vlsp_test3 as T
     from vqa.kb import load_catalog
@@ -50,7 +72,10 @@ def test_rerun_jobs_and_notebook():
     nb = T.notebook_readft("", json.loads(T.NOTEBOOK_R2.read_text(encoding="utf-8")), jobs, 6, "0" * 64)
     src = code_of(nb)
     assert 'assert len(ADAPTER_SHA256) == 64' in src                                  # refuses to run before training
-    assert "JOBS = " in src and "set_peft_model_state_dict" in src
+    assert "set_peft_model_state_dict" in src
+    assert "JOBS = [" not in src and "N_JOBS = 2" in src and f'JOBS_SHA256 = "{T.jobs_sha256(jobs)}"' in src
+    assert all(j["prompt"] not in src for j in jobs)                                 # jobs come from an input file
+    assert 'JOBS = json.loads(one(INP.rglob(JOBS_NAME)' in src and 'JOBS_NAME = "readft_jobs.json"' in src
     assert "READ_IMG_SIDE = 768" in src and "MAX_NEW_TOKENS = 320" in src
 
 
