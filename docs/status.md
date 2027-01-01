@@ -204,6 +204,88 @@ Base vs fine-tuned code accuracy on the VLSP train_dev sign boxes labelled by An
   - `report` (`--predictions eval/runs/vlsp_signcode_test1_r2/kaggle/predictions.jsonl`) gives the three groups with base, round 1 and round 2 columns; R.306, R.420, P.131c and P.127 box by box; and every round-2 error, dangerous ones marked. Steps: `finetune/KAGGLE_VLSP_TEST1.md`, "Lần 2". Tests: `tests/test_vlsp_signcode_test1_r2.py`.
   - Test 1 is never used to change data or choose a checkpoint.
 
+### Perception package for the other group's GPU; plates_source chosen (2027-01-01)
+
+**Record of the decision.**
+- **plates_source = `adapter`** (owner, **2027-01-01 12:10**). A scene keeps only the plates the reading adapter (read_ft_v1, checkpoint-368) read. OTHER boxes, guide boards and lane boards are still read by the base model for text, directions and lanes, but **every plate the base model reads is dropped**. This is the default of the package's script; reader `readft`, profile b2.
+- **What was known at 12:10, stated as it happened:**
+  - This configuration's own Test 3 report and its 87-question run did not exist yet. Both were made after the decision: report `vlsp_test3_b2_readft_plates_adapter.json` and run `20270101-051431-b2readft-adapterplates`, both about 12:14.
+  - The results of the b2 + reading-adapter run **with every plate kept** were already known:
+    - provisional 87-question score 44.5 + up to 2;
+    - 8 dangerous content items, of which 6 of the 7 made-up plates came from the base model's reading of OTHER or guide-board boxes.
+  - The decision was therefore taken with those figures in view. The 87 answers of the chosen configuration turned out identical to those of that run, so its provisional score was, in effect, already known.
+- **Implementation (no frozen system changes):**
+  - `vqa/perception/direction_b.assemble(..., plates_source="all" | "adapter" | "none")`. The default `all` is b1 and b2 as before. The plates are removed from the reply before the sign is built.
+  - `eval/vlsp_test3.py report --plates-source …` writes its own outputs, `_plates_adapter`.
+  - Tests: `tests/test_direction_b.py` (`test_plates_source_adapter_keeps_only_the_adapters_plates`), `tests/test_perception_package.py`.
+
+**The chosen configuration on train_dev** (Test 3 boxes, codes and replies, assembled again; scenes `eval/runs/vlsp_test3/scenes_b2_readft_plates_adapter`):
+- **Numbers, valid JSON and plates:**
+  - numbers 20/21 of the signs YOLO found (20/23 of all signs), 1 wrong and 0 empty;
+  - valid JSON 126/129;
+  - plates right 4/7 (the same as with every plate kept: all 7 labelled signs go through the adapter). Of the 3 wrong, 2 have the right text read as kind `local` against the label's `text`, and 1 is an exception plate.
+- **Made-up plates: 1** (the adapter; a `local` plate on an arrow sign). With every plate kept it was 7.
+- **Dangerous content: 2**: the same wrong speed number as every earlier b2 run, and that made-up plate. With every plate kept: 8. b2 without plates: 1.
+- **87 questions with parser_ft:**
+  - 65 decided;
+  - before the last 2 grades: 44.5 points + up to 2. The 2 answers then still to grade are in `eval/runs/dev_scene_answers/20270101-051431-b2readft-adapterplates/hand_grading_new.csv` (shuffled, no source). They are the same 2 answers as in `20270101-041130-b2readft`.
+  - 61 grades reused from the six and b2 runs. Those graded runs are unchanged, byte for byte.
+  - **Official train_dev figure of the chosen configuration (owner, 2027-01-01): 46.5 / 87** (decided 65; accuracy on decided 71.5%; 53.4% over all 87), from `dev_scene_answers.py score eval/runs/dev_scene_answers/20270101-051431-b2readft-adapterplates`, equal to the owner's own count. The 2 new answers were graded by Claude (both 1) and not yet checked by a person. Before scoring, the filled sheet was checked against one rebuilt from the run's answers and key: the same header, rows and key, and no cell changed except `grade`.
+  - **Note: dangerous content is 2, above the old criterion's maximum of 1.** The 87-question points are above b2 without plates (44.0), but the configuration does not meet that criterion.
+
+**The package** `../perception_gr2_package.zip` (outside the repo):
+- **Size and contents:** 327,931,384 bytes, 145 files, sha256 `afcd16ed53af92ba4bdab14740fab5758f7ed4c8e97dad3dff31f3cefdfc4f95` (rebuilt 2027-01-01 with the check criteria and `install.sh`; the first build, 327,916,214 bytes `ec3983f8…`, is replaced). It is made by `finetune/build_perception_package.py`; sources in `finetune/perception_package/` (`run_perception.py`, `install.sh`, README in Vietnamese, pinned `requirements.txt`). Model, thresholds and configuration are unchanged from the first build.
+- **Check criteria, fixed before the other group runs (owner, 2027-01-01):** YOLO boxes equal on 60/60 photos and crops (JPEG bytes, sha256) equal on 60/60; final scenes equal on at least 57/60 photos is a PASS ("ĐẠT", exit 0), with the differing photos and stages written to `check_differ.txt`. Below 57, or any box or crop that differs: STOP ("DỪNG", exit 1), report back. `check` refuses a configuration other than the chosen one. The criteria are in `config.json` and the script, and the build asserts they are equal.
+- **Install on a bare Linux machine:** `bash install.sh`, in order: GPU present, VRAM ≥ 12 GB, driver ≥ 580; disk ≥ 25 GB; `sha256sum -c models/SHA256SUMS`; Python 3.11–3.13 with venv; `.venv` and the pinned requirements; then `run_perception.py verify --download` (base model revision, the 3 models' sha256, prompt sha256, GPU again). Any failure stops before a model runs. The README ends with: download the results, then delete the VLSP photos, the package and the Hugging Face and pip caches from the rented machine, and destroy it.
+- **What is in it:**
+  - the 3 models: YOLO v2, the sign-code adapter checkpoint-834 and the reading adapter checkpoint-368 (adapter files only), with their manifests;
+  - `config.json`, with every Test 3 constant and each model file's sha256;
+  - `src/`: `vqa/`, `kb/*.yaml`, `prompts/direction_b/`;
+  - a sample: Test 3's boxes and replies on the 60 train_dev photos, and the scenes of the chosen configuration.
+- **What is not in it:** no photo, question, answer or label. The build checks this: no image file; no file equal to any of the 298 train photos; none of the 87 train_dev questions or long answers in any text file.
+- **Format the other group needs:**
+  - Read from `origin/feat/finetune-perception` (read only). Its runner, `eval/e2e_private_ft.py`, takes each photo's scene as a `vqa.schemas.SceneGraph` (through the pipeline's perception result).
+  - The package writes one `{"scene": SceneGraph, "dropped", "unread", "issues", "raw_codes"}` file per photo, as `eval/runs/vlsp_test3/scenes_*`.
+  - That branch's `Sign` has no `board_family` and refuses unknown fields, so the default `--schema theirs` leaves it out.
+  - The names "Table 3" and "Table 4" were not found on that branch: the format is taken from its code.
+- **The script:**
+  - One command: YOLO (CPU, as Test 3) → base reading → sign code → reading adapter → assembly.
+  - It resumes from its jsonl files and logs counts and timings only.
+  - It stops before any model call if a model sha256, the base revision or a prompt sha256 differs.
+  - Its `check` compares the 60 sample photos stage by stage (boxes, crops, base reading, code, reading adapter, scene) and applies the criteria above. Other photos are run only after "ĐẠT".
+- **Checked here:**
+  - the script's crops equal Test 3's zip, byte for byte, on all 148 boxes;
+  - its YOLO step (CPU) gives Test 3's boxes on 60/60 photos (0.3 s per photo);
+  - its assembly from the sample replies equals Test 3's report for the chosen configuration on 60/60 files. The only change is the box names in `unread`. The same code also gives back `scenes_b2_readft` (whole files) and `scenes_b2_no_plates` (the scenes; 3 photos keep notes of malformed plates there, because that folder stripped plates after assembly);
+  - a fresh extraction of the rebuilt zip: the models' sha256 pass; YOLO 0 photos differ; crops 0 of 129 boxes differ; `check` with the sample's replies prints "ĐẠT: YOLO 60/60 | ảnh cắt khớp hết | scene khớp 60/60 (cần >= 57)" from its own `src/` (exit 0, `check_differ.txt` empty); `install.sh` stops at its first step on this laptop ("VRAM 6141 MiB < 12 GB", exit 1), as it should;
+  - the whole `run` was checked with a fake model: step order, routing, resume.
+  - **Not checked here:** the Qwen steps on a GPU. This laptop's GPU has 6 GB; the model needs about 9.4 GB. The other group's `check` is that test.
+- **Needs and time:** one NVIDIA GPU with at least 12 GB (peak 9.42 GB reserved on a T4 in Test 3); CUDA 13.0 wheels (driver ≥ 580); about 25 GB of disk.
+  - T4, measured per box: base reading 6.1 s, code 1.7 s, reading adapter 3.4 s (on 54% of the boxes). With 2.2 boxes per photo after b2, that is about 21 s per photo: about 25 minutes for the 60 sample photos with setup.
+  - A newer 24–32 GB GPU is estimated at 6–8 s per photo (not measured).
+- **CI on this branch (2027-01-01):** the job "Lint, KB load, leakage guard, tests" failed from `4dad3ae` on (the base branch `perception-finetune` already had 1 of the causes). The causes, reproduced on a clean clone with CI's install:
+  - test collection stopped (exit 2): CI installed `.[dev,api]`, without numpy, which the fine-tuning and Test 1-3 modules import (7 test files; 1 from the base branch). CI now installs `.[dev,api,eval]`.
+  - `tests/test_read_ft_data.py::test_every_template_cuts_as_declared` read law_db when it is missing: it now skips, as the other law_db tests.
+  - `tests/test_validation.py` (the repo names no validation id): the fake question ids of `tests/test_make_split.py` (base branch) were real train ids; they are now `q1`…`q7`.
+  - No inference code, prompt, model or package file changed for this.
+- **Tooling:** `eval/dev_scene_answers.py run --reuse-grades` may be repeated and reads runs that themselves reused grades. The same answer graded differently in two sources stops the run. Tests: `tests/test_dev_scene_answers.py`.
+
+### Reading fine-tune trained; Test 3 rerun criteria fixed before the run (2027-01-01)
+
+- **Trained on Kaggle** (full run, T4; `finetune/kaggle_read_ft.ipynb` with `MAX_NEW_TOKENS = 320`): 2 epochs, 552 steps, checkpoints every 184 steps; peak VRAM 10.72 GB, 21.89 s per step. The rule fixed before training chose **checkpoint-368**. Recomputed locally from every stored dev reply with `finetune/read_ft_scorer.py`: the same summaries and scores, S = 0.7827 / **0.8198** / 0.8192 for 184 / 368 / 552, all eligible. The dev ids and targets in the results equal the local pack. Adapter `models/qwen35_4b_read_ft_lora/` (sha256 `8ce5f4d5…5224af`, equal to `after.json`'s `best_adapter_sha256` and to the file's own `sha256.txt`); manifest `models/qwen35_4b_read_ft_lora.yaml`. `train_run.json` holds no sha256.
+- **Dev figures of checkpoint-368** (chose the checkpoint, so slightly optimistic):
+  - real: 72 crops; JSON 72/72, numbers 19/19, plates **3/8**, made-up plates 0/64;
+  - synthetic: 200 crops; JSON 200/200, numbers 109/109, plates 66/73, made-up plates 0/127.
+  - The same 5 real plates are wrong at all three checkpoints: 1 digit misread in a time window; 1 where the label's time window disagrees with its own text (the reply follows the text); 3 where only the plate kind differs (exception / vehicle / local / text), two of them the same wording labelled with different kinds on two images. **No before / after figure on these dev sets:** the base model was never run on them.
+- **Test 3 rerun notebook:** `finetune/kaggle_vlsp_test3_readft.ipynb`, made by `eval/vlsp_test3.py notebook-readft --adapter-sha256 8ce5f4d5…5224af`: 79 of the 148 boxes read again. Its prompt template equals the training one (same sha256), and it uses the same `MAX_NEW_TOKENS = 320`, long side 768, greedy decoding and `enable_thinking` off. The longest dev reply was 129 tokens.
+  - **Since 2027-01-01 the notebook embeds no box list:** it reads the 79 jobs (box id, stored code, prompt) from the input file `readft_jobs.json`, written with it to `eval/runs/vlsp_test3/` (gitignored), and checks their count and sha256. The regenerated jobs have the same sha256 as the notebook that ran (and `run.json`'s `jobs_sha256`); every other cell is unchanged. So the notebook is no longer gitignored.
+- **Criteria, fixed before the run (owner, 2027-01-01).** The new reading step (profile b2 with the adapter, `report --profile b2 --reads-ft …`, scenes `eval/runs/vlsp_test3/scenes_b2_readft`) **replaces b2 without plates** (`scenes_b2_no_plates`) only if both hold:
+  1. **Points on the 87 train_dev questions are higher.** The measure: parser_ft programs, `eval/dev_scene_answers.py` (profile phase54, fallback off), points over all 87 questions. The new run is strictly above b2 without plates. Both are graded the same way: grades reused for identical answers to the same question, new answers graded blind by the owner. b2 without plates is at 40.0 points plus its 5 answers still to grade (`20261231-105057-b2/hand_grading_new.csv`); its final figure counts.
+     - **Baseline, fixed before the rerun's results were opened (2027-01-01):** the 5 answers are graded (4 × 1, 1 × 0; sheet filled 2027-01-01 10:56). `dev_scene_answers.py score eval/runs/dev_scene_answers/20261231-105057-b2`: **test3_b2_no_plates × parser_ft 44.0 / 87** (decided 63; accuracy on decided 69.8%); test3_b2 × parser_ft 41.5 / 87 (decided 62). The new run must be strictly above 44.0.
+  2. **Dangerous content does not increase:** `content.dangerous` of the new report is at most **1**, the count for b2 without plates (b2's 26 minus its 25 made-up plates, which b2 without plates drops; the one wrong number stays).
+  - **Reported apart, not deciding:** Test 3's earlier reading criteria, numbers ≥ 90% and plates ≥ 5/7 of the signs YOLO found (b2 with the base reading: 16/21 and 4/7).
+  - These criteria are not changed after the result.
+
 ### Perception profile b2: small boxes dropped, guide-board family kept (2026-12-31; no training, not committed)
 
 - **What** (owner, 2026-12-31, after the Test 3 error analysis): a new perception profile in `vqa/perception/direction_b.py` (`PROFILES`; `b1` is the unchanged behaviour and stays the default). Nothing in the frozen benchmark systems changes: their scenes never carry the new field, so their facts and answers are as before. No model was trained or re-run; the Test 3 rerun uses the stored codes and readings.
@@ -231,7 +313,7 @@ Base vs fine-tuned code accuracy on the VLSP train_dev sign boxes labelled by An
   - train_dev is not used to choose: it runs Test 3 once more with the chosen checkpoint.
 - **Notebook** `finetune/kaggle_read_ft.ipynb` (21 cells; install, model, size checks and trainer are round 2's; LoRA r = alpha = 16 as round 2): `SMOKE_TEST = True`, 2 epochs, 3 checkpoints evenly spaced, long side 768, at most **320** new tokens (first 160; the smoke test stopped because the longest answer, [image] with condition groups, is 270 tokens: raised to 320 by the owner on 2026-12-31, the zips and their meta.json, which still says 160, unchanged; the notebook now requires only MAX_NEW_TOKENS ≥ meta's value). **Estimate (from round 2's 28.56 s per step at 1,455 tokens, scaled to about 1,000 tokens per sample): 552 steps × 19.7 s ≈ 3.0 h, plus scoring 3 checkpoints × 272 replies ≈ 0.7 h, plus setup 0.5 h ≈ 4.2 h** (under 6 h); the smoke test prints the measured figure.
 - **Pipeline** (`vqa/perception/direction_b.py`, tests in `tests/test_direction_b.py`): an item may carry `read_ft`. A box whose code is a catalog code, neither a guide board (I., IE.) nor a lane code (`uses_read_ft`), takes value, unit and plates from the adapter only (bad JSON: left out, no fall back to the base reading); OTHER, no label, guide and lane boards keep the base model's reading. Without `read_ft` nothing changes.
-- **Test 3 rerun, reading step only:** `eval/vlsp_test3.py notebook-readft --adapter-sha256 <after training>` → `finetune/kaggle_vlsp_test3_readft.ipynb` (8 cells): the same `kaggle_vlsp_test3.zip`, the stored round-2 codes embedded, **79 of the 148 boxes** read again with the adapter (the rest are OTHER or boards). `report --reads-ft reads_ft.jsonl` writes `docs/finetune/test3_yolo_qwen/vlsp_test3_readft.json` and `eval/runs/vlsp_test3/scenes_readft/` (the first report is untouched). Checked: feeding the stored base readings in as `reads_ft` gives Test 3's figures and the same 60 scenes. The notebook refuses to run until the adapter sha256 is filled in.
+- **Test 3 rerun, reading step only:** `eval/vlsp_test3.py notebook-readft --adapter-sha256 <after training>` → `finetune/kaggle_vlsp_test3_readft.ipynb` (8 cells): the same `kaggle_vlsp_test3.zip`, the stored round-2 codes (embedded at first; since 2027-01-01 in the input file `readft_jobs.json`), **79 of the 148 boxes** read again with the adapter (the rest are OTHER or boards). `report --reads-ft reads_ft.jsonl` writes `docs/finetune/test3_yolo_qwen/vlsp_test3_readft.json` and `eval/runs/vlsp_test3/scenes_readft/` (the first report is untouched). Checked: feeding the stored base readings in as `reads_ft` gives Test 3's figures and the same 60 scenes. The notebook refuses to run until the adapter sha256 is filled in.
 - **Upload permission (owner, 2026-12-31):** the vlsp_train_clean crops and the synthetic law_db images may go to Kaggle for this run, **Private**, deleted after training.
 
 ### Test 3: criteria for the base model's reading, fixed before the run (owner, 2026-12-31)
